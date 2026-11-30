@@ -809,4 +809,28 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b3_furubira() =
         captureBatch1aSpot("anchor_549550dc", "sugoroku_batch1b3_05_furubira.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_yoichi() =
+        captureBatch1aSpot("anchor_e36385e3", "sugoroku_batch1b4_01_yoichi.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_ranshima() =
+        captureBatch1aSpot("ranshima_station", "sugoroku_batch1b4_02_ranshima.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_otaru_shukutsu() =
+        captureBatch1aSpot("otaru_station", "sugoroku_batch1b4_03_otaru_shukutsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_asari_hariusu() =
+        captureBatch1aSpot("asari_station", "sugoroku_batch1b4_04_asari_hariusu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_zenibako_teine() =
+        captureBatch1aSpot("anchor_7a95fce6", "sugoroku_batch1b4_05_zenibako_teine.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b4_wao_zenibako() =
+        captureBatch1aSpot("anchor_f802961e", "sugoroku_batch1b4_06_wao_zenibako.png")
 }
