@@ -833,4 +833,32 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b4_wao_zenibako() =
         captureBatch1aSpot("anchor_f802961e", "sugoroku_batch1b4_06_wao_zenibako.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_tobetsu_roystown() =
+        captureBatch1aSpot("roystown_station", "sugoroku_batch1b5_01_tobetsu_roystown.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_atsuta() =
+        captureBatch1aSpot("anchor_5c93e415", "sugoroku_batch1b5_02_atsuta.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_hamamasu() =
+        captureBatch1aSpot("anchor_cc69268c", "sugoroku_batch1b5_03_hamamasu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_ofuyu_akaiwa() =
+        captureBatch1aSpot("akaiwamisaki", "sugoroku_batch1b5_04_ofuyu_akaiwa.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_mashike() =
+        captureBatch1aSpot("kunimare_brewery", "sugoroku_batch1b5_05_mashike.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_rumoi() =
+        captureBatch1aSpot("ogon_cape_beach_park", "sugoroku_batch1b5_06_rumoi.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b5_rumoi_hill() =
+        captureBatch1aSpot("shoyo_bridge", "sugoroku_batch1b5_07_rumoi_hill.png")
 }
