@@ -889,4 +889,36 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b6_toyotomi() =
         captureBatch1aSpot("anchor_0edcd3c9", "sugoroku_batch1b6_07_toyotomi.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_yuchi() =
+        captureBatch1aSpot("yuchi_station", "sugoroku_batch1b7_01_yuchi.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_wakkanai() =
+        captureBatch1aSpot("anchor_98c6e368", "sugoroku_batch1b7_02_wakkanai.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_soya() =
+        captureBatch1aSpot("soya_cape", "sugoroku_batch1b7_03_soya.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_soya_hills() =
+        captureBatch1aSpot("mt_moima", "sugoroku_batch1b7_04_soya_hills.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_sarufutsu() =
+        captureBatch1aSpot("anchor_8ac53273", "sugoroku_batch1b7_05_sarufutsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_esanuka() =
+        captureBatch1aSpot("esanuka_line", "sugoroku_batch1b7_06_esanuka.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_kitami_kamui() =
+        captureBatch1aSpot("kitami_kamui_cape_lighthouse", "sugoroku_batch1b7_07_kitami_kamui.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b7_minami_wakkanai() =
+        captureBatch1aSpot("minami_wakkanai_station", "sugoroku_batch1b7_08_minami_wakkanai.png")
 }
