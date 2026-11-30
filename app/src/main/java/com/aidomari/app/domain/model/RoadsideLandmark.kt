@@ -2043,7 +2043,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「祝津の海辺にある水族館では、ペンギンたちがよちよち歩きでお出迎えしてくれるよ！」",
         drawableResId = R.drawable.landmark_otaru_aquarium_penguins,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 71.7f,
+        baseDisplayHeightDp = 53.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     YOICHI_SHIRIPA_CLIFF(
@@ -2099,14 +2099,14 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「手稲の温泉宿の露天風呂から白い湯気がふわり。長い海岸線の旅の疲れも癒やされるね！」",
         drawableResId = R.drawable.landmark_teine_honoka_onsen,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 76.9f,
+        baseDisplayHeightDp = 66.1f,
         motionStyle = LandmarkMotionStyle.ONSEN_STEAM,
     ),
     TOBETSU_ROYSTOWN_CHOCOLATE(
         defaultDialogue = "「甘いカカオの香りがふんわり！当別のチョコレート工場と駅舎にやってきたよ！」",
         drawableResId = R.drawable.landmark_tobetsu_roystown_chocolate,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 89.1f,
+        baseDisplayHeightDp = 50.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TOBETSU_LEXAND_SWEDEN_BELL(
@@ -2243,10 +2243,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHOSANBETSU_OBSERVATORY_DOME(
-        defaultDialogue = "「日本最北の公開天文台・しょさんべつ天文台の白いドームから今夜は満天の星空を眺めよう！」",
+        defaultDialogue = "「日本最北の公開天文台・しょさんべつ天文台の銀色ドームはアポロ月着陸船がモデルなんだって！」",
         drawableResId = R.drawable.landmark_shosanbetsu_observatory_dome,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 95.4f,
+        baseDisplayHeightDp = 89.1f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHOSANBETSU_SEASIDE_COTTAGE(
@@ -2257,17 +2257,17 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ENBETSU_FUJIMI_CROQUETTE_STAND(
-        defaultDialogue = "「遠別の道の駅『えんべつ富士見』の屋台から、タコとホタテ入りの揚げたてコロッケが香るよ！」",
+        defaultDialogue = "「とんがり屋根が目印の道の駅『えんべつ富士見』で、タコとホタテ入りの揚げたてコロッケを食べよう！」",
         drawableResId = R.drawable.landmark_enbetsu_fujimi_croquette_stand,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 83.7f,
+        baseDisplayHeightDp = 86.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TESHIO_KAGAMIMUMA_LAKE_PIER(
-        defaultDialogue = "「天塩の鏡沼海浜公園の澄んだ湖面と木製桟橋のそばに、橙色のエゾカンゾウが咲いているよ！」",
+        defaultDialogue = "「アシやエゾカンゾウに囲まれた鏡沼越しに利尻富士を望む、天塩のキャンプ場だよ！」",
         drawableResId = R.drawable.landmark_teshio_kagamimuma_lake_pier,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 72.0f,
+        baseDisplayHeightDp = 58.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OBIRA_ONISHIKA_OCTOPUS_BOAT(
@@ -2306,10 +2306,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TESHIO_YUBAE_ONSEN_RYOKAN(
-        defaultDialogue = "「天塩温泉『夕映』の琥珀色のお湯とハマナスに癒やされながら日本海の夕日を楽しもう！」",
+        defaultDialogue = "「日本海に沈む夕日と利尻富士を一望する天塩温泉『夕映』の展望大浴場で温まろう！」",
         drawableResId = R.drawable.landmark_teshio_yubae_onsen_ryokan,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 79.9f,
+        baseDisplayHeightDp = 60.0f,
         motionStyle = LandmarkMotionStyle.ONSEN_STEAM,
     ),
     TESHIO_SOYA_RANCH_COWS(
