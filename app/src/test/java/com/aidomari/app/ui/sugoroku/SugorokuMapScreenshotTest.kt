@@ -957,4 +957,36 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b8_saruru_beach() =
         captureBatch1aSpot("saruru_cape", "sugoroku_batch1b8_09_saruru.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_abashiri_tentozan() =
+        captureBatch1aSpot("tentozan_observatory", "sugoroku_batch1b9_01_abashiri.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_kitahama_tofutsu() =
+        captureBatch1aSpot("kitahama_station", "sugoroku_batch1b9_02_kitahama.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_koshimizu_yamubetsu() =
+        captureBatch1aSpot("furetoi_observatory", "sugoroku_batch1b9_03_koshimizu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_utoro_shiretoko() =
+        captureBatch1aSpot("anchor_75b30268", "sugoroku_batch1b9_04_utoro.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_shiretoko_furepe() =
+        captureBatch1aSpot("furepe_waterfall_observatory", "sugoroku_batch1b9_05_furepe.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_rausu_kumanoyu() =
+        captureBatch1aSpot("shiretoko_rausu_visitor_center", "sugoroku_batch1b9_06_rausu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_rausu_michinoeki() =
+        captureBatch1aSpot("rausu_michinoeki", "sugoroku_batch1b9_07_rausu_port.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b9_seseki_aidomari() =
+        captureBatch1aSpot("seseki_hot_spring_low_tide_only", "sugoroku_batch1b9_08_aidomari.png")
 }
