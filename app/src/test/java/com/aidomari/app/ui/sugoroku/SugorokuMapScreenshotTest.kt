@@ -1013,4 +1013,20 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2a1_otaru_shioya() =
         captureBatch1aSpot("shioya_station", "sugoroku_batch2a1_06_shioya.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a2_kyowa_sankaku() =
+        captureBatch1aSpot("anchor_889bf6d8", "sugoroku_batch2a2_01_kyowa_sankaku.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a2_shakotan_otengu() =
+        captureBatch1aSpot("mt_ohtengu", "sugoroku_batch2a2_02_otengu.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a2_shakotan_biyano() =
+        captureBatch1aSpot("biyano_cape", "sugoroku_batch2a2_03_biyano.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a2_yoichi_ebisu() =
+        captureBatch1aSpot("ebisu_rock", "sugoroku_batch2a2_04_yoichi_ebisu.png")
 }
