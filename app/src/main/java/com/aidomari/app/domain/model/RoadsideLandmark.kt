@@ -719,8 +719,8 @@ enum class RoadsideLandmarkType(
     NORTH_45_LATITUDE_TOWER(
         defaultDialogue = "「枝幸・北緯45度線のモニュメントと電子基準点だ！」",
         drawableResId = R.drawable.landmark_north_45_latitude_tower,
-        baseDisplayWidthDp = 104.0f,
-        baseDisplayHeightDp = 124.5f,
+        baseDisplayWidthDp = 68.5f,
+        baseDisplayHeightDp = 110.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     USTAIBE_SENJOIWA_ROCKS(
@@ -731,10 +731,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     OMU_HINODE_GLASS_PYRAMID(
-        defaultDialogue = "「雄武・日の出岬のガラスピラミッド展望台がきらめいてる！」",
+        defaultDialogue = "「雄武・日の出岬の全面ガラス張り展望台『ラ・ルーナ』が朝日にきらめいてる！」",
         drawableResId = R.drawable.landmark_omu_hinode_glass_pyramid,
-        baseDisplayWidthDp = 136.0f,
-        baseDisplayHeightDp = 112.4f,
+        baseDisplayWidthDp = 130.0f,
+        baseDisplayHeightDp = 88.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MOMBETSU_GIANT_CRAB_CLAW(
@@ -1013,8 +1013,8 @@ enum class RoadsideLandmarkType(
     SHIMAMUI_SHAKOTAN_BLUE(
         defaultDialogue = "「断崖の下に広がる透明な積丹ブルー、島武意海岸だ！」",
         drawableResId = R.drawable.landmark_shimamui_shakotan_blue,
-        baseDisplayWidthDp = 128.0f,
-        baseDisplayHeightDp = 120.8f,
+        baseDisplayWidthDp = 136.0f,
+        baseDisplayHeightDp = 64.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HAMAMASU_MT_KOGANEYAMA(
@@ -1077,7 +1077,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「音標岬の断崖にハマナスが咲いて、オホーツクの波が砕けてる！」",
         drawableResId = R.drawable.landmark_otoppu_cape_coastal_cliff,
         baseDisplayWidthDp = 134.0f,
-        baseDisplayHeightDp = 108.8f,
+        baseDisplayHeightDp = 70.4f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OUMU_KEGANI_CRAB_POT(
@@ -1112,7 +1112,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「斜里の『天に続く道』！どこまでも真っ直ぐ空へ伸びてるよ」",
         drawableResId = R.drawable.landmark_shari_road_to_heaven,
         baseDisplayWidthDp = 134.0f,
-        baseDisplayHeightDp = 127.3f,
+        baseDisplayHeightDp = 73.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HAKODATE_RACECOURSE(
@@ -1903,7 +1903,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「緑の山あいに美しいアーチを描く共和ダムの貯水池から爽やかな風が吹いてくるね。」",
         drawableResId = R.drawable.landmark_kyowa_dam,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 66.1f,
+        baseDisplayHeightDp = 59.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TOMARI_KABUTOLINE(
@@ -2047,10 +2047,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     YOICHI_SHIRIPA_CLIFF(
-        defaultDialogue = "「高さ約295メートルの断崖が海に落ち込むシリパ岬の下を、小さな磯舟が進んでいくよ！」",
+        defaultDialogue = "「高さ約295メートルの断崖が海に落ち込む余市シリパ岬の先に、真っ赤な夕陽がきらめいているね！」",
         drawableResId = R.drawable.landmark_yoichi_shiripa_cliff,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 78.0f,
+        baseDisplayHeightDp = 67.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OTARU_OTAMOI_BLUE_CAVE(
@@ -2358,7 +2358,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「利尻島最大のオタトマリ沼のほとりで、エゾマツ林とハマナスの花に囲まれてひと休みしよう！」",
         drawableResId = R.drawable.landmark_rishiri_otatomari_hamanasu,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 65.6f,
+        baseDisplayHeightDp = 69.4f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     REBUN_ISLAND_MOMOIWA(
@@ -2386,7 +2386,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「日本最北の牧草地・宗谷岬肉牛牧場で、つややかな黒い毛並みの宗谷黒牛の親子が草を食んでいるね。」",
         drawableResId = R.drawable.landmark_soya_black_wagyu_pasture,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 68.9f,
+        baseDisplayHeightDp = 58.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SOYA_HILLS_WINDMILLS_RANCH(
@@ -2414,7 +2414,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「電柱もガードレールもない猿払エサヌカ線！一直線に伸びる絶景ロードを気持ちよく駆け抜けよう！」",
         drawableResId = R.drawable.landmark_sarufutsu_esanuka_line,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 61.6f,
+        baseDisplayHeightDp = 65.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SARUFUTSU_WIND_SNOW_TOWER(
@@ -2441,8 +2441,8 @@ enum class RoadsideLandmarkType(
     ESASHI_ECLIPSE_MONUMENT(
         defaultDialogue = "「明治29年の皆既日食を観測した米国トッド観測隊の碑と、枝幸の空に輝くダイヤモンドリングに思いを馳せよう！」",
         drawableResId = R.drawable.landmark_esashi_eclipse_monument,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 83.7f,
+        baseDisplayWidthDp = 115.0f,
+        baseDisplayHeightDp = 104.7f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ESASHI_TOKUSHIBETSU_KELP_BOAT(
@@ -2462,7 +2462,7 @@ enum class RoadsideLandmarkType(
     OUMU_SKY_CABIN_TOWER(
         defaultDialogue = "「道の駅おうむの白い展望塔『スカイキャビン』は地上約24m！円盤形の展望室からオホーツク海を360度見渡せるよ！」",
         drawableResId = R.drawable.landmark_oumu_sky_cabin_tower,
-        baseDisplayWidthDp = 95.4f,
+        baseDisplayWidthDp = 53.9f,
         baseDisplayHeightDp = 110.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
