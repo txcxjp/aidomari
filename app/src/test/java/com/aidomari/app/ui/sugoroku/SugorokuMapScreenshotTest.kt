@@ -989,4 +989,28 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b9_seseki_aidomari() =
         captureBatch1aSpot("seseki_hot_spring_low_tide_only", "sugoroku_batch1b9_08_aidomari.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_kuromatsunai_utasai() =
+        captureBatch1aSpot("kuromatsunai_michinoeki", "sugoroku_batch2a1_01_kuromatsunai.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_suttsu_utasutsu() =
+        captureBatch1aSpot("benkei_cape", "sugoroku_batch2a1_02_suttsu_bay.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_kyowa_horoni() =
+        captureBatch1aSpot("horoni_railway_park", "sugoroku_batch2a1_03_kyowa.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_tomari_kamoenai() =
+        captureBatch1aSpot("ryujin_cape", "sugoroku_batch2a1_04_kamoenai.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_shakotan_cape() =
+        captureBatch1aSpot("misaki_no_yu_shakotan", "sugoroku_batch2a1_05_shakotan.png")
+
+    @Test
+    fun captureSugorokuMap_batch2a1_otaru_shioya() =
+        captureBatch1aSpot("shioya_station", "sugoroku_batch2a1_06_shioya.png")
 }
