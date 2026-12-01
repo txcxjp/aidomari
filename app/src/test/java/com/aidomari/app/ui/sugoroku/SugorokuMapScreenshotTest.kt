@@ -921,4 +921,40 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch1b7_minami_wakkanai() =
         captureBatch1aSpot("minami_wakkanai_station", "sugoroku_batch1b7_08_minami_wakkanai.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_esashi_eclipse() =
+        captureBatch1aSpot("anchor_10ef843c", "sugoroku_batch1b8_01_esashi.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_oumu_sky_cabin() =
+        captureBatch1aSpot("oumu_michinoeki", "sugoroku_batch1b8_02_oumu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_okoppe_saruru() =
+        captureBatch1aSpot("okoppe_michinoeki", "sugoroku_batch1b8_03_okoppe.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_mombetsu_harbor() =
+        captureBatch1aSpot("port_of_monbetsu", "sugoroku_batch1b8_04_mombetsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_yubetsu_ailand() =
+        captureBatch1aSpot("anchor_ec64c2a5", "sugoroku_batch1b8_05_yubetsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_saroma_observatories() =
+        captureBatch1aSpot("saroma_lake_observatory", "sugoroku_batch1b8_06_saroma.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_tokoro_wakka() =
+        captureBatch1aSpot("futohoro_bridge", "sugoroku_batch1b8_07_tokoro.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_wakka_sandspit() =
+        captureBatch1aSpot("kimuaneppu_misaki_hamasaroma_line", "sugoroku_batch1b8_08_wakka.png")
+
+    @Test
+    fun captureSugorokuMap_batch1b8_saruru_beach() =
+        captureBatch1aSpot("saruru_cape", "sugoroku_batch1b8_09_saruru.png")
 }
