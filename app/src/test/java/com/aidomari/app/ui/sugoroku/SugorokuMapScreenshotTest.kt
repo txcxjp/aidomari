@@ -1085,4 +1085,20 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2b2_tomamae_fuw() =
         captureBatch1aSpot("tomamae_michinoeki", "sugoroku_batch2b2_04_tomamae_fuw.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b3_tamiyasu() =
+        captureBatch1aSpot("mt_tamiyasu", "sugoroku_batch2b3_01_tamiyasu.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b3_horonobe_n45() =
+        captureBatch1aSpot("anchor_03c73480", "sugoroku_batch2b3_02_horonobe_n45.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b3_toyotomi() =
+        captureBatch1aSpot("toyotomi_station", "sugoroku_batch2b3_03_toyotomi.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b3_tomiiso() =
+        captureBatch1aSpot("anchor_1f9719fb", "sugoroku_batch2b3_04_tomiiso.png")
 }
