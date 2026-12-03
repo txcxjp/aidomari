@@ -1189,4 +1189,12 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c5_furubira_tarako() =
         captureBatch1aSpot("anchor_855ab5e8", "sugoroku_batch2c5_02_furubira_tarako.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c6_obira_snowplow() =
+        captureBatch1aSpot("anchor_e9a4b320", "sugoroku_batch2c6_01_obira_snowplow.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c6_horonobe_gentians() =
+        captureBatch1aSpot("horonobe_visitor_center", "sugoroku_batch2c6_02_horonobe_gentians.png")
 }
