@@ -1133,4 +1133,20 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2b5_rausu_port() =
         captureBatch1aSpot("rausu_fishing_port", "sugoroku_batch2b5_04_rausu_port.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c1_tomari_sakazuki() =
+        captureBatch1aSpot("anchor_889bf6d8", "sugoroku_batch2c1_01_tomari_sakazuki.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c1_ubaranai() =
+        captureBatch1aSpot("anchor_85e34edb", "sugoroku_batch2c1_02_ubaranai.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c1_iwaobetsu() =
+        captureBatch1aSpot("anchor_a8337107", "sugoroku_batch2c1_03_iwaobetsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c1_seseki() =
+        captureBatch1aSpot("seseki_hot_spring", "sugoroku_batch2c1_04_seseki.png")
 }
