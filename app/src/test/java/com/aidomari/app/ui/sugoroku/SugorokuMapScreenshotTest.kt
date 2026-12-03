@@ -1181,4 +1181,12 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c4_shiretoko_pass_e() =
         captureBatch1aSpot("shiretoko_pass_observatory", "sugoroku_batch2c4_02_shiretoko_pass_e.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c5_esashi_kelp() =
+        captureBatch1aSpot("okhotsk_esashi_fishing_port_yamausu", "sugoroku_batch2c5_01_esashi_kelp.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c5_furubira_tarako() =
+        captureBatch1aSpot("anchor_855ab5e8", "sugoroku_batch2c5_02_furubira_tarako.png")
 }
