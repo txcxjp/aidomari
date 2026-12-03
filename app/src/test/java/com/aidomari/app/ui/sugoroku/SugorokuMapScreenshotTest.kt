@@ -1117,4 +1117,20 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2b4_toimaki() =
         captureBatch1aSpot("okhotsk_esashi_kita_fishing_port_toimaki", "sugoroku_batch2b4_04_toimaki.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b5_okoppe() =
+        captureBatch1aSpot("okoppe_michinoeki", "sugoroku_batch2b5_01_okoppe.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b5_yubetsu_sango() =
+        captureBatch1aSpot("sango_cape", "sugoroku_batch2b5_02_yubetsu_sango.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b5_abashiri_masuura() =
+        captureBatch1aSpot("masuura_station", "sugoroku_batch2b5_03_abashiri_masuura.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b5_rausu_port() =
+        captureBatch1aSpot("rausu_fishing_port", "sugoroku_batch2b5_04_rausu_port.png")
 }
