@@ -1165,4 +1165,12 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c2_obira_otodome() =
         captureBatch1aSpot("boyodai_observatory", "sugoroku_batch2c2_04_boyodai.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c3_hamamasu_shelter() =
+        captureBatch1aSpot("mt_poronai", "sugoroku_batch2c3_01_hamamasu_shelter.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c3_obira_wheat() =
+        captureBatch1aSpot("anchor_f8ef8af5", "sugoroku_batch2c3_02_obira_wheat.png")
 }
