@@ -1173,4 +1173,12 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c3_obira_wheat() =
         captureBatch1aSpot("anchor_f8ef8af5", "sugoroku_batch2c3_02_obira_wheat.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c4_hamamasu_mirror() =
+        captureBatch1aSpot("anchor_cc69268c", "sugoroku_batch2c4_01_hamamasu_mirror.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c4_shiretoko_pass_e() =
+        captureBatch1aSpot("shiretoko_pass_observatory", "sugoroku_batch2c4_02_shiretoko_pass_e.png")
 }
