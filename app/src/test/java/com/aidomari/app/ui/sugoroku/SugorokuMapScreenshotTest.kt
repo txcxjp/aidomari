@@ -1101,4 +1101,20 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2b3_tomiiso() =
         captureBatch1aSpot("anchor_1f9719fb", "sugoroku_batch2b3_04_tomiiso.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b4_moima_higashiura() =
+        captureBatch1aSpot("mt_moima", "sugoroku_batch2b4_01_moima.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b4_sarufutsu() =
+        captureBatch1aSpot("sarufutsu_bridge", "sugoroku_batch2b4_02_sarufutsu.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b4_kutcharo() =
+        captureBatch1aSpot("kutcharo_campground", "sugoroku_batch2b4_03_kutcharo.png")
+
+    @Test
+    fun captureSugorokuMap_batch2b4_toimaki() =
+        captureBatch1aSpot("okhotsk_esashi_kita_fishing_port_toimaki", "sugoroku_batch2b4_04_toimaki.png")
 }
