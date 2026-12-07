@@ -114,7 +114,7 @@ class SugorokuMapAnimationsTest {
     @Test
     fun `ACT1_LANDMARKS strictly never reuses identical landmark drawable assets`() {
         val landmarks = RoadsideLandmark.ACT1_LANDMARKS
-        assertEquals("Expected all 580 curated unique Hokkaido landmarks", 580, landmarks.size)
+        assertEquals("Expected all 596 curated unique Hokkaido landmarks", 596, landmarks.size)
         assertEquals(
             "Duplicate RoadsideLandmarkType found in ACT1_LANDMARKS",
             landmarks.size,

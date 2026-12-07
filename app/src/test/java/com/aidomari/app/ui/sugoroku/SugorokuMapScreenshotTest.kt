@@ -1205,4 +1205,16 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c7_abashiri_futatsuiwa() =
         captureBatch1aSpot("anchor_b26344fd", "sugoroku_batch2c7_02_abashiri_futatsuiwa.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c8_saroma_garland() =
+        captureBatch1aSpot("piraoro_observatory", "sugoroku_batch2c8_01_saroma_garland.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c8_sarufutsu_mizubasho() =
+        captureBatch1aSpot("sarufutsu_bridge", "sugoroku_batch2c8_02_sarufutsu_mizubasho.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c8_obira_log_bridge() =
+        captureBatch1aSpot("anchor_9fcee01e", "sugoroku_batch2c8_03_obira_log_bridge.png")
 }
