@@ -1217,4 +1217,32 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c8_obira_log_bridge() =
         captureBatch1aSpot("anchor_9fcee01e", "sugoroku_batch2c8_03_obira_log_bridge.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c9_atsuta_trillium() =
+        captureBatch1aSpot("mt_yasosuke", "sugoroku_batch2c9_01_atsuta_trillium.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c9_abashiri_ubaranai() =
+        captureBatch1aSpot("anchor_85e34edb", "sugoroku_batch2c9_02_abashiri_ubaranai.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c9_yubetsu_windmill() =
+        captureBatch1aSpot("kamiyubetsu_tulip_park", "sugoroku_batch2c9_03_yubetsu_windmill.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c10_monbetsu_ryuhyo() =
+        captureBatch1aSpot("anchor_a97ec43f", "sugoroku_batch2c10_01_monbetsu_ryuhyo.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c10_wakkanai_tomiiso() =
+        captureBatch1aSpot("anchor_1f9719fb", "sugoroku_batch2c10_02_wakkanai_tomiiso.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c10_esashi_otoineppu() =
+        captureBatch1aSpot("otoineppu_cape", "sugoroku_batch2c10_03_esashi_otoineppu.png")
+
+    @Test
+    fun captureSugorokuMap_batch2c11_shari_oshinkoshin() =
+        captureBatch1aSpot("oshinkoshinno_falls", "sugoroku_batch2c11_01_shari_oshinkoshin.png")
 }
