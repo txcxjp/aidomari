@@ -1007,14 +1007,14 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「神恵内の海食洞・窓岩の向こうに青い海が透けて見える！」",
         drawableResId = R.drawable.landmark_kamoenai_window_rock,
         baseDisplayWidthDp = 136.0f,
-        baseDisplayHeightDp = 104.1f,
+        baseDisplayHeightDp = 85.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHIMAMUI_SHAKOTAN_BLUE(
         defaultDialogue = "「断崖の下に広がる透明な積丹ブルー、島武意海岸だ！」",
         drawableResId = R.drawable.landmark_shimamui_shakotan_blue,
         baseDisplayWidthDp = 136.0f,
-        baseDisplayHeightDp = 64.0f,
+        baseDisplayHeightDp = 77.8f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HAMAMASU_MT_KOGANEYAMA(
@@ -2050,7 +2050,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「高さ約295メートルの断崖が海に落ち込む余市シリパ岬の先に、真っ赤な夕陽がきらめいているね！」",
         drawableResId = R.drawable.landmark_yoichi_shiripa_cliff,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 67.0f,
+        baseDisplayHeightDp = 71.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OTARU_OTAMOI_BLUE_CAVE(
@@ -2264,10 +2264,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TESHIO_KAGAMIMUMA_LAKE_PIER(
-        defaultDialogue = "「アシやエゾカンゾウに囲まれた鏡沼越しに利尻富士を望む、天塩のキャンプ場だよ！」",
+        defaultDialogue = "「アシに囲まれた穏やかな鏡沼と木製桟橋！天塩の静かな海浜公園だよ。」",
         drawableResId = R.drawable.landmark_teshio_kagamimuma_lake_pier,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 58.6f,
+        baseDisplayHeightDp = 61.4f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OBIRA_ONISHIKA_OCTOPUS_BOAT(
@@ -2855,7 +2855,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「泊村カブト岬に広がる千畳敷の磯棚と、源義経の兜伝説を伝える雄大な玄武岩の兜岩だよ！」",
         drawableResId = R.drawable.landmark_tomari_kabuto_golden_rock,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 102.4f,
+        baseDisplayHeightDp = 59.1f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     SHAKOTAN_BIYANO_UNDERSEA_REEF(
@@ -3468,10 +3468,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MONBETSU_SHOKOTSU_OVERPASS(
-        defaultDialogue = "「紋別・渚滑こ道橋のトラス歩道橋とシロツメクサ！渚滑川河口の開放的な空が広がるよ。」",
+        defaultDialogue = "「紋別・渚滑の真っ白なPC跨道橋！オホーツク海沿いの開放的な空へ続くよ。」",
         drawableResId = R.drawable.landmark_monbetsu_shokotsu_overpass,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 49.7f,
+        baseDisplayHeightDp = 41.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     YUBETSU_TULIP_ONSEN_GATE(
@@ -3513,7 +3513,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「JR釧網本線・鱒浦駅の水色屋根の海辺待合駅舎！目の前に青いオホーツクの水平線が広がるよ。」",
         drawableResId = R.drawable.landmark_abashiri_masuura_seaside_station,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 91.4f,
+        baseDisplayHeightDp = 75.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ABASHIRI_MOKOTO_HISTORIC_STATION(
@@ -3659,8 +3659,8 @@ enum class RoadsideLandmarkType(
     HORONOBE_SHIMONUMA_SNOW_ARROW(
         defaultDialogue = "「下沼〜北緯45度モニュメント区間の紅白矢羽根ポール！冬の吹雪でも道端を示す北海道ならではの景色だよ。」",
         drawableResId = R.drawable.landmark_horonobe_shimonuma_snow_arrow,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 101.0f,
+        baseDisplayWidthDp = 70.8f,
+        baseDisplayHeightDp = 120.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HORONOBE_REINDEER_BELL_POST(
@@ -3730,7 +3730,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「岩尾〜暑寒海浜の草地に咲くエゾスカシユリと海風防壁！夏の日差しを浴びて鮮やかな朱色が咲くよ。」",
         drawableResId = R.drawable.landmark_mashike_shokan_orange_lilies,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 62.1f,
+        baseDisplayHeightDp = 54.4f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OBIRA_OTODOME_GREEN_SHED_CORN(
@@ -9040,7 +9040,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "monbetsu_shokotsu_overpass",
-                name = "紋別・渚滑こ道橋のトラス橋",
+                name = "紋別・渚滑跨道橋",
                 x = 350.80f,
                 y = 115.92f,
                 type = RoadsideLandmarkType.MONBETSU_SHOKOTSU_OVERPASS,
