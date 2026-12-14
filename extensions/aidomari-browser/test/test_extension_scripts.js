@@ -86,4 +86,26 @@ console.log('--- Aidomari Extension Script Tests ---');
   console.log('✓ Test 2: content_script.js guards against duplicate listener registration');
 }
 
+// Test 3: popup.css prevents desktop popup collapse (no max-width/100vw override on 340px popup)
+{
+  const popupCss = fs.readFileSync(path.join(extRoot, 'popup/popup.css'), 'utf8');
+  assert(
+    !/width:\s*100vw/i.test(popupCss),
+    'popup.css に Firefox デスクトップで幅崩壊を起こす width: 100vw が含まれないこと',
+  );
+  assert(
+    !/@media\s*\(\s*max-width:\s*400px\s*\)/i.test(popupCss),
+    'popup.css に 340px ポップアップで誤発動する max-width: 400px が含まれないこと',
+  );
+  assert(
+    /width:\s*340px/.test(popupCss) && /min-width:\s*340px/.test(popupCss),
+    'popup.css にデスクトップ用の固定幅/最小幅 340px が指定されていること',
+  );
+  assert(
+    /@media\s*\(hover:\s*none\)\s*and\s*\(pointer:\s*coarse\)/.test(popupCss),
+    'popup.css がモバイル端末向けに (hover: none) and (pointer: coarse) を使用していること',
+  );
+  console.log('✓ Test 3: popup.css enforces desktop 340px width without max-width collapse');
+}
+
 console.log('\nAll Extension Script Tests Passed Successfully!');
