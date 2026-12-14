@@ -1261,4 +1261,12 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_batch2c13_tokoro_futohoro() =
         captureBatch1aSpot("futohoro_bridge", "sugoroku_batch2c13_02_tokoro_futohoro.png")
+
+    @Test
+    fun captureSugorokuMap_phase1_kamoenai_ryujin() =
+        captureBatch1aSpot("ryujin_cape", "sugoroku_phase1_01_kamoenai_ryujin.png")
+
+    @Test
+    fun captureSugorokuMap_phase1_abashiri_masuura() =
+        captureBatch1aSpot("masuura_station", "sugoroku_phase1_02_abashiri_masuura.png")
 }
