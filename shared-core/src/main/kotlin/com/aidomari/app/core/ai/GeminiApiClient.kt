@@ -20,14 +20,31 @@ sealed interface GenerationProgress {
         val totalThemes: Int,
         val currentThemeName: String,
         val generatedCardsSoFar: Int,
+        val partialCards: List<GeneratedCardProposal> = emptyList(),
     ) : GenerationProgress {
         val fraction: Float get() = if (totalThemes > 0) currentThemeIndex.toFloat() / totalThemes.toFloat() else 0f
-        val displayMessage: String get() = "テーマ ($currentThemeIndex/$totalThemes) を作成中: $currentThemeName (${generatedCardsSoFar}問抽出済)"
+        val displayMessage: String get() = "($currentThemeIndex/$totalThemes) を作成中: $currentThemeName (${generatedCardsSoFar}問抽出済)"
+    }
+    data class WaitingForRateLimit(
+        val waitSeconds: Int,
+        val attempt: Int,
+        val maxAttempts: Int,
+    ) : GenerationProgress {
+        val displayMessage: String get() = "利用制限のため${waitSeconds}秒待機中 ($attempt/$maxAttempts)..."
     }
     data class Deduplicating(val totalExtracted: Int) : GenerationProgress {
         val displayMessage: String get() = "重複チェック & 統合中... (計${totalExtracted}問)"
     }
 }
+
+/**
+ * Thrown when card generation stops mid-way after one or more sections/themes have already produced cards,
+ * allowing callers to offer partial recovery instead of discarding completed work.
+ */
+class PartialCardGenerationException(
+    val partialCards: List<GeneratedCardProposal>,
+    cause: Throwable,
+) : Exception(cause.message, cause)
 
 internal data class SmartArticleAnalysis(
     val resolvedMode: CardExtractionMode,
@@ -71,6 +88,26 @@ interface GeminiApiClient {
         mode: CardExtractionMode = CardExtractionMode.SMART,
         onProgress: (GenerationProgress) -> Unit = {},
     ): Result<List<GeneratedCardProposal>>
+
+    suspend fun generateCardsFromSections(
+        title: String,
+        url: String,
+        sections: List<ArticleSection>,
+        apiKey: String,
+        model: String = GeminiConfig.DEFAULT_MODEL,
+        temperature: Float = GeminiConfig.DEFAULT_TEMPERATURE,
+        mode: CardExtractionMode = CardExtractionMode.SMART,
+        onProgress: (GenerationProgress) -> Unit = {},
+    ): Result<List<GeneratedCardProposal>> = generateCardsFromArticle(
+        title = title,
+        url = url,
+        content = sections.joinToString("\n\n") { it.content },
+        apiKey = apiKey,
+        model = model,
+        temperature = temperature,
+        mode = mode,
+        onProgress = onProgress,
+    )
 }
 
 class GeminiApiClientImpl(
@@ -81,59 +118,78 @@ class GeminiApiClientImpl(
     },
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
     private val initialRetryDelayMs: Long = DEFAULT_INITIAL_RETRY_DELAY_MS,
+    private val rateLimitFallbackDelayMs: Long = DEFAULT_RATE_LIMIT_FALLBACK_DELAY_MS,
+    private val interSectionDelayMs: Long = DEFAULT_INTER_SECTION_DELAY_MS,
 ) : GeminiApiClient {
+
+    private suspend fun executeWithRetry(
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
+        block: suspend () -> HttpResponse,
+    ): HttpResponse {
+        var currentDelay = initialRetryDelayMs
+        var lastResponse: HttpResponse? = null
+        for (attempt in 0..maxRetries) {
+            try {
+                val response = block()
+                if (response.statusCode != 503 && response.statusCode != 429) {
+                    return response
+                }
+                lastResponse = response
+
+                if (response.statusCode == 429 && isDailyQuotaExhausted(response.body)) {
+                    return response
+                }
+
+                if (attempt < maxRetries) {
+                    val delayMs = if (response.statusCode == 429) {
+                        val serverDelayMs = parseRetryDelayMs(response)
+                        val waitMs = if (serverDelayMs != null) {
+                            (serverDelayMs + 1_000L).coerceIn(1_000L, MAX_RETRY_WAIT_MS)
+                        } else {
+                            (rateLimitFallbackDelayMs * (attempt + 1)).coerceAtMost(MAX_RETRY_WAIT_MS)
+                        }
+                        val waitSeconds = ((waitMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                        onWaitProgress?.invoke(
+                            GenerationProgress.WaitingForRateLimit(
+                                waitSeconds = waitSeconds,
+                                attempt = attempt + 1,
+                                maxAttempts = maxRetries,
+                            ),
+                        )
+                        waitMs
+                    } else {
+                        currentDelay.also { currentDelay *= 2 }
+                    }
+                    kotlinx.coroutines.delay(delayMs)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (attempt >= maxRetries) throw e
+                if (attempt < maxRetries) {
+                    kotlinx.coroutines.delay(currentDelay)
+                    currentDelay *= 2
+                }
+            }
+        }
+        return lastResponse ?: block()
+    }
 
     private suspend fun postWithRetry(
         endpoint: String,
         jsonBody: String,
         headers: Map<String, String> = emptyMap(),
-    ): HttpResponse {
-        var currentDelay = initialRetryDelayMs
-        var lastResponse: HttpResponse? = null
-        for (attempt in 0..maxRetries) {
-            try {
-                val response = httpTransport.post(endpoint, jsonBody, headers)
-                if (response.statusCode != 503 && response.statusCode != 429) {
-                    return response
-                }
-                lastResponse = response
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (attempt >= maxRetries) throw e
-            }
-            if (attempt < maxRetries) {
-                kotlinx.coroutines.delay(currentDelay)
-                currentDelay *= 2
-            }
-        }
-        return lastResponse ?: httpTransport.post(endpoint, jsonBody, headers)
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
+    ): HttpResponse = executeWithRetry(onWaitProgress) {
+        httpTransport.post(endpoint, jsonBody, headers)
     }
 
     private suspend fun getWithRetry(
         endpoint: String,
         headers: Map<String, String> = emptyMap(),
-    ): HttpResponse {
-        var currentDelay = initialRetryDelayMs
-        var lastResponse: HttpResponse? = null
-        for (attempt in 0..maxRetries) {
-            try {
-                val response = httpTransport.get(endpoint, headers)
-                if (response.statusCode != 503 && response.statusCode != 429) {
-                    return response
-                }
-                lastResponse = response
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (attempt >= maxRetries) throw e
-            }
-            if (attempt < maxRetries) {
-                kotlinx.coroutines.delay(currentDelay)
-                currentDelay *= 2
-            }
-        }
-        return lastResponse ?: httpTransport.get(endpoint, headers)
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
+    ): HttpResponse = executeWithRetry(onWaitProgress) {
+        httpTransport.get(endpoint, headers)
     }
 
     override suspend fun testConnection(apiKey: String, model: String): Result<Boolean> = runCatching {
@@ -219,6 +275,16 @@ class GeminiApiClientImpl(
         apiKey: String,
         model: String,
         mode: CardExtractionMode,
+    ): Result<List<String>> = extractThemesInternal(title, url, content, apiKey, model, mode, onWaitProgress = null)
+
+    private suspend fun extractThemesInternal(
+        title: String,
+        url: String,
+        content: String,
+        apiKey: String,
+        model: String,
+        mode: CardExtractionMode,
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
     ): Result<List<String>> = runCatching {
         require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
         require(content.isNotBlank()) { "解析対象の記事本文が空です" }
@@ -249,7 +315,7 @@ class GeminiApiClientImpl(
             }
         }.toString()
 
-        val response = postWithRetry(endpoint, requestBody)
+        val response = postWithRetry(endpoint, requestBody, onWaitProgress = onWaitProgress)
         if (!response.isSuccessful) {
             val errorMsg = parseErrorMessage(response.body, response.statusCode)
             throw IllegalStateException(errorMsg)
@@ -264,6 +330,7 @@ class GeminiApiClientImpl(
         content: String,
         apiKey: String,
         model: String = GeminiConfig.DEFAULT_MODEL,
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
     ): Result<SmartArticleAnalysis> = runCatching {
         require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
         require(content.isNotBlank()) { "解析対象の記事本文が空です" }
@@ -299,7 +366,7 @@ class GeminiApiClientImpl(
             }
         }.toString()
 
-        val response = postWithRetry(endpoint, requestBody)
+        val response = postWithRetry(endpoint, requestBody, onWaitProgress = onWaitProgress)
         if (!response.isSuccessful) {
             val errorMsg = parseErrorMessage(response.body, response.statusCode)
             throw IllegalStateException(errorMsg)
@@ -319,6 +386,32 @@ class GeminiApiClientImpl(
         mode: CardExtractionMode,
         otherThemes: List<String>,
         alreadyExtractedTerms: List<String>,
+    ): Result<List<GeneratedCardProposal>> = generateCardsForThemeInternal(
+        title = title,
+        url = url,
+        content = content,
+        theme = theme,
+        apiKey = apiKey,
+        model = model,
+        temperature = temperature,
+        mode = mode,
+        otherThemes = otherThemes,
+        alreadyExtractedTerms = alreadyExtractedTerms,
+        onWaitProgress = null,
+    )
+
+    private suspend fun generateCardsForThemeInternal(
+        title: String,
+        url: String,
+        content: String,
+        theme: String,
+        apiKey: String,
+        model: String,
+        temperature: Float,
+        mode: CardExtractionMode,
+        otherThemes: List<String> = emptyList(),
+        alreadyExtractedTerms: List<String> = emptyList(),
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
     ): Result<List<GeneratedCardProposal>> = runCatching {
         require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
         require(content.isNotBlank()) { "解析対象の記事本文が空です" }
@@ -358,13 +451,83 @@ class GeminiApiClientImpl(
             }
         }.toString()
 
-        val response = postWithRetry(endpoint, requestBody)
+        val response = postWithRetry(endpoint, requestBody, onWaitProgress = onWaitProgress)
         if (!response.isSuccessful) {
             val errorMsg = parseErrorMessage(response.body, response.statusCode)
             throw IllegalStateException(errorMsg)
         }
 
         parseCardsFromGeminiResponse(response.body, sourceUrl = url, sourceTitle = title)
+    }
+
+    override suspend fun generateCardsFromSections(
+        title: String,
+        url: String,
+        sections: List<ArticleSection>,
+        apiKey: String,
+        model: String,
+        temperature: Float,
+        mode: CardExtractionMode,
+        onProgress: (GenerationProgress) -> Unit,
+    ): Result<List<GeneratedCardProposal>> = runCatching {
+        require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
+        require(sections.isNotEmpty()) { "解析対象のセクションがありません" }
+
+        val waitHandler: (GenerationProgress.WaitingForRateLimit) -> Unit = { wait ->
+            onProgress(wait)
+        }
+        val effectiveMode = when (mode) {
+            CardExtractionMode.CORE -> CardExtractionMode.CORE
+            CardExtractionMode.SMART,
+            CardExtractionMode.KNOWLEDGE,
+            -> CardExtractionMode.KNOWLEDGE
+        }
+
+        val allProposals = mutableListOf<GeneratedCardProposal>()
+        val allSectionTitles = sections.map { it.title }
+
+        try {
+            for ((index, section) in sections.withIndex()) {
+                if (index > 0 && interSectionDelayMs > 0L) {
+                    kotlinx.coroutines.delay(interSectionDelayMs)
+                }
+                onProgress(
+                    GenerationProgress.GeneratingThemeCards(
+                        currentThemeIndex = index + 1,
+                        totalThemes = sections.size,
+                        currentThemeName = section.title,
+                        generatedCardsSoFar = allProposals.size,
+                        partialCards = deduplicateCardProposals(allProposals),
+                    ),
+                )
+
+                val cards = generateCardsForThemeInternal(
+                    title = title,
+                    url = url,
+                    content = section.content,
+                    theme = section.title,
+                    apiKey = apiKey,
+                    model = model,
+                    temperature = temperature,
+                    mode = effectiveMode,
+                    otherThemes = allSectionTitles.filter { it != section.title },
+                    alreadyExtractedTerms = allProposals.map { it.term }.distinct().takeLast(MAX_HINT_TERMS),
+                    onWaitProgress = waitHandler,
+                ).getOrThrow()
+                allProposals.addAll(cards)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val partial = deduplicateCardProposals(allProposals)
+            if (partial.isNotEmpty()) {
+                throw PartialCardGenerationException(partialCards = partial, cause = e)
+            }
+            throw e
+        }
+
+        onProgress(GenerationProgress.Deduplicating(allProposals.size))
+        deduplicateCardProposals(allProposals)
     }
 
     override suspend fun generateCardsFromArticle(
@@ -380,6 +543,24 @@ class GeminiApiClientImpl(
         require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
         require(content.isNotBlank()) { "解析対象の記事本文が空です" }
 
+        val sections = ArticleSectionParser.parse(title, content)
+        if (sections.size >= 2) {
+            return@runCatching generateCardsFromSections(
+                title = title,
+                url = url,
+                sections = sections,
+                apiKey = apiKey,
+                model = model,
+                temperature = temperature,
+                mode = mode,
+                onProgress = onProgress,
+            ).getOrThrow()
+        }
+
+        val waitHandler: (GenerationProgress.WaitingForRateLimit) -> Unit = { wait ->
+            onProgress(wait)
+        }
+
         val (effectiveMode, rawThemes) = when (mode) {
             CardExtractionMode.CORE -> {
                 onProgress(GenerationProgress.AnalyzingThemes("コア概念を抽出中..."))
@@ -391,11 +572,19 @@ class GeminiApiClientImpl(
                     model,
                     temperature,
                     CardExtractionMode.CORE,
+                    onWaitProgress = waitHandler,
                 )
             }
             CardExtractionMode.SMART -> {
                 onProgress(GenerationProgress.AnalyzingThemes("記事のタイプと主要テーマを分析中..."))
-                val analysis = analyzeArticleForSmartMode(title, url, content, apiKey, model).getOrThrow()
+                val analysis = analyzeArticleForSmartMode(
+                    title,
+                    url,
+                    content,
+                    apiKey,
+                    model,
+                    onWaitProgress = waitHandler,
+                ).getOrThrow()
                 if (analysis.resolvedMode == CardExtractionMode.CORE) {
                     onProgress(GenerationProgress.AnalyzingThemes("要旨重視の記事と判定（コアモードで抽出中...）"))
                     return@runCatching generateCardsDirectly(
@@ -406,19 +595,21 @@ class GeminiApiClientImpl(
                         model,
                         temperature,
                         CardExtractionMode.CORE,
+                        onWaitProgress = waitHandler,
                     )
                 }
                 CardExtractionMode.KNOWLEDGE to analysis.themes
             }
             CardExtractionMode.KNOWLEDGE -> {
                 onProgress(GenerationProgress.AnalyzingThemes())
-                CardExtractionMode.KNOWLEDGE to extractThemes(
+                CardExtractionMode.KNOWLEDGE to extractThemesInternal(
                     title,
                     url,
                     content,
                     apiKey,
                     model,
                     CardExtractionMode.KNOWLEDGE,
+                    onWaitProgress = waitHandler,
                 ).getOrThrow()
             }
         }
@@ -430,34 +621,46 @@ class GeminiApiClientImpl(
         }
 
         val allProposals = mutableListOf<GeneratedCardProposal>()
-        for ((index, theme) in themes.withIndex()) {
-            if (index > 0) {
-                kotlinx.coroutines.delay(300L)
+        try {
+            for ((index, theme) in themes.withIndex()) {
+                if (index > 0) {
+                    kotlinx.coroutines.delay(interSectionDelayMs)
+                }
+                onProgress(
+                    GenerationProgress.GeneratingThemeCards(
+                        currentThemeIndex = index + 1,
+                        totalThemes = themes.size,
+                        currentThemeName = theme,
+                        generatedCardsSoFar = allProposals.size,
+                        partialCards = deduplicateCardProposals(allProposals),
+                    ),
+                )
+
+                val themeCardsResult = generateCardsForThemeInternal(
+                    title = title,
+                    url = url,
+                    content = content,
+                    theme = theme,
+                    apiKey = apiKey,
+                    model = model,
+                    temperature = temperature,
+                    mode = effectiveMode,
+                    otherThemes = themes.filter { it != theme },
+                    alreadyExtractedTerms = allProposals.map { it.term }.distinct().takeLast(MAX_HINT_TERMS),
+                    onWaitProgress = waitHandler,
+                )
+
+                val cards = themeCardsResult.getOrThrow()
+                allProposals.addAll(cards)
             }
-            onProgress(
-                GenerationProgress.GeneratingThemeCards(
-                    currentThemeIndex = index + 1,
-                    totalThemes = themes.size,
-                    currentThemeName = theme,
-                    generatedCardsSoFar = allProposals.size,
-                ),
-            )
-
-            val themeCardsResult = generateCardsForTheme(
-                title = title,
-                url = url,
-                content = content,
-                theme = theme,
-                apiKey = apiKey,
-                model = model,
-                temperature = temperature,
-                mode = effectiveMode,
-                otherThemes = themes.filter { it != theme },
-                alreadyExtractedTerms = allProposals.map { it.term }.distinct(),
-            )
-
-            val cards = themeCardsResult.getOrThrow()
-            allProposals.addAll(cards)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val partial = deduplicateCardProposals(allProposals)
+            if (partial.isNotEmpty()) {
+                throw PartialCardGenerationException(partialCards = partial, cause = e)
+            }
+            throw e
         }
 
         // Deduplicate across themes
@@ -465,7 +668,16 @@ class GeminiApiClientImpl(
         val deduplicated = deduplicateCardProposals(allProposals)
 
         if (deduplicated.isEmpty()) {
-            generateCardsDirectly(title, url, content, apiKey, model, temperature, effectiveMode)
+            generateCardsDirectly(
+                title,
+                url,
+                content,
+                apiKey,
+                model,
+                temperature,
+                effectiveMode,
+                onWaitProgress = waitHandler,
+            )
         } else {
             deduplicated
         }
@@ -479,6 +691,7 @@ class GeminiApiClientImpl(
         model: String,
         temperature: Float,
         mode: CardExtractionMode,
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
     ): List<GeneratedCardProposal> {
         val endpoint = "$BASE_URL/$model:generateContent?key=$apiKey"
         val systemInstruction = buildCardExtractionSystemInstruction(mode = mode, isThemeScoped = false)
@@ -506,7 +719,7 @@ class GeminiApiClientImpl(
             }
         }.toString()
 
-        val response = postWithRetry(endpoint, requestBody)
+        val response = postWithRetry(endpoint, requestBody, onWaitProgress = onWaitProgress)
         if (!response.isSuccessful) {
             val errorMsg = parseErrorMessage(response.body, response.statusCode)
             throw IllegalStateException(errorMsg)
@@ -534,7 +747,7 @@ class GeminiApiClientImpl(
                 put("type", "ARRAY")
                 put(
                     "description",
-                    "記事から特定された主要テーマ（章・トピック）のリスト。KNOWLEDGE判定時は主要セクションごとに分割し、CORE判定時は中心テーマ1〜2個とする",
+                    "記事の構成に応じて特定された主要テーマ（章・トピック）のリスト。記事自体の規模と論点構成に従って、適切な数に分割する",
                 )
                 putJsonObject("items") {
                     put("type", "STRING")
@@ -596,17 +809,20 @@ class GeminiApiClientImpl(
           ・百科事典（Wikipedia等）、技術ドキュメント、プログラミング・IT解説、学習教材、用語集、歴史・科学・法律・経済などの体系的な解説記事など、「記事内に登場する専門用語・固有名詞・仕組み・制度・ファクト」を幅広く定着させることが主目的の記事。
 
         【テーマ特定の基準（themes）】
-        - CORE と判定した場合：記事全体を貫く中心テーマを1〜2個特定する。
-        - KNOWLEDGE と判定した場合：記事の規模に応じて、扱われている主要な章・領域・トピックごとに互いに重複しないよう分割する（短〜中編は2〜4個、長大な事典・解説記事は5〜8個）。
+        - アプリ側でテーマ数の上限・下限は設けない。記事自体の自然な構成（章立て・論点のまとまり・ボリューム）に従ってテーマ数を決めること。
+        - CORE と判定した場合：記事全体の主旨や議論の柱に対応するテーマを過不足なく特定する（1つのまとまりで十分なら1つ、複数の柱があるならそれぞれ）。
+        - KNOWLEDGE と判定した場合：扱われている章・領域・トピックごとに、互いに重複しないよう自然な単位で分割する。
         - 各テーマ名は、担当範囲が明確に分担された簡潔な名詞句（例: "基本概念と仕組み", "歴史的背景", "主要な制度と構造", "応用と課題"）とする。
     """.trimIndent()
 
     internal fun buildThemeExtractionSystemInstruction(mode: CardExtractionMode): String {
         val scaleCriteria = when (mode) {
-            CardExtractionMode.CORE -> "記事全体を貫く中心テーマを1〜2個特定する。"
+            CardExtractionMode.CORE ->
+                "記事全体の主旨・議論の柱に沿って、中心テーマを自然な単位で特定する（記事自体の構成に合わせ、1つまたは必要な数だけ挙げる）。"
             CardExtractionMode.SMART,
             CardExtractionMode.KNOWLEDGE,
-            -> "記事全体の知識を漏れなく体系化できるよう、扱われている主要な章・領域・トピックごとに、規模に応じて互いに領域が重ならないよう分割する（短〜中編は2〜4個、長大な事典・解説記事は5〜8個）。"
+            ->
+                "記事全体の知識を漏れなく体系化できるよう、記事自体の章立てやトピック構成に沿って、互いに領域が重ならない自然な単位で分割する（テーマ数の固定的な上限・下限は設けない）。"
         }
         return """
             提供されたWeb記事の構成を分析し、知識を単語帳カードとして抽出するための主要テーマ（章・トピック）のリストを特定する。
@@ -913,12 +1129,73 @@ class GeminiApiClientImpl(
         return text
     }
 
+    internal fun parseRetryDelayMs(response: HttpResponse): Long? {
+        val retryAfterHeader = response.headers["retry-after"]?.trim()
+        if (!retryAfterHeader.isNullOrBlank()) {
+            retryAfterHeader.toDoubleOrNull()?.let { seconds ->
+                if (seconds > 0) return (seconds * 1000.0).toLong()
+            }
+        }
+        return try {
+            val root = json.parseToJsonElement(response.body).jsonObject
+            val details = root["error"]?.jsonObject?.get("details")?.jsonArray ?: return null
+            for (detail in details) {
+                val obj = detail as? JsonObject ?: continue
+                val rawDelay = obj["retryDelay"]?.jsonPrimitive?.content ?: continue
+                parseDurationToMs(rawDelay)?.let { return it }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun parseDurationToMs(raw: String): Long? {
+        val trimmed = raw.trim().lowercase()
+        if (trimmed.isBlank()) return null
+        val match = DURATION_REGEX.matchEntire(trimmed) ?: return null
+        val minutes = match.groupValues[1].toDoubleOrNull() ?: 0.0
+        val seconds = match.groupValues[2].toDoubleOrNull() ?: 0.0
+        val totalMs = ((minutes * 60.0 + seconds) * 1000.0).toLong()
+        return totalMs.takeIf { it > 0L }
+    }
+
+    internal fun isDailyQuotaExhausted(errorBody: String): Boolean {
+        if (errorBody.isBlank()) return false
+        return try {
+            val root = json.parseToJsonElement(errorBody).jsonObject
+            val errorObj = root["error"]?.jsonObject ?: return false
+            val details = errorObj["details"]?.jsonArray
+            if (details != null) {
+                for (detail in details) {
+                    val detailObj = detail as? JsonObject ?: continue
+                    val violations = detailObj["violations"]?.jsonArray ?: continue
+                    for (violation in violations) {
+                        val vObj = violation as? JsonObject ?: continue
+                        val quotaId = vObj["quotaId"]?.jsonPrimitive?.content.orEmpty()
+                        val quotaMetric = vObj["quotaMetric"]?.jsonPrimitive?.content.orEmpty()
+                        val combined = "$quotaId $quotaMetric"
+                        if (DAILY_QUOTA_REGEX.containsMatchIn(combined)) {
+                            return true
+                        }
+                    }
+                }
+            }
+            val message = errorObj["message"]?.jsonPrimitive?.content.orEmpty()
+            DAILY_QUOTA_MESSAGE_REGEX.containsMatchIn(message)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun parseErrorMessage(errorBody: String, statusCode: Int): String = try {
         val root = json.parseToJsonElement(errorBody).jsonObject
         val errorObj = root["error"]?.jsonObject
         val message = errorObj?.get("message")?.jsonPrimitive?.content
         val status = errorObj?.get("status")?.jsonPrimitive?.content
-        if (!message.isNullOrBlank()) {
+        if (statusCode == 429 && isDailyQuotaExhausted(errorBody)) {
+            "本日のGemini API利用上限（日次クォータ）に達しました。時間をおくか、別のモデルをご検討ください (429)"
+        } else if (!message.isNullOrBlank()) {
             "Gemini APIエラー ($statusCode / $status): $message"
         } else {
             "HTTP $statusCode エラーが発生しました"
@@ -937,5 +1214,12 @@ class GeminiApiClientImpl(
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         internal const val DEFAULT_MAX_RETRIES = 3
         internal const val DEFAULT_INITIAL_RETRY_DELAY_MS = 1000L
+        internal const val DEFAULT_RATE_LIMIT_FALLBACK_DELAY_MS = 15_000L
+        internal const val DEFAULT_INTER_SECTION_DELAY_MS = 1_500L
+        private const val MAX_RETRY_WAIT_MS = 120_000L
+        private const val MAX_HINT_TERMS = 40
+        private val DURATION_REGEX = Regex("""^(?:(\d+(?:\.\d+)?)m)?\s*(?:(\d+(?:\.\d+)?)s)?$""")
+        private val DAILY_QUOTA_REGEX = Regex("""(PerDay|RequestsPerDay|Daily)""", RegexOption.IGNORE_CASE)
+        private val DAILY_QUOTA_MESSAGE_REGEX = Regex("""(requests per day|daily quota|per day limit)""", RegexOption.IGNORE_CASE)
     }
 }

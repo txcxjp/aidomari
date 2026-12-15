@@ -1,0 +1,115 @@
+package com.aidomari.app.core.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ArticleSectionParserTest {
+
+    @Test
+    fun parse_withBlankContent_returnsEmptyList() {
+        assertEquals(emptyList<ArticleSection>(), ArticleSectionParser.parse("記事", "   \n  "))
+    }
+
+    @Test
+    fun parse_withShortUnstructuredText_returnsSingleSection() {
+        val sections = ArticleSectionParser.parse(
+            documentTitle = "テスト記事",
+            content = "短い平文の記事です。\n見出しはありません。",
+        )
+
+        assertEquals(1, sections.size)
+        assertEquals("テスト記事", sections[0].title)
+        assertFalse(sections[0].isReferenceOrFootnote)
+    }
+
+    @Test
+    fun parse_withEmptyH1AndMultipleH2Chapters_splitsByH2AndPreservesSubheadingsInsideChapter() {
+        val content = """
+            # 人文学概論
+
+            ## 第01章 人文学の誕生
+            本文第1章の内容です。
+
+            ### 1.1 古代ギリシャ
+            パイデイアの解説。
+
+            #### 第01章 脚注
+            脚注の詳細。
+
+            ## 第02章 中世の自由七科
+            本文第2章の内容です。
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("人文学概論", content)
+
+        assertEquals(2, sections.size)
+        assertEquals("第01章 人文学の誕生", sections[0].title)
+        assertTrue(sections[0].content.contains("パイデイアの解説"))
+        assertTrue(sections[0].content.contains("第01章 脚注"))
+        assertFalse(sections[0].content.contains("中世の自由七科"))
+
+        assertEquals("第02章 中世の自由七科", sections[1].title)
+        assertFalse(sections[1].content.contains("人文学の誕生"))
+    }
+
+    @Test
+    fun parse_withSubstantialPreambleBeforeFirstSplitHeading_includesPreambleSection() {
+        val preambleBody = "これは導入部の説明文です。".repeat(20)
+        val content = """
+            $preambleBody
+
+            ## 第1章 本論A
+            第1章の内容。
+
+            ## 第2章 本論B
+            第2章の内容。
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("全体のタイトル", content)
+
+        assertEquals(3, sections.size)
+        assertEquals("全体のタイトル", sections[0].title)
+        assertEquals("第1章 本論A", sections[1].title)
+        assertEquals("第2章 本論B", sections[2].title)
+    }
+
+    @Test
+    fun parse_withOversizedFlatText_chunksByParagraphBoundaries() {
+        val p1 = "第一段落の文章。".repeat(45)
+        val p2 = "第二段落の文章。".repeat(45)
+        val p3 = "第三段落の文章。".repeat(45)
+        val content = "$p1\n\n$p2\n\n$p3"
+
+        val sections = ArticleSectionParser.parse("長文記事", content, maxChunkChars = 1_000)
+
+        assertTrue(sections.size >= 2)
+        assertTrue(sections.all { it.charCount <= 1_000 })
+        assertTrue(sections[0].title.startsWith("長文記事 (1/"))
+    }
+
+    @Test
+    fun parse_withOversizedHeadingSection_subdividesAndMarksFootnoteSections() {
+        val bodyPartA = "哲学の系譜に関する詳しい解説文。".repeat(45)
+        val bodyPartB = "認識論と存在論の対比に関する説明。".repeat(45)
+        val footnotes = "出典脚注の詳細解説。".repeat(45)
+        val content = """
+            ## 第01章 大容量の章
+            $bodyPartA
+
+            ### サブセクションB
+            $bodyPartB
+
+            ## 参考文献
+            $footnotes
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("書籍", content, maxChunkChars = 1_000)
+
+        assertTrue(sections.size >= 3)
+        assertTrue(sections.dropLast(1).all { !it.isReferenceOrFootnote })
+        assertTrue(sections.last().isReferenceOrFootnote)
+        assertEquals("参考文献", sections.last().title)
+    }
+}

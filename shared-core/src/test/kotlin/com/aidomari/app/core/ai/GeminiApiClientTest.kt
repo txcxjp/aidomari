@@ -920,4 +920,241 @@ class GeminiApiClientTest {
         assertTrue(coreInstruction.contains("ソース厳格準拠"))
         assertTrue(knowledgeInstruction.contains("ソース厳格準拠"))
     }
+
+    @Test
+    fun prompts_containNoFixedThemeCountQuotas() {
+        val client = GeminiApiClientImpl(httpTransport = FakeHttpTransport())
+        val targets = listOf(
+            client.buildSmartAnalysisSystemInstruction(),
+            client.buildThemeExtractionSystemInstruction(CardExtractionMode.CORE),
+            client.buildThemeExtractionSystemInstruction(CardExtractionMode.KNOWLEDGE),
+        )
+        val forbiddenQuotas = listOf("2〜4個", "5〜8個", "1〜2個")
+        for (prompt in targets) {
+            for (quota in forbiddenQuotas) {
+                assertFalse("Prompt should not contain fixed quota '$quota'", prompt.contains(quota))
+            }
+        }
+    }
+
+    @Test
+    fun generateCardsFromArticle_withMultiSectionMarkdown_splitsLocallyAndSendsOnlySectionText() = runTest {
+        val requestBodies = mutableListOf<String>()
+        val fakeTransport = FakeHttpTransport { _, jsonBody ->
+            requestBodies.add(jsonBody)
+            val cardJson = if (requestBodies.size == 1) {
+                "[{\"term\": \"パイデイア\", \"description\": \"古代ギリシャの人間形成理念\", \"userSupplement\": \"市民的教養の中核\"}]"
+            } else {
+                "[{\"term\": \"アルテス・リベラレス\", \"description\": \"自由人としての基礎教養\", \"userSupplement\": \"7科から構成される\"}]"
+            }
+            HttpResponse(
+                statusCode = 200,
+                body = """
+                {
+                  "candidates": [
+                    {
+                      "content": {
+                        "parts": [
+                          { "text": ${kotlinx.serialization.json.JsonPrimitive(cardJson)} }
+                        ]
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+        val content = """
+            # 人文学概論
+
+            ## 第01章 古代の教養
+            CHAPTER_ONE_UNIQUE_MARKER: パイデイアについての本文。
+
+            ## 第02章 中世の学問
+            CHAPTER_TWO_UNIQUE_MARKER: アルテス・リベラレスについての本文。
+        """.trimIndent()
+
+        val result = client.generateCardsFromArticle(
+            title = "人文学概論",
+            url = "https://example.com/humanities",
+            content = content,
+            apiKey = "valid_key",
+            mode = CardExtractionMode.SMART,
+        )
+
+        assertTrue(result.isSuccess)
+        val cards = result.getOrNull() ?: emptyList()
+        assertEquals(2, cards.size)
+        // Only 2 API calls (no full-text theme analysis call)
+        assertEquals(2, requestBodies.size)
+        assertTrue(requestBodies[0].contains("CHAPTER_ONE_UNIQUE_MARKER"))
+        assertFalse(requestBodies[0].contains("CHAPTER_TWO_UNIQUE_MARKER"))
+        assertTrue(requestBodies[1].contains("CHAPTER_TWO_UNIQUE_MARKER"))
+        assertFalse(requestBodies[1].contains("CHAPTER_ONE_UNIQUE_MARKER"))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun generateCardsFromSections_when429IncludesRetryInfo_waitsAndEmitsRateLimitProgress() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            if (callCount == 1) {
+                HttpResponse(
+                    statusCode = 429,
+                    body = """
+                    {
+                      "error": {
+                        "code": 429,
+                        "message": "Quota exceeded for quota metric 'GenerateContentInputTokensPerModelPerMinute'.",
+                        "status": "RESOURCE_EXHAUSTED",
+                        "details": [
+                          {
+                            "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                            "retryDelay": "5s"
+                          }
+                        ]
+                      }
+                    }
+                    """.trimIndent(),
+                )
+            } else {
+                HttpResponse(
+                    statusCode = 200,
+                    body = """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "parts": [
+                              { "text": "[{\"term\": \"スコラ学\", \"description\": \"中世ヨーロッパの神学と哲学の体系\", \"userSupplement\": \"理性による信仰の論証を目指した\"}]" }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+        val progressEvents = mutableListOf<GenerationProgress>()
+        val result = client.generateCardsFromSections(
+            title = "人文学概論",
+            url = "https://example.com",
+            sections = listOf(ArticleSection(0, "第02章", "スコラ学の本文")),
+            apiKey = "valid_key",
+            onProgress = { progressEvents.add(it) },
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(2, callCount)
+        val waitEvent = progressEvents.filterIsInstance<GenerationProgress.WaitingForRateLimit>().firstOrNull()
+        assertTrue(waitEvent != null)
+        assertEquals(6, waitEvent?.waitSeconds) // 5s retryDelay + 1s buffer
+        assertTrue(testScheduler.currentTime >= 6_000L)
+    }
+
+    @Test
+    fun generateCardsFromSections_when429IsDailyQuotaExhausted_failsFastWithoutRetrying() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            HttpResponse(
+                statusCode = 429,
+                body = """
+                {
+                  "error": {
+                    "code": 429,
+                    "message": "Quota exceeded for daily requests.",
+                    "status": "RESOURCE_EXHAUSTED",
+                    "details": [
+                      {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [
+                          {
+                            "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                            "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+                          }
+                        ]
+                      },
+                      {
+                        "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                        "retryDelay": "30s"
+                      }
+                    ]
+                  }
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+        val result = client.generateCardsFromSections(
+            title = "人文学概論",
+            url = "https://example.com",
+            sections = listOf(ArticleSection(0, "第01章", "本文")),
+            apiKey = "valid_key",
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals(1, callCount)
+        assertTrue(result.exceptionOrNull()?.message?.contains("日次クォータ") == true)
+    }
+
+    @Test
+    fun generateCardsFromSections_whenLaterSectionFails_throwsPartialCardGenerationExceptionWithCompletedCards() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            if (callCount == 1) {
+                HttpResponse(
+                    statusCode = 200,
+                    body = """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "parts": [
+                              { "text": "[{\"term\": \"認識論\", \"description\": \"知識の成立根拠を問う哲学分野\", \"userSupplement\": \"デカルト以降に精緻化された\"}]" }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            } else {
+                HttpResponse(
+                    statusCode = 503,
+                    body = "{\"error\": {\"code\": 503, \"message\": \"Overloaded\", \"status\": \"UNAVAILABLE\"}}",
+                )
+            }
+        }
+
+        val client = GeminiApiClientImpl(
+            httpTransport = fakeTransport,
+            maxRetries = 1,
+            initialRetryDelayMs = 1L,
+            interSectionDelayMs = 0L,
+        )
+        val result = client.generateCardsFromSections(
+            title = "人文学概論",
+            url = "https://example.com",
+            sections = listOf(
+                ArticleSection(0, "第01章", "認識論の本文"),
+                ArticleSection(1, "第02章", "倫理学の本文"),
+            ),
+            apiKey = "valid_key",
+        )
+
+        assertTrue(result.isFailure)
+        val partialEx = result.exceptionOrNull() as? PartialCardGenerationException
+        assertTrue(partialEx != null)
+        assertEquals(1, partialEx?.partialCards?.size)
+        assertEquals("認識論", partialEx?.partialCards?.first()?.term)
+    }
 }
