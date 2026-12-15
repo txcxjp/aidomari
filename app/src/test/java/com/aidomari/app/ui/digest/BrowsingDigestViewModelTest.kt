@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -380,6 +381,182 @@ class BrowsingDigestViewModelTest {
 
         assertEquals(StudyDirection.TERM_TO_DESCRIPTION, fakeWordsRepository.decksList.single().studyDirection)
     }
+
+    @Test
+    fun onRequestGenerate_withMultiChapterArticle_opensSectionPickerWithoutStartingGeneration() = runTest {
+        geminiPreferences.setApiKey("valid_api_key")
+        val content = """
+            # 人文学概論
+
+            ## 第01章 古代の教養
+            第一章の本文。
+
+            ## 第02章 中世の学問
+            第二章の本文。
+
+            ## 第03章 ルネサンス
+            第三章の本文。
+
+            ## 第04章 近代科学
+            第四章の本文。
+        """.trimIndent()
+        val article = SourceArticle(
+            id = "book-1",
+            url = "https://example.com/book",
+            domain = "example.com",
+            title = "人文学概論",
+            extractedText = content,
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        viewModel.onRequestGenerate(article)
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isGenerating)
+        assertEquals(article, state.sectionPickerArticle)
+        assertEquals(4, state.availableSections.size)
+        // > 3 non-footnote sections: defaults to selecting only first section to protect rate limits
+        assertEquals(setOf(0), state.selectedSectionIndices)
+    }
+
+    @Test
+    fun generateSelectedSections_withSubset_keepsArticlePendingAfterSave() = runTest {
+        val subject = Subject(id = "sub1", name = "人文学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
+        geminiPreferences.setApiKey("valid_api_key")
+        fakeGeminiApiClient.stubbedProposals = listOf(
+            GeneratedCardProposal(term = "パイデイア", description = "古代ギリシャの教養理念"),
+        )
+        val content = """
+            ## 第01章 古代の教養
+            第一章の本文。
+
+            ## 第02章 中世の学問
+            第二章の本文。
+        """.trimIndent()
+        val article = SourceArticle(
+            id = "book-subset",
+            url = "https://example.com/book",
+            domain = "example.com",
+            title = "人文学概論",
+            extractedText = content,
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        viewModel.onRequestGenerate(article)
+        // Deselect chapter 2 so only chapter 1 is generated
+        viewModel.toggleSectionSelection(1)
+        assertEquals(setOf(0), viewModel.uiState.value.selectedSectionIndices)
+
+        viewModel.generateSelectedSections()
+        advanceUntilIdle()
+
+        assertEquals(1, fakeGeminiApiClient.lastGeneratedSections?.size)
+        assertEquals("第01章 古代の教養", fakeGeminiApiClient.lastGeneratedSections?.first()?.title)
+        assertEquals(1, viewModel.uiState.value.candidateCards.size)
+
+        viewModel.selectSubject("sub1")
+        viewModel.saveSelectedCards()
+        advanceUntilIdle()
+
+        // Article remains PENDING because only a subset of sections was converted
+        assertEquals(ArticleStatus.PENDING, fakeArticleRepository.getAllArticles().first().single().status)
+    }
+
+    @Test
+    fun generateSelectedSections_whenPartialFailureOccurs_offersPartialRecovery() = runTest {
+        geminiPreferences.setApiKey("valid_api_key")
+        fakeGeminiApiClient.stubbedPartialError = com.aidomari.app.core.ai.PartialCardGenerationException(
+            partialCards = listOf(
+                GeneratedCardProposal(term = "スコラ学", description = "中世の神学・哲学体系"),
+            ),
+            cause = IllegalStateException("日次クォータ上限"),
+        )
+        val content = """
+            ## 第01章
+            本文1。
+
+            ## 第02章
+            本文2。
+        """.trimIndent()
+        val article = SourceArticle(
+            id = "book-partial",
+            url = "https://example.com/book",
+            domain = "example.com",
+            title = "人文学概論",
+            extractedText = content,
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        viewModel.onRequestGenerate(article)
+        viewModel.generateSelectedSections()
+        advanceUntilIdle()
+
+        val stateAfterFailure = viewModel.uiState.value
+        assertEquals(article, stateAfterFailure.partialRecoveryArticle)
+        assertEquals(1, stateAfterFailure.partialRecoveredCards.size)
+        assertEquals("スコラ学", stateAfterFailure.partialRecoveredCards.single().term)
+
+        viewModel.openPartialRecoveredCards()
+        val stateInReview = viewModel.uiState.value
+        assertEquals(null, stateInReview.partialRecoveryArticle)
+        assertEquals(article, stateInReview.reviewArticle)
+        assertEquals(1, stateInReview.candidateCards.size)
+        assertEquals("スコラ学", stateInReview.candidateCards.single().term)
+    }
+
+    @Test
+    fun cancelGeneration_withPartialCardsCompleted_offersPartialRecovery() = runTest {
+        geminiPreferences.setApiKey("valid_api_key")
+        val completedCard = GeneratedCardProposal(term = "自由七科", description = "中世大学の基本教養科目")
+        fakeGeminiApiClient.customSectionHandler = { _, _, onProgress ->
+            onProgress(
+                com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards(
+                    currentThemeIndex = 2,
+                    totalThemes = 3,
+                    currentThemeName = "第02章",
+                    generatedCardsSoFar = 1,
+                    partialCards = listOf(completedCard),
+                ),
+            )
+            onProgress(
+                com.aidomari.app.core.ai.GenerationProgress.WaitingForRateLimit(
+                    waitSeconds = 12,
+                    attempt = 1,
+                    maxAttempts = 3,
+                ),
+            )
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val article = SourceArticle(
+            id = "book-cancel",
+            url = "https://example.com/book",
+            domain = "example.com",
+            title = "人文学概論",
+            extractedText = "## 第01章\n本文1\n\n## 第02章\n本文2",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        viewModel.onRequestGenerate(article)
+        viewModel.generateSelectedSections()
+        testScheduler.runCurrent()
+
+        val waitingState = viewModel.uiState.value
+        assertTrue(waitingState.isGenerating)
+        assertTrue(waitingState.generationProgressMessage?.contains("12秒待機中") == true)
+
+        viewModel.cancelGeneration()
+        advanceUntilIdle()
+
+        val afterCancel = viewModel.uiState.value
+        assertFalse(afterCancel.isGenerating)
+        assertEquals(article, afterCancel.partialRecoveryArticle)
+        assertEquals(listOf(completedCard), afterCancel.partialRecoveredCards)
+    }
 }
 
 // === Fakes ===
@@ -487,8 +664,17 @@ private class FakeWordsRepository : WordsRepository {
 private class FakeGeminiApiClient : GeminiApiClient {
     var stubbedProposals: List<GeneratedCardProposal> = emptyList()
     var lastMode: CardExtractionMode? = null
+    var lastGeneratedSections: List<com.aidomari.app.core.ai.ArticleSection>? = null
     var shouldFail: Boolean = false
+    var stubbedPartialError: com.aidomari.app.core.ai.PartialCardGenerationException? = null
     var onProgressInvoked: (() -> Unit)? = null
+    var customSectionHandler: (
+        suspend (
+            sections: List<com.aidomari.app.core.ai.ArticleSection>,
+            mode: CardExtractionMode,
+            onProgress: (com.aidomari.app.core.ai.GenerationProgress) -> Unit,
+        ) -> Result<List<GeneratedCardProposal>>
+    )? = null
 
     override suspend fun testConnection(apiKey: String, model: String): Result<Boolean> = Result.success(true)
 
@@ -533,6 +719,36 @@ private class FakeGeminiApiClient : GeminiApiClient {
         }
         onProgress(com.aidomari.app.core.ai.GenerationProgress.AnalyzingThemes())
         onProgress(com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards(1, 1, "主要テーマ", 0))
+        onProgressInvoked?.invoke()
+        onProgress(com.aidomari.app.core.ai.GenerationProgress.Deduplicating(stubbedProposals.size))
+        return Result.success(stubbedProposals)
+    }
+
+    override suspend fun generateCardsFromSections(
+        title: String,
+        url: String,
+        sections: List<com.aidomari.app.core.ai.ArticleSection>,
+        apiKey: String,
+        model: String,
+        temperature: Float,
+        mode: CardExtractionMode,
+        onProgress: (com.aidomari.app.core.ai.GenerationProgress) -> Unit,
+    ): Result<List<GeneratedCardProposal>> {
+        lastMode = mode
+        lastGeneratedSections = sections
+        customSectionHandler?.let { return it(sections, mode, onProgress) }
+        stubbedPartialError?.let { return Result.failure(it) }
+        if (shouldFail) {
+            return Result.failure(RuntimeException("Gemini API error"))
+        }
+        onProgress(
+            com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards(
+                currentThemeIndex = 1,
+                totalThemes = sections.size,
+                currentThemeName = sections.firstOrNull()?.title.orEmpty(),
+                generatedCardsSoFar = 0,
+            ),
+        )
         onProgressInvoked?.invoke()
         onProgress(com.aidomari.app.core.ai.GenerationProgress.Deduplicating(stubbedProposals.size))
         return Result.success(stubbedProposals)

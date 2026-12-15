@@ -1,8 +1,10 @@
 package com.aidomari.app.ui.digest
 
+import com.aidomari.app.core.ai.ArticleSection
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.ai.CardExtractionMode
+import com.aidomari.app.domain.model.ai.GeneratedCardProposal
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import java.util.UUID
@@ -24,6 +26,13 @@ data class BrowsingDigestUiState(
     val generatingArticleId: String? = null,
     val generationProgressMessage: String? = null,
     val generationProgressFraction: Float? = null,
+    val sectionPickerArticle: SourceArticle? = null,
+    val availableSections: List<ArticleSection> = emptyList(),
+    val selectedSectionIndices: Set<Int> = emptySet(),
+    val isPartialSectionGeneration: Boolean = false,
+    val partialRecoveryArticle: SourceArticle? = null,
+    val partialRecoveredCards: List<GeneratedCardProposal> = emptyList(),
+    val partialRecoveryErrorMessage: String? = null,
     val reviewArticle: SourceArticle? = null,
     val candidateCards: List<CardCandidateItem> = emptyList(),
     val subjects: List<Subject> = emptyList(),
