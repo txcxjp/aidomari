@@ -966,14 +966,15 @@ class GeminiApiClientTest {
         }
 
         val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+        val filler = "人文学に関する詳細な論述テキストです。".repeat(250)
         val content = """
             # 人文学概論
 
             ## 第01章 古代の教養
-            CHAPTER_ONE_UNIQUE_MARKER: パイデイアについての本文。
+            CHAPTER_ONE_UNIQUE_MARKER: パイデイアについての本文。$filler
 
             ## 第02章 中世の学問
-            CHAPTER_TWO_UNIQUE_MARKER: アルテス・リベラレスについての本文。
+            CHAPTER_TWO_UNIQUE_MARKER: アルテス・リベラレスについての本文。$filler
         """.trimIndent()
 
         val result = client.generateCardsFromArticle(
@@ -997,6 +998,60 @@ class GeminiApiClientTest {
         assertTrue(requestBodies[1].contains("CHAPTER_TWO_UNIQUE_MARKER"))
         assertFalse(requestBodies[1].contains("CHAPTER_ONE_UNIQUE_MARKER"))
         assertFalse(requestBodies[1].contains("他テーマ一覧"))
+    }
+
+    @Test
+    fun generateCardsFromArticle_withShortMultiHeadingArticle_runsUnifiedWithoutSplitting() = runTest {
+        val requestBodies = mutableListOf<String>()
+        val fakeTransport = FakeHttpTransport { _, jsonBody ->
+            requestBodies.add(jsonBody)
+            val responseText = if (requestBodies.size == 1) {
+                "{\"recommendedMode\": \"CORE\", \"themes\": [\"主張\"]}"
+            } else {
+                "[{\"term\": \"意図的な摩擦\", \"description\": \"情報速度を人間の認知に合わせる工夫\", \"userSupplement\": \"非同期コミュニケーション等が例として挙げられる\"}]"
+            }
+            HttpResponse(
+                statusCode = 200,
+                body = """
+                {
+                  "candidates": [
+                    {
+                      "content": {
+                        "parts": [
+                          { "text": ${kotlinx.serialization.json.JsonPrimitive(responseText)} }
+                        ]
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+        val shortEssay = """
+            # 余白の再設計
+
+            ## 第1節 導入
+            SECTION_ONE_TEXT
+
+            ## 第2節 解決策
+            SECTION_TWO_TEXT
+        """.trimIndent()
+
+        val result = client.generateCardsFromArticle(
+            title = "余白の再設計",
+            url = "https://example.com/short-essay",
+            content = shortEssay,
+            apiKey = "valid_key",
+            mode = CardExtractionMode.SMART,
+        )
+
+        assertTrue(result.isSuccess)
+        // 1 smart analysis + 1 unified CORE call (must NOT split into per-heading calls)
+        assertEquals(2, requestBodies.size)
+        assertTrue(requestBodies[1].contains("SECTION_ONE_TEXT"))
+        assertTrue(requestBodies[1].contains("SECTION_TWO_TEXT"))
     }
 
     @Test

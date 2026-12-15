@@ -385,20 +385,21 @@ class BrowsingDigestViewModelTest {
     @Test
     fun onRequestGenerate_withMultiChapterArticle_opensSectionPickerWithoutStartingGeneration() = runTest {
         geminiPreferences.setApiKey("valid_api_key")
+        val chapterBody = "人文学の系譜に関する本文です。".repeat(200)
         val content = """
             # 人文学概論
 
             ## 第01章 古代の教養
-            第一章の本文。
+            $chapterBody
 
             ## 第02章 中世の学問
-            第二章の本文。
+            $chapterBody
 
             ## 第03章 ルネサンス
-            第三章の本文。
+            $chapterBody
 
             ## 第04章 近代科学
-            第四章の本文。
+            $chapterBody
         """.trimIndent()
         val article = SourceArticle(
             id = "book-1",
@@ -428,12 +429,13 @@ class BrowsingDigestViewModelTest {
         fakeGeminiApiClient.stubbedProposals = listOf(
             GeneratedCardProposal(term = "パイデイア", description = "古代ギリシャの教養理念"),
         )
+        val chapterBody = "人文学の系譜に関する詳細な本文です。".repeat(280)
         val content = """
             ## 第01章 古代の教養
-            第一章の本文。
+            $chapterBody
 
             ## 第02章 中世の学問
-            第二章の本文。
+            $chapterBody
         """.trimIndent()
         val article = SourceArticle(
             id = "book-subset",
@@ -474,12 +476,13 @@ class BrowsingDigestViewModelTest {
             ),
             cause = IllegalStateException("日次クォータ上限"),
         )
+        val chapterBody = "人文学の系譜に関する詳細な本文です。".repeat(280)
         val content = """
             ## 第01章
-            本文1。
+            $chapterBody
 
             ## 第02章
-            本文2。
+            $chapterBody
         """.trimIndent()
         val article = SourceArticle(
             id = "book-partial",
@@ -531,12 +534,13 @@ class BrowsingDigestViewModelTest {
             )
             kotlinx.coroutines.awaitCancellation()
         }
+        val chapterBody = "人文学の系譜に関する詳細な本文です。".repeat(280)
         val article = SourceArticle(
             id = "book-cancel",
             url = "https://example.com/book",
             domain = "example.com",
             title = "人文学概論",
-            extractedText = "## 第01章\n本文1\n\n## 第02章\n本文2",
+            extractedText = "## 第01章\n$chapterBody\n\n## 第02章\n$chapterBody",
             status = ArticleStatus.PENDING,
         )
         fakeArticleRepository.setArticles(listOf(article))

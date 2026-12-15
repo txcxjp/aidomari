@@ -25,6 +25,24 @@ class ArticleSectionParserTest {
     }
 
     @Test
+    fun parse_withShortMarkdownArticleUnderMinSplitThreshold_returnsSingleSection() {
+        val shortMarkdown = """
+            # 短い主張記事
+
+            ## 第1節 導入
+            短い導入文です。
+
+            ## 第2節 結論
+            短い結論です。
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("短い主張記事", shortMarkdown)
+
+        assertEquals(1, sections.size)
+        assertEquals("短い主張記事", sections[0].title)
+    }
+
+    @Test
     fun parse_withEmptyH1AndMultipleH2Chapters_splitsByH2AndPreservesSubheadingsInsideChapter() {
         val content = """
             # 人文学概論
@@ -42,7 +60,7 @@ class ArticleSectionParserTest {
             本文第2章の内容です。
         """.trimIndent()
 
-        val sections = ArticleSectionParser.parse("人文学概論", content)
+        val sections = ArticleSectionParser.parse("人文学概論", content, minDocumentCharsToSplit = 0)
 
         assertEquals(2, sections.size)
         assertEquals("第01章 人文学の誕生", sections[0].title)
@@ -67,7 +85,7 @@ class ArticleSectionParserTest {
             第2章の内容。
         """.trimIndent()
 
-        val sections = ArticleSectionParser.parse("全体のタイトル", content)
+        val sections = ArticleSectionParser.parse("全体のタイトル", content, minDocumentCharsToSplit = 0)
 
         assertEquals(3, sections.size)
         assertEquals("全体のタイトル", sections[0].title)

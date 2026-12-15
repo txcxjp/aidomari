@@ -18,6 +18,7 @@ data class ArticleSection(
  */
 object ArticleSectionParser {
     const val DEFAULT_MAX_CHUNK_CHARS = 15_000
+    const val DEFAULT_MIN_DOCUMENT_CHARS_TO_SPLIT = 8_000
     private const val MIN_TINY_PREAMBLE_CHARS = 150
 
     private val headingRegex = Regex("""^(#{1,6})\s+(.+?)\s*$""")
@@ -36,11 +37,23 @@ object ArticleSectionParser {
         documentTitle: String,
         content: String,
         maxChunkChars: Int = DEFAULT_MAX_CHUNK_CHARS,
+        minDocumentCharsToSplit: Int = DEFAULT_MIN_DOCUMENT_CHARS_TO_SPLIT,
     ): List<ArticleSection> {
         val trimmed = content.trim()
         if (trimmed.isBlank()) return emptyList()
 
         val safeMaxChars = maxChunkChars.coerceAtLeast(1_000)
+        val safeMinSplitChars = minDocumentCharsToSplit.coerceAtLeast(0)
+        if (trimmed.length <= safeMinSplitChars && trimmed.length <= safeMaxChars) {
+            return listOf(
+                ArticleSection(
+                    index = 0,
+                    title = documentTitle.ifBlank { "記事全体" },
+                    content = trimmed,
+                    isReferenceOrFootnote = isFootnoteTitle(documentTitle),
+                ),
+            )
+        }
         val lines = trimmed.lines()
         val headings = lines.mapIndexedNotNull { lineIdx, line ->
             val match = headingRegex.matchEntire(line.trim()) ?: return@mapIndexedNotNull null
