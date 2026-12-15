@@ -48,12 +48,16 @@ class AidomariApp : Application() {
         SugorokuDebugPreferences(this)
     }
 
+    val geminiPreferences: GeminiPreferences by lazy {
+        GeminiPreferences(this)
+    }
+
     val browsingDigestViewModel: BrowsingDigestViewModel by lazy {
         BrowsingDigestViewModel(
             sourceArticleRepository = sourceArticleRepository,
             wordsRepository = repository,
             geminiApiClient = GeminiApiClientImpl(),
-            geminiPreferences = GeminiPreferences(this),
+            geminiPreferences = geminiPreferences,
             notificationController = AndroidCardGenerationNotificationController(this),
         )
     }

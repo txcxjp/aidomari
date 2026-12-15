@@ -380,6 +380,51 @@ class BrowsingDigestViewModelTest {
 
         assertEquals(StudyDirection.TERM_TO_DESCRIPTION, fakeWordsRepository.decksList.single().studyDirection)
     }
+
+    @Test
+    fun generateCards_whenSeparateGeminiPreferencesInstanceUpdatesKey_usesLatestKeyAndModel() = runTest {
+        geminiPreferences.updateConfig(
+            com.aidomari.app.core.ai.GeminiConfig(
+                apiKey = "old_key",
+                modelName = "gemini-3.8-flash",
+            ),
+        )
+        fakeGeminiApiClient.stubbedProposals = listOf(
+            GeneratedCardProposal(term = "概念", description = "テスト定義"),
+        )
+        val article = SourceArticle(
+            id = "art-sync",
+            url = "https://example.com/sync",
+            domain = "example.com",
+            title = "同期テスト記事",
+            extractedText = "テスト本文",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        viewModel.generateCards(article)
+        advanceUntilIdle()
+        assertEquals("old_key", fakeGeminiApiClient.lastApiKey)
+        assertEquals("gemini-3.8-flash", fakeGeminiApiClient.lastModel)
+
+        viewModel.closeReview()
+
+        // Simulate another screen saving via a separate GeminiPreferences instance
+        val settingsInstance = GeminiPreferences(ApplicationProvider.getApplicationContext())
+        settingsInstance.updateConfig(
+            com.aidomari.app.core.ai.GeminiConfig(
+                apiKey = "new_key",
+                modelName = "gemini-3.5-flash-lite",
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isGeminiConfigured)
+
+        viewModel.generateCards(article)
+        advanceUntilIdle()
+        assertEquals("new_key", fakeGeminiApiClient.lastApiKey)
+        assertEquals("gemini-3.5-flash-lite", fakeGeminiApiClient.lastModel)
+    }
 }
 
 // === Fakes ===
@@ -487,6 +532,8 @@ private class FakeWordsRepository : WordsRepository {
 private class FakeGeminiApiClient : GeminiApiClient {
     var stubbedProposals: List<GeneratedCardProposal> = emptyList()
     var lastMode: CardExtractionMode? = null
+    var lastApiKey: String? = null
+    var lastModel: String? = null
     var shouldFail: Boolean = false
     var onProgressInvoked: (() -> Unit)? = null
 
@@ -528,6 +575,8 @@ private class FakeGeminiApiClient : GeminiApiClient {
         onProgress: (com.aidomari.app.core.ai.GenerationProgress) -> Unit,
     ): Result<List<GeneratedCardProposal>> {
         lastMode = mode
+        lastApiKey = apiKey
+        lastModel = model
         if (shouldFail) {
             return Result.failure(RuntimeException("Gemini API error"))
         }

@@ -14,6 +14,15 @@ class GeminiPreferences(context: Context) : GeminiConfigStore {
     private val _config = MutableStateFlow(loadConfig())
     override val config: StateFlow<GeminiConfig> = _config.asStateFlow()
 
+    // Keep a strong reference because SharedPreferences stores listeners weakly
+    private val preferenceChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        _config.value = loadConfig()
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(preferenceChangeListener)
+    }
+
     private fun loadConfig(): GeminiConfig {
         val key = prefs.getString(KEY_API_KEY, "") ?: ""
         val savedModel = prefs.getString(KEY_MODEL_NAME, GeminiConfig.DEFAULT_MODEL) ?: GeminiConfig.DEFAULT_MODEL
