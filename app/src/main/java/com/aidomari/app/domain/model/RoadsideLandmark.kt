@@ -532,7 +532,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「積丹ブルーの海に突き出す神威岬と神威岩だ！」",
         drawableResId = R.drawable.landmark_kamui_cape_ridge,
         baseDisplayWidthDp = 148.0f,
-        baseDisplayHeightDp = 85.0f,
+        baseDisplayHeightDp = 110.1f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     SHAKOTAN_UNI_DONBURI(
@@ -706,7 +706,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「日本最北端・宗谷岬の碑についに到着！」",
         drawableResId = R.drawable.landmark_soya_northernmost_monument,
         baseDisplayWidthDp = 126.0f,
-        baseDisplayHeightDp = 117.1f,
+        baseDisplayHeightDp = 114.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SOYA_WHITE_SHELL_PATH(
@@ -1063,7 +1063,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「夕暮れのクッチャロ湖を白鳥のつがいが優雅に泳いでる！」",
         drawableResId = R.drawable.landmark_kutcharo_lake_sunset_swans,
         baseDisplayWidthDp = 136.0f,
-        baseDisplayHeightDp = 116.9f,
+        baseDisplayHeightDp = 73.6f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     OKAJIMA_SHIP_MICHINOEKI(
@@ -1917,14 +1917,14 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「大漁旗がはためく盃の昔ながらの海辺の宿で、日本海の潮騒に耳を傾けよう。」",
         drawableResId = R.drawable.landmark_tomari_sakazuki_inn,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 77.6f,
+        baseDisplayHeightDp = 72.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     KAMOENAI_OSUKOI(
         defaultDialogue = "「活ホタテの水槽が並ぶ道の駅オスコイ！かもえないで浜焼きの香りに誘われるよ！」",
         drawableResId = R.drawable.landmark_kamoenai_osukoi,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 68.9f,
+        baseDisplayHeightDp = 77.8f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     KAMOENAI_SANNAI(
@@ -1980,7 +1980,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「薄暗い手掘りの歩道トンネルをくぐり抜けると、目の前に積丹ブルーが飛び込むよ！」",
         drawableResId = R.drawable.landmark_shimamui_tunnel,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 103.4f,
+        baseDisplayHeightDp = 75.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     FURUBIRA_SETAKAMUI(
@@ -2092,7 +2092,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「白いシラカバの木立に囲まれたワオーの森の木製展望デッキで深呼吸しよう！」",
         drawableResId = R.drawable.landmark_wao_no_mori_observatory,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 78.5f,
+        baseDisplayHeightDp = 76.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TEINE_HONOKA_ONSEN(
@@ -2134,7 +2134,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「明治32年築の旧白鳥家番屋！浜益のニシン漁の栄華を今に伝える歴史ある和洋折衷建築だよ。」",
         drawableResId = R.drawable.landmark_hamamasu_shiratori_banya,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 69.6f,
+        baseDisplayHeightDp = 64.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MASHIKE_OLD_STATION_BUILDING(
@@ -2218,7 +2218,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「北海道最大の鰊番屋・国指定重要文化財の旧花田家番屋が堂々たる千鳥破風で迎えてくれるよ！」",
         drawableResId = R.drawable.landmark_obira_hanada_banya_courtyard,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 67.7f,
+        baseDisplayHeightDp = 85.8f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TOMAMAE_KAZE_WIND_TURBINES_HILL(
@@ -2399,8 +2399,8 @@ enum class RoadsideLandmarkType(
     SOYA_MAMIYA_RINZO_STATUE(
         defaultDialogue = "「かつてこの地から樺太へと旅立った探検家・間宮林蔵が望遠鏡で北の水平線を見つめているよ。」",
         drawableResId = R.drawable.landmark_soya_mamiya_rinzo_statue,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 88.1f,
+        baseDisplayWidthDp = 112.3f,
+        baseDisplayHeightDp = 120.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     WAKKANAI_KANIMESHI_SHIO_RAMEN(
@@ -2841,7 +2841,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「共和・湧別沢の清流に架かる素朴な丸太の木橋！せせらぎの涼しい音に心が和むね。」",
         drawableResId = R.drawable.landmark_kyowa_wakunbetsu_creek_bridge,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 62.1f,
+        baseDisplayHeightDp = 54.8f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     KYOWA_MAEDA_SANKAKUYAMA(
@@ -3205,7 +3205,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「小平町の山懐にある大椴ダム！緑深い谷間から豊かな水を送り出すコンクリートの堤体だよ。」",
         drawableResId = R.drawable.landmark_obira_otodome_concrete_dam,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 65.4f,
+        baseDisplayHeightDp = 55.8f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OBIRA_ONISHIKA_AMMONITE_CLIFF(
@@ -3569,7 +3569,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「濃昼・安瀬山道の斜面を彩るエゾスカシユリと道標！石狩北部の爽やかな峠道を進んでいこう。」",
         drawableResId = R.drawable.landmark_atsuta_gokibiru_lily_trail,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 57.2f,
+        baseDisplayHeightDp = 83.7f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHOSANBETSU_SUNSET_GUARDRAIL(
@@ -3821,7 +3821,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「斜里〜オシンコシンの滝手前のウナベツ川に架かる階段式魚道！夏から秋にかけて銀色のサケ・マスが遡上するよ。」",
         drawableResId = R.drawable.landmark_shari_unabetsu_salmon_ladder,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 91.4f,
+        baseDisplayHeightDp = 83.4f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     RAUSU_SHIRETOKO_PASS_HAIMATSU_POST(
@@ -3996,7 +3996,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「猿払・東浦〜知来別沖に水揚げされた新鮮なサンマの選別籠！オホーツクの秋の恵みがぎっしり詰まっているよ。」",
         drawableResId = R.drawable.landmark_sarufutsu_higashiura_saury_basket,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 91.9f,
+        baseDisplayHeightDp = 73.1f,
         motionStyle = LandmarkMotionStyle.BOAT_BOB,
     ),
     SHARI_UNABETSU_BEAR_BELL(
