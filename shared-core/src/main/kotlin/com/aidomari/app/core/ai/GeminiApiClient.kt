@@ -460,6 +460,67 @@ class GeminiApiClientImpl(
         parseCardsFromGeminiResponse(response.body, sourceUrl = url, sourceTitle = title)
     }
 
+    private suspend fun generateCardsForSectionInternal(
+        title: String,
+        url: String,
+        sectionTitle: String,
+        content: String,
+        apiKey: String,
+        model: String,
+        temperature: Float,
+        mode: CardExtractionMode,
+        alreadyExtractedTerms: List<String> = emptyList(),
+        onWaitProgress: ((GenerationProgress.WaitingForRateLimit) -> Unit)? = null,
+    ): Result<List<GeneratedCardProposal>> = runCatching {
+        require(apiKey.isNotBlank()) { "APIキーが設定されていません" }
+        require(content.isNotBlank()) { "解析対象の記事本文が空です" }
+        require(sectionTitle.isNotBlank()) { "対象セクションが空です" }
+
+        val endpoint = "$BASE_URL/$model:generateContent?key=$apiKey"
+        val systemInstruction = buildCardExtractionSystemInstruction(
+            mode = mode,
+            scope = ExtractionScope.ISOLATED_SECTION,
+        )
+        val prompt = buildSectionCardExtractionPrompt(
+            title = title,
+            url = url,
+            sectionTitle = sectionTitle,
+            content = content,
+            mode = mode,
+            alreadyExtractedTerms = alreadyExtractedTerms,
+        )
+
+        val requestBody = buildJsonObject {
+            putJsonObject("systemInstruction") {
+                putJsonArray("parts") {
+                    add(buildJsonObject { put("text", systemInstruction) })
+                }
+            }
+            putJsonArray("contents") {
+                add(
+                    buildJsonObject {
+                        putJsonArray("parts") {
+                            add(buildJsonObject { put("text", prompt) })
+                        }
+                    },
+                )
+            }
+            putJsonObject("generationConfig") {
+                put("temperature", temperature)
+                put("responseMimeType", "application/json")
+                put("responseSchema", buildCardResponseSchema())
+            }
+        }.toString()
+
+        val response = postWithRetry(endpoint, requestBody, onWaitProgress = onWaitProgress)
+        if (!response.isSuccessful) {
+            val errorMsg = parseErrorMessage(response.body, response.statusCode)
+            throw IllegalStateException(errorMsg)
+        }
+
+        parseCardsFromGeminiResponse(response.body, sourceUrl = url, sourceTitle = title)
+    }
+
     override suspend fun generateCardsFromSections(
         title: String,
         url: String,
@@ -478,17 +539,34 @@ class GeminiApiClientImpl(
         }
         val effectiveMode = when (mode) {
             CardExtractionMode.CORE -> CardExtractionMode.CORE
-            CardExtractionMode.SMART,
-            CardExtractionMode.KNOWLEDGE,
-            -> CardExtractionMode.KNOWLEDGE
+            CardExtractionMode.KNOWLEDGE -> CardExtractionMode.KNOWLEDGE
+            CardExtractionMode.SMART -> {
+                onProgress(GenerationProgress.AnalyzingThemes("記事のタイプを判定中..."))
+                val sample = buildSmartClassificationSample(sections)
+                val analysis = analyzeArticleForSmartMode(
+                    title = title,
+                    url = url,
+                    content = sample,
+                    apiKey = apiKey,
+                    model = model,
+                    onWaitProgress = waitHandler,
+                ).getOrThrow()
+                val modeMsg = if (analysis.resolvedMode == CardExtractionMode.CORE) {
+                    "要旨重視の記事と判定（コアモードで抽出中...）"
+                } else {
+                    "体系知識の記事と判定（網羅モードで抽出中...）"
+                }
+                onProgress(GenerationProgress.AnalyzingThemes(modeMsg))
+                analysis.resolvedMode
+            }
         }
 
         val allProposals = mutableListOf<GeneratedCardProposal>()
-        val allSectionTitles = sections.map { it.title }
 
         try {
             for ((index, section) in sections.withIndex()) {
-                if (index > 0 && interSectionDelayMs > 0L) {
+                val shouldDelay = (index > 0 || mode == CardExtractionMode.SMART) && interSectionDelayMs > 0L
+                if (shouldDelay) {
                     kotlinx.coroutines.delay(interSectionDelayMs)
                 }
                 onProgress(
@@ -501,16 +579,15 @@ class GeminiApiClientImpl(
                     ),
                 )
 
-                val cards = generateCardsForThemeInternal(
+                val cards = generateCardsForSectionInternal(
                     title = title,
                     url = url,
+                    sectionTitle = section.title,
                     content = section.content,
-                    theme = section.title,
                     apiKey = apiKey,
                     model = model,
                     temperature = temperature,
                     mode = effectiveMode,
-                    otherThemes = allSectionTitles.filter { it != section.title },
                     alreadyExtractedTerms = allProposals.map { it.term }.distinct().takeLast(MAX_HINT_TERMS),
                     onWaitProgress = waitHandler,
                 ).getOrThrow()
@@ -528,6 +605,27 @@ class GeminiApiClientImpl(
 
         onProgress(GenerationProgress.Deduplicating(allProposals.size))
         deduplicateCardProposals(allProposals)
+    }
+
+    internal fun buildSmartClassificationSample(sections: List<ArticleSection>): String {
+        val outline = sections.take(MAX_SMART_OUTLINE_SECTIONS).joinToString("\n") { "- ${it.title}" }
+        val nonFootnote = sections.filterNot { it.isReferenceOrFootnote }.ifEmpty { sections }
+        val bodySample = StringBuilder()
+        for (section in nonFootnote) {
+            if (bodySample.length >= MAX_SMART_SAMPLE_CHARS) break
+            val remaining = MAX_SMART_SAMPLE_CHARS - bodySample.length
+            if (bodySample.isNotEmpty()) bodySample.append("\n\n")
+            bodySample.append(section.content.take(remaining))
+        }
+        return buildString {
+            if (sections.size >= 2) {
+                append("【セクション構成（全").append(sections.size).append("件）】\n")
+                append(outline)
+                append("\n\n")
+            }
+            append("【本文サンプル】\n")
+            append(bodySample.toString().trim())
+        }
     }
 
     override suspend fun generateCardsFromArticle(
@@ -847,9 +945,23 @@ class GeminiApiClientImpl(
         $content
     """.trimIndent()
 
+    internal enum class ExtractionScope {
+        FULL_ARTICLE,
+        THEME_IN_FULL_ARTICLE,
+        ISOLATED_SECTION,
+    }
+
     internal fun buildCardExtractionSystemInstruction(
         mode: CardExtractionMode,
         isThemeScoped: Boolean,
+    ): String = buildCardExtractionSystemInstruction(
+        mode = mode,
+        scope = if (isThemeScoped) ExtractionScope.THEME_IN_FULL_ARTICLE else ExtractionScope.FULL_ARTICLE,
+    )
+
+    internal fun buildCardExtractionSystemInstruction(
+        mode: CardExtractionMode,
+        scope: ExtractionScope,
     ): String {
         val modeCriteria = when (mode) {
             CardExtractionMode.CORE -> """
@@ -863,19 +975,24 @@ class GeminiApiClientImpl(
                 【抽出基準：ナレッジ徹底網羅】
                 - 階層的な網羅（幹から枝葉まで網羅）：その領域で最も代表性の高い基本概念・最重要固有名詞（幹）を確実にすべて含めた上で、文中に登場する専門用語・固有名詞・歴史的事項・制度・仕組みなどの詳細知識（枝葉）まで網羅的に抽出する。
                 - 基本概念を省略してマニアックな用語だけを抽出してはならない（常にコア概念・代表用語の上位集合とすること）。
-                - セクション・小見出し間のバランス網羅：特定の1段落や1つの小項目だけに偏らず、対象テーマに含まれるすべての小見出し・観点から満遍なく代表的な用語を選ぶこと。
+                - セクション・小見出し間のバランス網羅：特定の1段落や1つの小項目だけに偏らず、対象範囲に含まれるすべての小見出し・観点から満遍なく代表的な用語を選ぶこと。
                 - 同種リストの列挙偏り防止：本文中に並んでいる同種の具体例・一覧（例：多数の個別施設名、端点の羅列、バージョン・期数などの単純な連番、類似事例の連続列挙など）から偏って大量に抽出せず、最も象徴的な代表例に絞ること。
             """.trimIndent()
         }
-        val scopeRule = if (isThemeScoped) {
-            """
+        val scopeRule = when (scope) {
+            ExtractionScope.FULL_ARTICLE -> ""
+            ExtractionScope.THEME_IN_FULL_ARTICLE -> """
                 【テーマ分担と重複防止の厳守】
                 - 今回は記事全体のうち、指定された「対象テーマ」の領域に属する用語のみを抽出すること。
                 - 「他テーマ一覧」に含まれる別テーマの領域には踏み込まず、対象テーマ固有の重要語を深掘りすること。
                 - 「抽出済みの用語」リストが指定されている場合、そこに含まれる用語（およびその表記ゆれ・同義語）は絶対に出力しないこと。
             """.trimIndent().let { "\n\n$it" }
-        } else {
-            ""
+            ExtractionScope.ISOLATED_SECTION -> """
+                【対象セクション範囲と重複防止】
+                - 提供された本文は、記事全体から切り出された「対象セクション」の本文のみである。
+                - このセクション内に書かれている重要な知識・用語を、上記の抽出基準に沿って過不足なく抽出すること。
+                - 「抽出済みの用語」リストが指定されている場合、他セクションで作成済みの用語（およびその表記ゆれ・同義語）は重複して出力しないこと。
+            """.trimIndent().let { "\n\n$it" }
         }
 
         return """
@@ -935,6 +1052,27 @@ class GeminiApiClientImpl(
             URL: $url
 
             本文:
+            $content
+        """.trimIndent()
+    }
+
+    internal fun buildSectionCardExtractionPrompt(
+        title: String,
+        url: String,
+        sectionTitle: String,
+        content: String,
+        mode: CardExtractionMode,
+        alreadyExtractedTerms: List<String> = emptyList(),
+    ): String {
+        val alreadyText = if (alreadyExtractedTerms.isNotEmpty()) alreadyExtractedTerms.joinToString(", ") else "なし"
+        return """
+            タイトル: $title
+            対象セクション: $sectionTitle
+            抽出済みの用語（重複・同義出力禁止）: $alreadyText
+            抽出モード: ${mode.label}
+            URL: $url
+
+            対象セクションの本文:
             $content
         """.trimIndent()
     }
@@ -1218,6 +1356,8 @@ class GeminiApiClientImpl(
         internal const val DEFAULT_INTER_SECTION_DELAY_MS = 1_500L
         private const val MAX_RETRY_WAIT_MS = 120_000L
         private const val MAX_HINT_TERMS = 40
+        internal const val MAX_SMART_SAMPLE_CHARS = 3_000
+        private const val MAX_SMART_OUTLINE_SECTIONS = 30
         private val DURATION_REGEX = Regex("""^(?:(\d+(?:\.\d+)?)m)?\s*(?:(\d+(?:\.\d+)?)s)?$""")
         private val DAILY_QUOTA_REGEX = Regex("""(PerDay|RequestsPerDay|Daily)""", RegexOption.IGNORE_CASE)
         private val DAILY_QUOTA_MESSAGE_REGEX = Regex("""(requests per day|daily quota|per day limit)""", RegexOption.IGNORE_CASE)

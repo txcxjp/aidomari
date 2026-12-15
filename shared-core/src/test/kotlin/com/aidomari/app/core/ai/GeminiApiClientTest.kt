@@ -981,7 +981,7 @@ class GeminiApiClientTest {
             url = "https://example.com/humanities",
             content = content,
             apiKey = "valid_key",
-            mode = CardExtractionMode.SMART,
+            mode = CardExtractionMode.KNOWLEDGE,
         )
 
         assertTrue(result.isSuccess)
@@ -991,8 +991,67 @@ class GeminiApiClientTest {
         assertEquals(2, requestBodies.size)
         assertTrue(requestBodies[0].contains("CHAPTER_ONE_UNIQUE_MARKER"))
         assertFalse(requestBodies[0].contains("CHAPTER_TWO_UNIQUE_MARKER"))
+        assertTrue(requestBodies[0].contains("対象セクション: 第01章 古代の教養"))
+        assertTrue(requestBodies[0].contains("対象セクション範囲と重複防止"))
+        assertFalse(requestBodies[0].contains("他テーマ一覧"))
         assertTrue(requestBodies[1].contains("CHAPTER_TWO_UNIQUE_MARKER"))
         assertFalse(requestBodies[1].contains("CHAPTER_ONE_UNIQUE_MARKER"))
+        assertFalse(requestBodies[1].contains("他テーマ一覧"))
+    }
+
+    @Test
+    fun generateCardsFromSections_withSmartMode_resolvesCoreUsingCompactSample() = runTest {
+        val requestBodies = mutableListOf<String>()
+        val fakeTransport = FakeHttpTransport { _, jsonBody ->
+            requestBodies.add(jsonBody)
+            val responseText = when (requestBodies.size) {
+                1 -> "{\"recommendedMode\": \"CORE\", \"themes\": [\"主張\"]}"
+                2 -> "[{\"term\": \"熟議民主主義\", \"description\": \"討議を通じた合意形成\", \"userSupplement\": \"市民参加を重視する枠組み\"}]"
+                else -> "[{\"term\": \"公共圏\", \"description\": \"市民が自由に対話する社会的空間\", \"userSupplement\": \"ハーバーマスによる定式化\"}]"
+            }
+            HttpResponse(
+                statusCode = 200,
+                body = """
+                {
+                  "candidates": [
+                    {
+                      "content": {
+                        "parts": [
+                          { "text": ${kotlinx.serialization.json.JsonPrimitive(responseText)} }
+                        ]
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val longSectionOne = "長大な論説の導入。".repeat(400) + "SECTION_ONE_TAIL_MARKER"
+        val longSectionTwo = "第二部の議論。".repeat(400)
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport, interSectionDelayMs = 0L)
+
+        val result = client.generateCardsFromSections(
+            title = "民主主義再考",
+            url = "https://example.com/essay",
+            sections = listOf(
+                ArticleSection(0, "第1部 問題の所在", longSectionOne),
+                ArticleSection(1, "第2部 公共圏の役割", longSectionTwo),
+            ),
+            apiKey = "valid_key",
+            mode = CardExtractionMode.SMART,
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(3, requestBodies.size)
+        // Call 1: compact sample for SMART classification (must not dump full section tail)
+        assertTrue(requestBodies[0].contains("セクション構成（全2件）"))
+        assertFalse(requestBodies[0].contains("SECTION_ONE_TAIL_MARKER"))
+        // Calls 2 & 3: resolved to CORE mode and section-scoped prompt
+        assertTrue(requestBodies[1].contains("コア概念・要旨の凝縮"))
+        assertTrue(requestBodies[1].contains("対象セクション: 第1部 問題の所在"))
+        assertTrue(requestBodies[2].contains("コア概念・要旨の凝縮"))
+        assertTrue(requestBodies[2].contains("熟議民主主義"))
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -1047,6 +1106,7 @@ class GeminiApiClientTest {
             url = "https://example.com",
             sections = listOf(ArticleSection(0, "第02章", "スコラ学の本文")),
             apiKey = "valid_key",
+            mode = CardExtractionMode.KNOWLEDGE,
             onProgress = { progressEvents.add(it) },
         )
 
@@ -1098,6 +1158,7 @@ class GeminiApiClientTest {
             url = "https://example.com",
             sections = listOf(ArticleSection(0, "第01章", "本文")),
             apiKey = "valid_key",
+            mode = CardExtractionMode.KNOWLEDGE,
         )
 
         assertTrue(result.isFailure)
@@ -1149,6 +1210,7 @@ class GeminiApiClientTest {
                 ArticleSection(1, "第02章", "倫理学の本文"),
             ),
             apiKey = "valid_key",
+            mode = CardExtractionMode.KNOWLEDGE,
         )
 
         assertTrue(result.isFailure)
