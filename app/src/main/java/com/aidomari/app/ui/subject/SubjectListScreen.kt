@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.aidomari.app.AidomariApp
 import com.aidomari.app.BuildConfig
+import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.ai.GeminiPreferences
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
 import com.aidomari.app.ui.lockscreen.LockScreenSettingsDialog
@@ -24,10 +25,12 @@ fun SubjectListScreen(
     onBrowsingDigestClick: () -> Unit = {},
     themePreferences: ThemeConfigStore? = null,
     lockScreenPreferences: LockScreenPreferences? = null,
+    geminiPreferences: GeminiConfigStore? = null,
 ) {
     val context = LocalContext.current
-    val resolvedThemeStore = themePreferences ?: remember { ThemePreferences(context) }
-    val resolvedGeminiStore = remember { GeminiPreferences(context) }
+    val app = context.applicationContext as? AidomariApp
+    val resolvedThemeStore = themePreferences ?: remember(app) { app?.themePreferences ?: ThemePreferences(context) }
+    val resolvedGeminiStore = geminiPreferences ?: remember(app) { app?.geminiPreferences ?: GeminiPreferences(context) }
 
     SharedSubjectListScreen(
         viewModel = viewModel,
