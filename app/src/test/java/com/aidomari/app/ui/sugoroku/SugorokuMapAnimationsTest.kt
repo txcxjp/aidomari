@@ -93,7 +93,7 @@ class SugorokuMapAnimationsTest {
         assertTrue(RoadsideLandmark.ACT1_LANDMARKS.any { it.type == RoadsideLandmarkType.LUPINE_WILDFLOWERS })
         assertTrue(RoadsideLandmark.ACT1_LANDMARKS.any { it.type == RoadsideLandmarkType.POTATO_BLOSSOMS })
         assertEquals(LandmarkMotionStyle.WIND_TURBINE_SPIN, RoadsideLandmarkType.WIND_TURBINE_PAIR.motionStyle)
-        assertEquals(LandmarkMotionStyle.WIND_TURBINE_SPIN, RoadsideLandmarkType.OTONRUI_WIND_FARM.motionStyle)
+        assertEquals(LandmarkMotionStyle.NONE, RoadsideLandmarkType.OTONRUI_WIND_FARM.motionStyle)
         assertEquals(LandmarkMotionStyle.WHALE_SPOUT, RoadsideLandmarkType.WHALE_ORCA_SEA.motionStyle)
         assertEquals(LandmarkMotionStyle.NONE, RoadsideLandmarkType.EZO_SQUIRREL.motionStyle)
         assertEquals(LandmarkMotionStyle.NONE, RoadsideLandmarkType.EZO_SHIKA_GRAZING.motionStyle)
@@ -114,7 +114,7 @@ class SugorokuMapAnimationsTest {
     @Test
     fun `ACT1_LANDMARKS strictly never reuses identical landmark drawable assets`() {
         val landmarks = RoadsideLandmark.ACT1_LANDMARKS
-        assertEquals("Expected all 153 curated unique Hokkaido landmarks", 153, landmarks.size)
+        assertEquals("Expected all 649 curated unique Hokkaido landmarks", 649, landmarks.size)
         assertEquals(
             "Duplicate RoadsideLandmarkType found in ACT1_LANDMARKS",
             landmarks.size,
@@ -127,9 +127,19 @@ class SugorokuMapAnimationsTest {
         )
         val primaryIds = landmarks.map { it.type.drawableResId }.toSet()
         val secondaryIds = landmarks.mapNotNull { it.type.animFrame2DrawableResId }.toSet()
+        val previewIds = landmarks.mapNotNull { it.type.tapPreviewDrawableResId }.toSet()
         assertTrue(
             "animFrame2DrawableResId must not collide with any primary drawableResId",
             primaryIds.intersect(secondaryIds).isEmpty(),
+        )
+        assertTrue(
+            "tapPreviewDrawableResId must not collide with any primary drawableResId",
+            primaryIds.intersect(previewIds).isEmpty(),
+        )
+        assertEquals(
+            "Duplicate tapPreviewDrawableResId found in ACT1_LANDMARKS",
+            landmarks.count { it.type.tapPreviewDrawableResId != null },
+            previewIds.size,
         )
     }
 

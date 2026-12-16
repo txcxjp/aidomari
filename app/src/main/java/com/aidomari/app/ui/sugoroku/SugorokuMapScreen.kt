@@ -11,8 +11,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +86,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -791,7 +795,9 @@ fun SugorokuMapContent(
                             }
 
                             tappedLandmark?.let { tapped ->
-                                if (tapped.id != uiState.nearbyLandmark?.id) {
+                                if (tapped.id != uiState.nearbyLandmark?.id &&
+                                    tapped.type.tapPreviewDrawableResId == null
+                                ) {
                                     val zoomComp = if (zoomScale < 1.0f) {
                                         zoomScale.coerceIn(0.10f, 1.0f).pow(-0.55f)
                                     } else {
@@ -887,6 +893,53 @@ fun SugorokuMapContent(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Readable shop specialty spotlight popup when tapping a shop/stall landmark
+            val activePreviewLandmark = tappedLandmark?.takeIf { it.type.tapPreviewDrawableResId != null }
+            activePreviewLandmark?.let { shop ->
+                val previewResId = shop.type.tapPreviewDrawableResId!!
+                Card(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = 86.dp, start = 10.dp, end = 10.dp)
+                        .clickable { tappedLandmark = null },
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFFFFBF2).copy(alpha = 0.97f),
+                    ),
+                    border = BorderStroke(1.5.dp, Color(0xFFFFB74D)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = previewResId),
+                            contentDescription = shop.name,
+                            modifier = Modifier.size(80.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = shop.name,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFF181A1F),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = shop.reactionDialogue,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF3A3E48),
                             )
                         }
                     }
@@ -1560,8 +1613,8 @@ private fun DrawScope.drawSugorokuTiles(
 }
 
 /**
- * Draws tile label text gracefully without truncation, wrapping into 2 lines if needed
- * and auto-scaling to strictly fit within maxTextWidthPx.
+ * Draws tile label text gracefully without truncation or horizontal overflow,
+ * wrapping into 2-3 balanced lines and auto-scaling to strictly fit within [maxTextWidthPx].
  */
 private fun DrawScope.drawTileLabel(
     text: String,
@@ -1572,21 +1625,53 @@ private fun DrawScope.drawTileLabel(
     paint: Paint,
 ) {
     paint.textSize = baseTextSizePx
-    val textWidth = paint.measureText(text)
-    if (textWidth <= maxTextWidthPx) {
+    if (paint.measureText(text) <= maxTextWidthPx) {
         drawContext.canvas.nativeCanvas.drawText(text, cx, cy, paint)
+        return
+    }
+
+    val twoLines = splitJapaneseTileName(text)
+    paint.textSize = (baseTextSizePx * 0.85f).coerceAtLeast(8.dp.toPx())
+    val twoMaxW = maxOf(paint.measureText(twoLines.first), paint.measureText(twoLines.second))
+
+    val lines = if (twoMaxW > maxTextWidthPx * 1.1f || twoLines.first.length > 6 || twoLines.second.length > 6) {
+        buildBalancedTileLines(twoLines)
     } else {
-        val (line1, line2) = splitJapaneseTileName(text)
-        paint.textSize = (baseTextSizePx * 0.85f).coerceAtLeast(8.dp.toPx())
-        val l1w = paint.measureText(line1)
-        val l2w = paint.measureText(line2)
-        val maxLw = maxOf(l1w, l2w)
-        if (maxLw > maxTextWidthPx) {
-            paint.textSize = (paint.textSize * (maxTextWidthPx / maxLw)).coerceAtLeast(7.dp.toPx())
+        listOf(twoLines.first, twoLines.second)
+    }
+
+    paint.textSize = if (lines.size >= 3) {
+        (baseTextSizePx * 0.66f).coerceAtLeast(6.5.dp.toPx())
+    } else {
+        (baseTextSizePx * 0.85f).coerceAtLeast(8.dp.toPx())
+    }
+
+    val maxLw = lines.maxOf { paint.measureText(it) }
+    if (maxLw > maxTextWidthPx) {
+        // Never allow labels to exceed the tile inner width even for very long anchor names.
+        paint.textSize = (paint.textSize * (maxTextWidthPx / maxLw)).coerceAtLeast(4.2.dp.toPx())
+    }
+
+    val lineHeight = paint.fontSpacing * if (lines.size >= 3) 0.84f else 0.88f
+    val firstOffset = -((lines.size - 1) * 0.5f - 0.08f)
+    lines.forEachIndexed { idx, line ->
+        val yOffset = (firstOffset + idx) * lineHeight
+        drawContext.canvas.nativeCanvas.drawText(line, cx, cy + yOffset, paint)
+    }
+}
+
+private fun buildBalancedTileLines(twoLines: Pair<String, String>): List<String> {
+    val (l1, l2) = twoLines
+    return when {
+        l2.length >= l1.length && l2.length > 6 -> {
+            val (a, b) = splitJapaneseTileName(l2)
+            listOf(l1, a, b)
         }
-        val lineHeight = paint.fontSpacing * 0.88f
-        drawContext.canvas.nativeCanvas.drawText(line1, cx, cy - lineHeight * 0.42f, paint)
-        drawContext.canvas.nativeCanvas.drawText(line2, cx, cy + lineHeight * 0.58f, paint)
+        l1.length > 6 -> {
+            val (a, b) = splitJapaneseTileName(l1)
+            listOf(a, b, l2)
+        }
+        else -> listOf(l1, l2)
     }
 }
 
@@ -1594,8 +1679,12 @@ private fun DrawScope.drawTileLabel(
  * Gracefully splits Japanese landmark and street names at natural word boundaries.
  */
 private fun splitJapaneseTileName(text: String): Pair<String, String> {
-    if (text.startsWith("道の駅")) {
-        return Pair("道の駅", text.removePrefix("道の駅"))
+    val trimmed = text.trim()
+    if (trimmed.startsWith("道の駅")) {
+        val rest = trimmed.removePrefix("道の駅").trimStart()
+        if (rest.isNotEmpty()) {
+            return Pair("道の駅", rest)
+        }
     }
     val customSplits = mapOf(
         "北緯45度モニュメント" to Pair("北緯45度", "モニュメント"),
@@ -1607,12 +1696,14 @@ private fun splitJapaneseTileName(text: String): Pair<String, String> {
         "みなとま〜れ寿都" to Pair("みなとま〜れ", "寿都"),
         "よってけ！島牧" to Pair("よってけ！", "島牧"),
         "オスコイ！かもえない" to Pair("オスコイ！", "かもえない"),
+        "オスコイ!かもえない" to Pair("オスコイ!", "かもえない"),
         "あいろーど厚田" to Pair("あいろーど", "厚田"),
         "おびら鰊番屋" to Pair("おびら", "鰊番屋"),
         "風Wとままえ" to Pair("風W", "とままえ"),
         "三毛別羆事件跡" to Pair("三毛別", "羆事件跡"),
         "留萌 黄金岬" to Pair("留萌", "黄金岬"),
         "流氷街道網走" to Pair("流氷街道", "網走"),
+        "オホーツク紋別" to Pair("オホーツク", "紋別"),
         "愛ランド湧別" to Pair("愛ランド", "湧別"),
         "天に続く道" to Pair("天に", "続く道"),
         "大沼国定公園" to Pair("大沼", "国定公園"),
@@ -1621,22 +1712,27 @@ private fun splitJapaneseTileName(text: String): Pair<String, String> {
         "北見神威岬" to Pair("北見", "神威岬"),
         "キムアネップ岬" to Pair("キムアネップ", "岬"),
     )
-    customSplits[text]?.let { return it }
+    customSplits[trimmed]?.let { return it }
+
+    val spaceIdx = trimmed.indexOf(' ')
+    if (spaceIdx in 2 until trimmed.length - 1) {
+        return Pair(trimmed.substring(0, spaceIdx), trimmed.substring(spaceIdx + 1).trimStart())
+    }
 
     val keywords = listOf(
-        "タワー前", "交差点", "公園前", "駅前通", "本町通", "温泉街", "市街地",
+        "キャンプ場", "タワー前", "交差点", "公園前", "駅前通", "本町通", "温泉街", "市街地",
         "タワー", "公園", "駅前", "本町", "温泉", "案内所", "展望台", "灯台", "漁港", "海岸", "通り", "神社", "寺院", "岬", "峠", "湖", "運河", "線", "岩", "河口", "原野", "蒸溜所", "酒造",
     )
     for (kw in keywords) {
-        val idx = text.indexOf(kw)
-        if (idx in 2..5 && idx != text.length - 1) {
-            return Pair(text.substring(0, idx), text.substring(idx))
-        } else if (idx > 0 && idx == text.length - kw.length && text.length > 4) {
-            return Pair(text.substring(0, idx), text.substring(idx))
+        val idx = trimmed.indexOf(kw)
+        if (idx in 2..5 && idx != trimmed.length - 1) {
+            return Pair(trimmed.substring(0, idx), trimmed.substring(idx))
+        } else if (idx > 0 && idx == trimmed.length - kw.length && trimmed.length > 4) {
+            return Pair(trimmed.substring(0, idx), trimmed.substring(idx))
         }
     }
-    val mid = (text.length + 1) / 2
-    return Pair(text.substring(0, mid), text.substring(mid))
+    val mid = (trimmed.length + 1) / 2
+    return Pair(trimmed.substring(0, mid), trimmed.substring(mid))
 }
 
 /**
@@ -1695,13 +1791,33 @@ private fun DrawScope.drawSpeechBubble(
     val textBounds = renderCache.bubbleTextBounds
 
     textPaint.getTextBounds(text, 0, text.length, textBounds)
-    val textWidth = textBounds.width().toFloat()
-    val textHeight = textBounds.height().toFloat()
+    val fullWidth = textBounds.width().toFloat()
+    val lineHeight = (textBounds.height().toFloat()).coerceAtLeast(textPaint.textSize)
+    val maxLineWidth = 190.dp.toPx()
 
-    val padH = 8.dp.toPx()
-    val padV = 5.dp.toPx()
+    val breakIndex = if (fullWidth > maxLineWidth && text.length > 6) {
+        findSpeechBubbleBreakIndex(text)
+    } else {
+        -1
+    }
+
+    val textWidth: Float
+    val textBlockHeight: Float
+    val lineGap = 3.dp.toPx()
+    if (breakIndex in 1 until text.length) {
+        val line1W = textPaint.measureText(text, 0, breakIndex)
+        val line2W = textPaint.measureText(text, breakIndex, text.length)
+        textWidth = maxOf(line1W, line2W)
+        textBlockHeight = lineHeight * 2f + lineGap
+    } else {
+        textWidth = fullWidth
+        textBlockHeight = lineHeight
+    }
+
+    val padH = 10.dp.toPx()
+    val padV = 6.dp.toPx()
     val bubbleWidth = textWidth + padH * 2
-    val bubbleHeight = textHeight + padV * 2
+    val bubbleHeight = textBlockHeight + padV * 2
 
     val left = x - bubbleWidth / 2f
     val top = bubbleY - bubbleHeight
@@ -1710,18 +1826,49 @@ private fun DrawScope.drawSpeechBubble(
 
     val bubbleRect = renderCache.bubbleRectF
     bubbleRect.set(left, top, right, bottom)
-    drawContext.canvas.nativeCanvas.drawRoundRect(bubbleRect, 8.dp.toPx(), 8.dp.toPx(), bubblePaint)
-    drawContext.canvas.nativeCanvas.drawRoundRect(bubbleRect, 8.dp.toPx(), 8.dp.toPx(), borderPaint)
+    drawContext.canvas.nativeCanvas.drawRoundRect(bubbleRect, 9.dp.toPx(), 9.dp.toPx(), bubblePaint)
+    drawContext.canvas.nativeCanvas.drawRoundRect(bubbleRect, 9.dp.toPx(), 9.dp.toPx(), borderPaint)
 
     val tailPath = renderCache.bubbleTailPath
     tailPath.reset()
-    tailPath.moveTo(x - 3.dp.toPx(), bottom)
-    tailPath.lineTo(x, bottom + 4.dp.toPx())
-    tailPath.lineTo(x + 3.dp.toPx(), bottom)
+    tailPath.moveTo(x - 3.5.dp.toPx(), bottom)
+    tailPath.lineTo(x, bottom + 4.5.dp.toPx())
+    tailPath.lineTo(x + 3.5.dp.toPx(), bottom)
     tailPath.close()
     drawContext.canvas.nativeCanvas.drawPath(tailPath, bubblePaint)
     drawContext.canvas.nativeCanvas.drawPath(tailPath, borderPaint)
 
-    val textY = top + padV + textHeight
-    drawContext.canvas.nativeCanvas.drawText(text, x, textY, textPaint)
+    val firstBaselineY = top + padV + lineHeight * 0.88f
+    if (breakIndex in 1 until text.length) {
+        drawContext.canvas.nativeCanvas.drawText(text, 0, breakIndex, x, firstBaselineY, textPaint)
+        drawContext.canvas.nativeCanvas.drawText(
+            text,
+            breakIndex,
+            text.length,
+            x,
+            firstBaselineY + lineHeight + lineGap,
+            textPaint,
+        )
+    } else {
+        drawContext.canvas.nativeCanvas.drawText(text, 0, text.length, x, firstBaselineY, textPaint)
+    }
+}
+
+private fun findSpeechBubbleBreakIndex(text: String): Int {
+    val minBreak = (text.length * 0.3f).toInt().coerceAtLeast(3)
+    val maxBreak = (text.length * 0.72f).toInt().coerceAtMost(text.length - 3)
+    val mid = text.length / 2
+    var bestIdx = -1
+    var bestDist = Int.MAX_VALUE
+    for (i in minBreak..maxBreak) {
+        val ch = text[i - 1]
+        if (ch == '！' || ch == '。' || ch == '、' || ch == ' ') {
+            val dist = kotlin.math.abs(i - mid)
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+    }
+    return if (bestIdx > 0) bestIdx else mid
 }

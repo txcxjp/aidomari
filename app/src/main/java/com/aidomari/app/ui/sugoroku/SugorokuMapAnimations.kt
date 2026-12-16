@@ -459,7 +459,7 @@ private fun DrawScope.drawLandmarkAmbientOverlay(
             val (lanternRelX, lanternRelY) = when (landmarkType) {
                 RoadsideLandmarkType.BENKEI_CAPE_LIGHTHOUSE -> 0.02f to -0.27f
                 RoadsideLandmarkType.ISHIKARI_RED_WHITE_LIGHTHOUSE -> -0.02f to -0.29f
-                RoadsideLandmarkType.NOTORO_CAPE_LIGHTHOUSE -> -0.14f to -0.41f
+                RoadsideLandmarkType.NOTORO_CAPE_LIGHTHOUSE -> 0.01f to -0.28f
                 else -> -0.03f to -0.34f
             }
             val lanternX = cx + lanternRelX * wPx
@@ -491,11 +491,11 @@ private fun DrawScope.drawLandmarkAmbientOverlay(
             val (baseX, baseY) = when (landmarkType) {
                 RoadsideLandmarkType.WOODEN_ONSEN_BATH -> cx + wPx * 0.02f to cy - hPx * 0.04f
                 RoadsideLandmarkType.ONSEN_FOOTBATH -> cx - wPx * 0.04f to cy + hPx * 0.14f
-                RoadsideLandmarkType.SAPPORO_MISO_RAMEN -> cx - wPx * 0.05f to cy - hPx * 0.08f
+                RoadsideLandmarkType.SAPPORO_MISO_RAMEN -> cx + wPx * 0.28f to cy - hPx * 0.34f
                 RoadsideLandmarkType.SAKAZUKI_COASTAL_ROTENBURO -> cx - wPx * 0.02f to cy - hPx * 0.10f
                 RoadsideLandmarkType.SESEKI_SEA_ROTENBURO -> cx + wPx * 0.04f to cy - hPx * 0.06f
-                RoadsideLandmarkType.TESHIO_SHIJIMI_BUCKET -> cx + wPx * 0.18f to cy - hPx * 0.14f
-                RoadsideLandmarkType.OUMU_KEGANI_CRAB_POT -> cx to cy - hPx * 0.14f
+                RoadsideLandmarkType.TESHIO_SHIJIMI_BUCKET -> cx + wPx * 0.30f to cy + hPx * 0.15f
+                RoadsideLandmarkType.OUMU_KEGANI_CRAB_POT -> cx to cy - hPx * 0.29f
                 else -> cx - wPx * 0.23f to cy - hPx * 0.04f
             }
             val inkW = (wPx * 0.0052f).coerceAtLeast(0.85f)
@@ -771,32 +771,6 @@ private fun DrawScope.drawLandmarkAmbientOverlay(
         LandmarkMotionStyle.WIND_TURBINE_SPIN -> {
             val bladeStrokeW = (wPx * 0.0055f).coerceAtLeast(0.95f)
             when (landmarkType) {
-                RoadsideLandmarkType.OTONRUI_WIND_FARM -> {
-                    drawSpinningWindRotor(
-                        hub = Offset(cx + (0.26f - 0.5f) * wPx, cy + (0.36f - 0.5f) * hPx),
-                        bladeLen = wPx * 0.285f,
-                        angleDeg = phase * 1080f + seedPhase * 360f,
-                        strokeWidth = bladeStrokeW,
-                        alphaScale = alphaScale,
-                        scratchPath = scratchPath,
-                    )
-                    drawSpinningWindRotor(
-                        hub = Offset(cx + (0.54f - 0.5f) * wPx, cy + (0.44f - 0.5f) * hPx),
-                        bladeLen = wPx * 0.225f,
-                        angleDeg = phase * 1080f + seedPhase * 360f + 42f,
-                        strokeWidth = bladeStrokeW,
-                        alphaScale = alphaScale,
-                        scratchPath = scratchPath,
-                    )
-                    drawSpinningWindRotor(
-                        hub = Offset(cx + (0.78f - 0.5f) * wPx, cy + (0.51f - 0.5f) * hPx),
-                        bladeLen = wPx * 0.175f,
-                        angleDeg = phase * 1080f + seedPhase * 360f + 84f,
-                        strokeWidth = bladeStrokeW,
-                        alphaScale = alphaScale,
-                        scratchPath = scratchPath,
-                    )
-                }
                 RoadsideLandmarkType.TOBETSU_NORDIC_WINDMILL_HOUSE -> {
                     drawSpinningNordicWindmill(
                         hub = Offset(cx + 0.184f * wPx, cy - 0.145f * hPx),
