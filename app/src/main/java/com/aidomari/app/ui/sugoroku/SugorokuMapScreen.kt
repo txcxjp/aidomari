@@ -192,6 +192,14 @@ fun SugorokuMapContent(
         }
     }
 
+    // Prototype (#116): Variable-width picture-map major river polygons & current sparkle lines
+    val prototypeRiversFillPath = remember {
+        PathParser().parsePathString(HokkaidoPictureTerrainPaths.PROTOTYPE_RIVERS_FILL_D).toPath()
+    }
+    val prototypeRiversFlowPath = remember {
+        PathParser().parsePathString(HokkaidoPictureTerrainPaths.PROTOTYPE_RIVERS_FLOW_D).toPath()
+    }
+
     // Pre-build spatially indexed road paths + pre-merged wide/mini-map SVG paths once
     val highDensityRoadSegments = remember(context) { HokkaidoRoadNetwork.getHighDensitySegments(context) }
     val worldScaleFactor = HokkaidoBoardTrack.WORLD_SCALE * density
@@ -676,6 +684,8 @@ fun SugorokuMapContent(
                         drawHokkaidoRealLandscape(
                             paths = hokkaidoPaths,
                             lakesPath = lakesPath,
+                            prototypeRiversFillPath = prototypeRiversFillPath,
+                            prototypeRiversFlowPath = prototypeRiversFlowPath,
                             renderCache = renderCache,
                             zoomScale = zoomScale,
                             theme = theme,
@@ -1118,6 +1128,10 @@ private class SugorokuRenderCache(
     val lakeWaveStroke = Stroke(width = 1.0f * density / worldScaleFactor, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
     val lakeBorderStroke = Stroke(width = 0.6f * density / worldScaleFactor, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
 
+    val riverBeachStroke = Stroke(width = 2.0f * density / worldScaleFactor, join = StrokeJoin.Round)
+    val riverBorderStroke = Stroke(width = 0.70f * density / worldScaleFactor, join = StrokeJoin.Round)
+    val riverFlowStroke = Stroke(width = 0.70f * density / worldScaleFactor, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
     val ridgePath = Path()
 
     val roadBorderStrokes: Map<HighwayCategory, Stroke> = mapOf(
@@ -1198,6 +1212,8 @@ private class SugorokuRenderCache(
 private fun DrawScope.drawHokkaidoRealLandscape(
     paths: List<Path>,
     lakesPath: Path,
+    prototypeRiversFillPath: Path,
+    prototypeRiversFlowPath: Path,
     renderCache: SugorokuRenderCache,
     zoomScale: Float,
     theme: SugorokuMapTheme = SugorokuMapTheme.Default,
@@ -1211,6 +1227,8 @@ private fun DrawScope.drawHokkaidoRealLandscape(
         paths.firstOrNull()?.let { mainland ->
             clipPath(mainland) {
                 drawRegionalTerrainWashes(renderCache = renderCache, zoomScale = zoomScale)
+                drawPath(path = prototypeRiversFillPath, color = theme.beachColor, style = renderCache.riverBeachStroke)
+                drawPath(path = prototypeRiversFillPath, color = theme.borderColor, style = renderCache.riverBorderStroke)
             }
         }
 
@@ -1218,6 +1236,14 @@ private fun DrawScope.drawHokkaidoRealLandscape(
             drawPath(path = path, color = theme.beachColor, style = renderCache.landBeachStroke)
             drawPath(path = path, color = theme.waveColor, style = renderCache.landWaveStroke)
             drawPath(path = path, color = theme.borderColor, style = renderCache.landBorderStroke)
+        }
+
+        paths.firstOrNull()?.let { mainland ->
+            clipPath(mainland) {
+                drawPath(path = prototypeRiversFillPath, color = theme.lakeWaterColor)
+                drawPath(path = prototypeRiversFlowPath, color = Color.White.copy(alpha = 0.50f), style = renderCache.riverFlowStroke)
+                drawPrototypePictureMapMountains(worldScaleFactor = scaleFactor, zoomScale = zoomScale)
+            }
         }
 
         drawPath(path = lakesPath, color = theme.lakeWaterColor)
@@ -1236,8 +1262,8 @@ private fun DrawScope.drawRegionalTerrainWashes(
     zoomScale: Float,
 ) {
     val scaleFactor = renderCache.worldScaleFactor
-    val woodlandWash = Color(0xFFC4ECA8).copy(alpha = 0.34f)
-    val pastureWash = Color(0xFFDEF6C8).copy(alpha = 0.34f)
+    val woodlandWash = Color(0xFFC4ECA8).copy(alpha = 0.18f)
+    val pastureWash = Color(0xFFDEF6C8).copy(alpha = 0.28f)
     val ridgeInk = Color(0xFF5FA374).copy(alpha = 0.25f)
 
     // Woodland & mountain zones (cx, cy, rx, ry in Hokkaido SVG space 0..612 x 0..387)
