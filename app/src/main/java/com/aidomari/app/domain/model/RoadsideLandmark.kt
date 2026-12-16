@@ -2817,7 +2817,7 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     SHAKOTAN_RAIGISHI_SHRINE_GATE(
-        defaultDialogue = "「来岸の浜辺に立つ味わい深い流木鳥居と立派なしめ縄。海の安全を願う小さな漁師町の信仰だね。」",
+        defaultDialogue = "「来岸・神威神社の入口に立つ木造鳥居と立派なしめ縄。海の安全を願う小さな漁師町の鎮守だね。」",
         drawableResId = R.drawable.landmark_shakotan_raigishi_shrine_gate,
         baseDisplayWidthDp = 120.0f,
         baseDisplayHeightDp = 87.0f,
@@ -2926,13 +2926,6 @@ enum class RoadsideLandmarkType(
         drawableResId = R.drawable.landmark_kamoenai_ryujin_onsen_lanterns,
         baseDisplayWidthDp = 120.0f,
         baseDisplayHeightDp = 108.5f,
-        motionStyle = LandmarkMotionStyle.NONE,
-    ),
-    SHAKOTAN_KAMUI_NUYOMADO_GATE_REEF(
-        defaultDialogue = "「チャレンカの悲恋伝説を今に伝える神威岬『女人禁制の門』！ススキ揺れる尾根の向こうに紺碧の海が広がるよ。」",
-        drawableResId = R.drawable.landmark_shakotan_kamui_nuyomado_gate_reef,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 87.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHAKOTAN_YOBETSU_CRUISE_BOAT(
@@ -8202,7 +8195,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "shakotan_raigishi_shrine_gate",
-                name = "積丹・来岸海岸の流木鳥居としめ縄",
+                name = "来岸・神威神社の鳥居としめ縄",
                 x = 164.38f,
                 y = 208.57f,
                 type = RoadsideLandmarkType.SHAKOTAN_RAIGISHI_SHRINE_GATE,
@@ -8346,15 +8339,6 @@ data class RoadsideLandmark(
                 type = RoadsideLandmarkType.KAMOENAI_RYUJIN_ONSEN_LANTERNS,
                 scale = 0.90f,
                 isMajorRegional = false,
-            ),
-            RoadsideLandmark(
-                id = "shakotan_kamui_nuyomado_gate_reef",
-                name = "神威岬尾根の白い「女人禁制の門」",
-                x = 163.51f,
-                y = 207.60f,
-                type = RoadsideLandmarkType.SHAKOTAN_KAMUI_NUYOMADO_GATE_REEF,
-                scale = 0.90f,
-                isMajorRegional = true,
             ),
             RoadsideLandmark(
                 id = "shakotan_yobetsu_cruise_boat",
@@ -10474,8 +10458,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "sarufutsu_tenpoku_moon_jellyfish",
                 name = "猿払沖を漂う桃色ミズクラゲペア",
-                x = 280.05f,
-                y = 34.45f,
+                x = 282.65f,
+                y = 34.10f,
                 type = RoadsideLandmarkType.SARUFUTSU_TENPOKU_MOON_JELLYFISH,
                 scale = 0.88f,
                 isMajorRegional = false,
