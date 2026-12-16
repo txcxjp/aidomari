@@ -60,21 +60,23 @@ class DefaultShareArticleFetcher(
                 }
 
                 val contentType = conn.contentType.orEmpty()
-                val rawHtml = decodeHtml(rawBytes, contentType)
-
-                val title = extractTitleFromHtml(rawHtml)
-                val text = cleanHtmlToText(rawHtml)
-
-                FetchedArticle(
-                    title = title,
-                    content = text,
-                )
+                parseFetchedHtml(rawBytes, contentType)
             } finally {
                 conn.disconnect()
             }
         }.recoverCatching { throwable ->
             throw mapFetchException(throwable, url)
         }
+    }
+
+    internal fun parseFetchedHtml(rawBytes: ByteArray, contentType: String): FetchedArticle {
+        val rawHtml = decodeHtml(rawBytes, contentType)
+        val title = extractTitleFromHtml(rawHtml) ?: HtmlTextExtractor.extractFirstHeadingFromHtml(rawHtml)
+        val text = HtmlTextExtractor.cleanHtmlToText(rawHtml, preserveHeadingMarkers = true)
+        return FetchedArticle(
+            title = title,
+            content = text,
+        )
     }
 
     internal fun decodeHtml(bytes: ByteArray, contentTypeHeader: String): String =

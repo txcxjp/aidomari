@@ -62,8 +62,8 @@ object ArticleSectionParser {
             Triple(lineIdx, match.groupValues[1].length, match.groupValues[2].trim())
         }
 
-        // Choose the shallowest heading level (1..3) that produces at least 2 meaningful sections
-        val splitLevel = (1..3).firstOrNull { level ->
+        // Choose the shallowest heading level (1..6) that produces at least 2 meaningful sections
+        val splitLevel = (1..6).firstOrNull { level ->
             headings.count { it.second <= level } >= 2
         }
 
@@ -211,7 +211,16 @@ object ArticleSectionParser {
         }
         if (merged.size <= 1) return listOf(baseTitle to lines.joinToString("\n").trim())
         return merged.mapIndexed { idx, chunk ->
-            "$baseTitle (${idx + 1}/${merged.size})" to chunk
+            val firstHeading = chunk.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotBlank() }
+                ?.let { headingRegex.matchEntire(it)?.groupValues?.getOrNull(2)?.trim() }
+            val label = if (!firstHeading.isNullOrBlank() && firstHeading != baseTitle) {
+                "$baseTitle / $firstHeading"
+            } else {
+                "$baseTitle (${idx + 1}/${merged.size})"
+            }
+            label to chunk
         }
     }
 
