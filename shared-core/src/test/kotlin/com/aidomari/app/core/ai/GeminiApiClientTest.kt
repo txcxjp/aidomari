@@ -145,11 +145,11 @@ class GeminiApiClientTest {
         assertEquals("StateFlow", cards[1].term)
 
         // Verify prompt specifies flashcard rules, fallback knowledge mode, systemInstruction, responseSchema, and few-shot examples
-        assertTrue(fakeTransport.lastBody.contains("単語帳"))
+        assertTrue(fakeTransport.lastBody.contains("フラッシュカード"))
         assertTrue(fakeTransport.lastBody.contains("ナレッジ徹底網羅"))
         assertTrue(fakeTransport.lastBody.contains("systemInstruction"))
         assertTrue(fakeTransport.lastBody.contains("responseSchema"))
-        assertTrue(fakeTransport.lastBody.contains("出力例（Good）"))
+        assertTrue(fakeTransport.lastBody.contains("出力イメージ"))
         assertFalse(fakeTransport.lastBody.contains("3〜10"))
     }
 
@@ -182,10 +182,10 @@ class GeminiApiClientTest {
 
         assertTrue(result.isSuccess)
         assertTrue(fakeTransport.lastBody.contains("コア概念・要旨の凝縮"))
-        assertTrue(fakeTransport.lastBody.contains("中心命題"))
+        assertTrue(fakeTransport.lastBody.contains("中心的な主張"))
         assertTrue(fakeTransport.lastBody.contains("systemInstruction"))
         assertTrue(fakeTransport.lastBody.contains("responseSchema"))
-        assertTrue(fakeTransport.lastBody.contains("出力例（Good）"))
+        assertTrue(fakeTransport.lastBody.contains("出力イメージ"))
     }
 
     @Test
@@ -217,10 +217,10 @@ class GeminiApiClientTest {
 
         assertTrue(result.isSuccess)
         assertTrue(fakeTransport.lastBody.contains("ナレッジ徹底網羅"))
-        assertTrue(fakeTransport.lastBody.contains("幹から枝葉まで網羅"))
+        assertTrue(fakeTransport.lastBody.contains("根幹となる基本概念"))
         assertTrue(fakeTransport.lastBody.contains("systemInstruction"))
         assertTrue(fakeTransport.lastBody.contains("responseSchema"))
-        assertTrue(fakeTransport.lastBody.contains("出力例（Good）"))
+        assertTrue(fakeTransport.lastBody.contains("出力イメージ"))
     }
 
     @Test
@@ -928,11 +928,28 @@ class GeminiApiClientTest {
             client.buildSmartAnalysisSystemInstruction(),
             client.buildThemeExtractionSystemInstruction(CardExtractionMode.CORE),
             client.buildThemeExtractionSystemInstruction(CardExtractionMode.KNOWLEDGE),
+            client.buildCardExtractionSystemInstruction(CardExtractionMode.CORE, isThemeScoped = false),
+            client.buildCardExtractionSystemInstruction(CardExtractionMode.KNOWLEDGE, isThemeScoped = false),
+            client.buildCardExtractionSystemInstruction(
+                CardExtractionMode.KNOWLEDGE,
+                GeminiApiClientImpl.ExtractionScope.ISOLATED_SECTION,
+            ),
         )
-        val forbiddenQuotas = listOf("2〜4個", "5〜8個", "1〜2個")
+        val forbiddenQuotasAndBlocklists = listOf(
+            "2〜4個",
+            "5〜8個",
+            "1〜2個",
+            "10〜20件",
+            "1〜2例",
+            "1〜3文",
+            "過疎地域",
+            "第一次産業",
+            "農業",
+            "法律",
+        )
         for (prompt in targets) {
-            for (quota in forbiddenQuotas) {
-                assertFalse("Prompt should not contain fixed quota '$quota'", prompt.contains(quota))
+            for (token in forbiddenQuotasAndBlocklists) {
+                assertFalse("Prompt should not contain anchoring token '$token'", prompt.contains(token))
             }
         }
     }

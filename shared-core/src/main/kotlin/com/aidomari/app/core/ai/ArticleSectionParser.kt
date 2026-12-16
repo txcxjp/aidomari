@@ -18,6 +18,7 @@ data class ArticleSection(
  */
 object ArticleSectionParser {
     const val DEFAULT_MAX_CHUNK_CHARS = 15_000
+    const val DEFAULT_MAX_PLAIN_CHUNK_CHARS = 10_000
     const val DEFAULT_MIN_DOCUMENT_CHARS_TO_SPLIT = 8_000
     private const val MIN_TINY_PREAMBLE_CHARS = 150
 
@@ -38,6 +39,7 @@ object ArticleSectionParser {
         content: String,
         maxChunkChars: Int = DEFAULT_MAX_CHUNK_CHARS,
         minDocumentCharsToSplit: Int = DEFAULT_MIN_DOCUMENT_CHARS_TO_SPLIT,
+        maxPlainChunkChars: Int = DEFAULT_MAX_PLAIN_CHUNK_CHARS,
     ): List<ArticleSection> {
         val trimmed = content.trim()
         if (trimmed.isBlank()) return emptyList()
@@ -71,12 +73,18 @@ object ArticleSectionParser {
             listOf(RawHeadingSection(level = 1, title = documentTitle.ifBlank { "記事全体" }, body = trimmed))
         }
 
+        val effectiveMaxChunkChars = if (splitLevel != null) {
+            safeMaxChars
+        } else {
+            minOf(safeMaxChars, maxPlainChunkChars.coerceAtLeast(1_000))
+        }
+
         val finalSections = mutableListOf<ArticleSection>()
         for (raw in rawSections) {
             val cleanedBody = raw.body.trim()
             if (cleanedBody.isBlank()) continue
 
-            val subChunks = subdivideIfOversized(raw.title, cleanedBody, safeMaxChars)
+            val subChunks = subdivideIfOversized(raw.title, cleanedBody, effectiveMaxChunkChars)
             for ((chunkTitle, chunkText) in subChunks) {
                 finalSections.add(
                     ArticleSection(

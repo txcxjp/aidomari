@@ -130,4 +130,26 @@ class ArticleSectionParserTest {
         assertTrue(sections.last().isReferenceOrFootnote)
         assertEquals("参考文献", sections.last().title)
     }
+
+    @Test
+    fun parse_withLongPlainTextAndLongHeadedChapters_usesRespectiveChunkLimits() {
+        val para = "百科事典の詳細な解説段落です。".repeat(250) // ~3,500 chars
+        val plainLong = List(7) { para }.joinToString("\n\n") // ~24,500 chars
+        val plainSections = ArticleSectionParser.parse("長大平文記事", plainLong)
+        assertTrue(plainSections.size >= 3)
+        assertTrue(plainSections.all { it.charCount <= ArticleSectionParser.DEFAULT_MAX_PLAIN_CHUNK_CHARS })
+
+        val chapterBody = "教科書の章の本文です。".repeat(1_200) // ~12,000 chars (> 10k plain limit, <= 15k chapter limit)
+        val headedLong = """
+            ## 第01章
+            $chapterBody
+
+            ## 第02章
+            $chapterBody
+        """.trimIndent()
+        val headedSections = ArticleSectionParser.parse("教科書", headedLong)
+        assertEquals(2, headedSections.size)
+        assertEquals("第01章", headedSections[0].title)
+        assertEquals("第02章", headedSections[1].title)
+    }
 }
