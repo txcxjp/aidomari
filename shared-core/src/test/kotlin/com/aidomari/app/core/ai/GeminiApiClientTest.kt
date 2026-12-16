@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.SocketTimeoutException
 
 class GeminiApiClientTest {
 
@@ -15,6 +16,7 @@ class GeminiApiClientTest {
     ) : HttpTransport {
         var lastUrl: String = ""
         var lastBody: String = ""
+        var lastTimeoutMs: Int? = null
 
         constructor(responseHandler: (url: String, jsonBody: String) -> HttpResponse) : this(
             postHandler = responseHandler,
@@ -28,6 +30,16 @@ class GeminiApiClientTest {
             lastUrl = url
             lastBody = jsonBody
             return postHandler(url, jsonBody)
+        }
+
+        override suspend fun postWithTimeout(
+            url: String,
+            jsonBody: String,
+            headers: Map<String, String>,
+            timeoutMs: Int,
+        ): HttpResponse {
+            lastTimeoutMs = timeoutMs
+            return post(url, jsonBody, headers)
         }
 
         override suspend fun get(
@@ -101,6 +113,51 @@ class GeminiApiClientTest {
         assertFalse(result.isSuccess)
         val msg = result.exceptionOrNull()?.message ?: ""
         assertTrue(msg.contains("API key not valid"))
+    }
+
+    @Test
+    fun testConnection_when503Occurs_failsFastWithoutRetrying() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            HttpResponse(
+                statusCode = 503,
+                body = """
+                {
+                  "error": {
+                    "code": 503,
+                    "message": "This model is currently experiencing high demand.",
+                    "status": "UNAVAILABLE"
+                  }
+                }
+                """.trimIndent(),
+            )
+        }
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport)
+
+        val result = client.testConnection("valid_key", model = "gemini-3.8-flash")
+        assertTrue(result.isFailure)
+        assertEquals(1, callCount)
+        assertEquals(GeminiApiClientImpl.CONNECTION_TEST_TIMEOUT_MS, fakeTransport.lastTimeoutMs)
+        val msg = result.exceptionOrNull()?.message ?: ""
+        assertTrue(msg.contains("503"))
+    }
+
+    @Test
+    fun testConnection_whenTimeoutOccurs_returnsClearTimeoutError() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            throw SocketTimeoutException("Read timed out")
+        }
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport)
+
+        val result = client.testConnection("valid_key", model = "gemini-3.8-flash")
+        assertTrue(result.isFailure)
+        assertEquals(1, callCount)
+        val msg = result.exceptionOrNull()?.message ?: ""
+        assertTrue(msg.contains("タイムアウト"))
+        assertTrue(msg.contains("gemini-3.8-flash"))
     }
 
     @Test
