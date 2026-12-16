@@ -8,10 +8,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
-import java.nio.ByteBuffer
 import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
 
 interface ShareArticleFetcher {
     suspend fun fetchArticle(url: String): Result<FetchedArticle>
@@ -80,81 +77,14 @@ class DefaultShareArticleFetcher(
         }
     }
 
-    internal fun decodeHtml(bytes: ByteArray, contentTypeHeader: String): String {
-        if (bytes.isEmpty()) return ""
+    internal fun decodeHtml(bytes: ByteArray, contentTypeHeader: String): String =
+        HtmlTextExtractor.decodeBytes(bytes, contentTypeHeader, detectHtmlMeta = true)
 
-        val metaCharset = extractCharsetFromMeta(bytes)
-        val headerCharset = extractCharsetFromContentType(contentTypeHeader)
+    internal fun extractCharsetFromContentType(contentType: String): Charset? =
+        HtmlTextExtractor.extractCharsetFromContentType(contentType)
 
-        // Meta tag in HTML is often more accurate than default web server header (e.g. Apache default ISO-8859-1)
-        val primaryCharset = when {
-            metaCharset != null && (headerCharset == null || headerCharset.name().equals("ISO-8859-1", ignoreCase = true) || headerCharset.name().equals("US-ASCII", ignoreCase = true)) -> metaCharset
-            headerCharset != null -> headerCharset
-            else -> metaCharset
-        }
-
-        if (primaryCharset != null) {
-            val decoded = tryDecodeStrict(bytes, primaryCharset)
-            if (decoded != null) return decoded
-        }
-
-        // Try strict UTF-8
-        val utf8 = tryDecodeStrict(bytes, StandardCharsets.UTF_8)
-        if (utf8 != null) return utf8
-
-        // Try Windows-31J / Shift_JIS (standard for Japanese legacy web)
-        val sjis = findCharset("Windows-31J") ?: findCharset("Shift_JIS")
-        if (sjis != null) {
-            val sjisDecoded = tryDecodeStrict(bytes, sjis)
-            if (sjisDecoded != null) return sjisDecoded
-        }
-
-        // Try EUC-JP
-        val eucJp = findCharset("EUC-JP")
-        if (eucJp != null) {
-            val eucDecoded = tryDecodeStrict(bytes, eucJp)
-            if (eucDecoded != null) return eucDecoded
-        }
-
-        // Final fallback: Lenient UTF-8
-        return String(bytes, StandardCharsets.UTF_8)
-    }
-
-    private fun tryDecodeStrict(bytes: ByteArray, charset: Charset): String? = runCatching {
-        val decoder = charset.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        decoder.decode(ByteBuffer.wrap(bytes)).toString()
-    }.getOrNull()
-
-    private fun findCharset(name: String): Charset? = runCatching {
-        Charset.forName(name)
-    }.getOrNull()
-
-    internal fun extractCharsetFromContentType(contentType: String): Charset? {
-        val match = Regex("""charset\s*=\s*["']?([a-zA-Z0-9_\-]+)["']?""", RegexOption.IGNORE_CASE)
-            .find(contentType) ?: return null
-        return findCharset(match.groupValues[1].trim())
-    }
-
-    internal fun extractCharsetFromMeta(bytes: ByteArray): Charset? {
-        val headLen = minOf(bytes.size, 4096)
-        val headStr = String(bytes, 0, headLen, Charsets.ISO_8859_1)
-
-        val meta1 = Regex("""<meta\s+[^>]*charset=["']?([a-zA-Z0-9_\-]+)["']?""", RegexOption.IGNORE_CASE).find(headStr)
-        if (meta1 != null) {
-            val cs = findCharset(meta1.groupValues[1].trim())
-            if (cs != null) return cs
-        }
-
-        val meta2 = Regex("""content=["'][^"']*charset=([a-zA-Z0-9_\-]+)["']""", RegexOption.IGNORE_CASE).find(headStr)
-        if (meta2 != null) {
-            val cs = findCharset(meta2.groupValues[1].trim())
-            if (cs != null) return cs
-        }
-
-        return null
-    }
+    internal fun extractCharsetFromMeta(bytes: ByteArray): Charset? =
+        HtmlTextExtractor.extractCharsetFromMeta(bytes)
 
     internal fun mapFetchException(t: Throwable, url: String): Throwable {
         val msg = t.message.orEmpty()
@@ -175,47 +105,9 @@ class DefaultShareArticleFetcher(
         return IOException(localizedMessage, t)
     }
 
-    fun extractTitleFromHtml(html: String): String? {
-        val titleRegex = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        val match = titleRegex.find(html) ?: return null
-        val rawTitle = match.groupValues[1]
-        return decodeHtmlEntities(rawTitle.trim())
-    }
+    fun extractTitleFromHtml(html: String): String? = HtmlTextExtractor.extractTitleFromHtml(html)
 
-    fun cleanHtmlToText(html: String): String {
-        var text = html
-        val stripTags = listOf("script", "style", "noscript", "svg", "nav", "footer", "header")
-        for (tag in stripTags) {
-            text = text.replace(Regex("""<$tag[^>]*>.*?</$tag>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
-        }
+    fun cleanHtmlToText(html: String): String = HtmlTextExtractor.cleanHtmlToText(html, preserveHeadingMarkers = false)
 
-        val blockTags = listOf("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "br")
-        for (tag in blockTags) {
-            text = text.replace(Regex("""</?$tag[^>]*>""", RegexOption.IGNORE_CASE), "\n")
-        }
-
-        text = text.replace(Regex("""<[^>]+>"""), " ")
-        text = decodeHtmlEntities(text)
-
-        val lines = text.lines()
-            .map { it.trim().replace(Regex("""[ \t]+"""), " ") }
-            .filter { it.isNotBlank() }
-
-        return lines.joinToString("\n\n")
-    }
-
-    fun decodeHtmlEntities(input: String): String = input
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&copy;", "©")
-        .replace("&trade;", "™")
-        .replace(Regex("""&#(\d+);""")) { match ->
-            val code = match.groupValues[1].toIntOrNull()
-            if (code != null) code.toChar().toString() else match.value
-        }
+    fun decodeHtmlEntities(input: String): String = HtmlTextExtractor.decodeHtmlEntities(input)
 }

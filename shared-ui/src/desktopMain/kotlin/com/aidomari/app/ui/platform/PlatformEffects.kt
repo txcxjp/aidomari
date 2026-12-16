@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import com.aidomari.app.core.share.ShareFileContentParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,10 +94,47 @@ actual fun rememberPlatformJsonFileHandler(
     }
 }
 
+@Composable
+actual fun rememberPlatformArticleFilePicker(
+    onFileSelected: (fileName: String?, mimeType: String?, bytes: ByteArray) -> Unit,
+    onError: (String) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val latestSelected = rememberUpdatedState(onFileSelected)
+    val latestError = rememberUpdatedState(onError)
+
+    return remember(scope) {
+        {
+            scope.launch {
+                try {
+                    val selected = chooseFileWithAwt(
+                        title = "Markdown / HTML ファイルを選択",
+                        mode = FileDialog.LOAD,
+                        defaultFile = null,
+                        allowedExtensions = ShareFileContentParser.SUPPORTED_EXTENSIONS,
+                    )
+                    if (selected != null) {
+                        require(selected.length() <= ShareFileContentParser.MAX_FILE_BYTES) {
+                            "ファイルサイズが大きすぎます（10MB以下にしてください）"
+                        }
+                        val bytes = withContext(Dispatchers.IO) {
+                            selected.readBytes()
+                        }
+                        latestSelected.value(selected.name, null, bytes)
+                    }
+                } catch (e: Exception) {
+                    latestError.value(e.message ?: "ファイルの読み込みに失敗しました")
+                }
+            }
+        }
+    }
+}
+
 private suspend fun chooseFileWithAwt(
     title: String,
     mode: Int,
     defaultFile: String?,
+    allowedExtensions: Set<String> = setOf("json", "txt"),
 ): File? = withContext(Dispatchers.IO) {
     var result: File? = null
     SwingUtilities.invokeAndWait {
@@ -105,7 +143,8 @@ private suspend fun chooseFileWithAwt(
                 file = defaultFile
             }
             filenameFilter = FilenameFilter { _, name ->
-                name.endsWith(".json", ignoreCase = true) || name.endsWith(".txt", ignoreCase = true)
+                val ext = name.substringAfterLast('.', "").lowercase()
+                ext in allowedExtensions
             }
             isVisible = true
         }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -93,6 +95,7 @@ import com.aidomari.app.domain.model.article.SourceArticle
 import com.aidomari.app.ui.components.StudyDirectionSelector
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.platform.RequestDigestNotificationPermissionEffect
+import com.aidomari.app.ui.platform.rememberPlatformArticleFilePicker
 import com.aidomari.app.ui.settings.GeminiSettingsDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,6 +110,14 @@ fun BrowsingDigestScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showGeminiSettings by remember { mutableStateOf(false) }
+    val launchFilePicker = rememberPlatformArticleFilePicker(
+        onFileSelected = { fileName, mimeType, bytes ->
+            viewModel.importFileBytes(bytes = bytes, fileName = fileName, mimeType = mimeType)
+        },
+        onError = { message ->
+            viewModel.showErrorMessage(message)
+        },
+    )
 
     RequestDigestNotificationPermissionEffect()
 
@@ -179,6 +190,9 @@ fun BrowsingDigestScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = launchFilePicker) {
+                        Icon(Icons.Default.UploadFile, contentDescription = "Markdown / HTML ファイルを取り込む")
+                    }
                     IconButton(onClick = { showGeminiSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "Gemini設定")
                     }
@@ -262,10 +276,20 @@ fun BrowsingDigestScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "共有メニューやブラウザ拡張機能から記事を送ると、ここに表示されます。",
+                            "共有メニュー・ファイル連携・ブラウザ拡張機能から記事やMarkdown/HTMLを取り込むと、ここに表示されます。",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.outline,
                         )
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(onClick = launchFilePicker) {
+                            Icon(
+                                Icons.Default.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Markdown / HTML ファイルから読み込む")
+                        }
                     }
                 }
             } else {

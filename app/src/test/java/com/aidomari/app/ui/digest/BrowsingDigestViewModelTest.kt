@@ -606,6 +606,50 @@ class BrowsingDigestViewModelTest {
         assertEquals("new_key", fakeGeminiApiClient.lastApiKey)
         assertEquals("gemini-3.5-flash-lite", fakeGeminiApiClient.lastModel)
     }
+
+    @Test
+    fun importFileBytes_markdownWithChapters_ingestsAndOpensSectionPicker() = runTest {
+        geminiPreferences.updateConfig(
+            com.aidomari.app.core.ai.GeminiConfig(
+                apiKey = "test_key",
+                modelName = "gemini-3.5-flash-lite",
+            ),
+        )
+        val longBody = "哲学的考察を重ねて概念の輪郭を明らかにする。".repeat(300)
+        val mdBytes = """
+            # 第一部 存在論
+            $longBody
+
+            # 第二部 倫理学
+            $longBody
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        viewModel.importFileBytes(
+            bytes = mdBytes,
+            fileName = "philosophy.md",
+            mimeType = "text/markdown",
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.articles.size)
+        assertEquals("第一部 存在論", state.articles.first().title)
+        assertEquals(2, state.availableSections.size)
+        assertEquals(state.articles.first(), state.sectionPickerArticle)
+    }
+
+    @Test
+    fun importFileBytes_binaryBytes_setsErrorMessage() = runTest {
+        viewModel.importFileBytes(
+            bytes = "%PDF-1.7\n\u0000".toByteArray(Charsets.ISO_8859_1),
+            fileName = "doc.pdf",
+            mimeType = "application/pdf",
+        )
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.errorMessage?.contains("Markdown・HTML") == true)
+        assertEquals(0, viewModel.uiState.value.articles.size)
+    }
 }
 
 // === Fakes ===

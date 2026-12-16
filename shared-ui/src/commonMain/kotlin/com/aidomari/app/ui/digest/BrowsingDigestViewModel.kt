@@ -9,6 +9,7 @@ import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.ai.GenerationProgress
 import com.aidomari.app.core.ai.PartialCardGenerationException
+import com.aidomari.app.core.share.ShareFileContentParser
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
@@ -582,6 +583,50 @@ class BrowsingDigestViewModel(
         viewModelScope.launch {
             sourceArticleRepository.deleteArticle(articleId)
         }
+    }
+
+    fun importFileBytes(
+        bytes: ByteArray,
+        fileName: String?,
+        mimeType: String? = null,
+        startGenerationIfConfigured: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            val parsed = ShareFileContentParser.parseBytes(
+                bytes = bytes,
+                fileName = fileName,
+                mimeType = mimeType,
+            ).getOrElse { err ->
+                _uiState.update {
+                    it.copy(errorMessage = err.message ?: "ファイルの読み込みに失敗しました")
+                }
+                return@launch
+            }
+
+            val targetUrl = ShareFileContentParser.buildLocalImportUrl(fileName)
+            val article = sourceArticleRepository.ingestArticle(
+                url = targetUrl,
+                title = parsed.title,
+                content = parsed.content,
+            ).getOrElse { err ->
+                _uiState.update {
+                    it.copy(errorMessage = err.message ?: "記事の保存に失敗しました")
+                }
+                return@launch
+            }
+
+            if (startGenerationIfConfigured && geminiPreferences.config.value.isConfigured) {
+                onRequestGenerate(article)
+            } else {
+                _uiState.update {
+                    it.copy(successMessage = "「${article.title}」を取り込みました")
+                }
+            }
+        }
+    }
+
+    fun showErrorMessage(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
     }
 
     fun clearMessages() {

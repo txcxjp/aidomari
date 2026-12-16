@@ -44,3 +44,12 @@ expect fun rememberPlatformJsonFileHandler(
     onExportSaved: () -> Unit,
     onError: (String) -> Unit,
 ): PlatformJsonFileHandler
+
+/**
+ * Remembers a platform file picker for importing Markdown, HTML, or plain text article files.
+ */
+@Composable
+expect fun rememberPlatformArticleFilePicker(
+    onFileSelected: (fileName: String?, mimeType: String?, bytes: ByteArray) -> Unit,
+    onError: (String) -> Unit,
+): () -> Unit

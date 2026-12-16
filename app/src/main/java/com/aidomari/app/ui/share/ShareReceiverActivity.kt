@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Warning
@@ -45,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +60,13 @@ import com.aidomari.app.core.privacy.PrivacyFilter
 import com.aidomari.app.core.share.DefaultShareArticleFetcher
 import com.aidomari.app.core.share.ParsedShareContent
 import com.aidomari.app.core.share.ShareArticleFetcher
+import com.aidomari.app.core.share.ShareFileContentParser
 import com.aidomari.app.core.share.ShareIntentParser
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.ui.theme.AidomariTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ShareReceiverActivity : ComponentActivity() {
 
@@ -75,7 +78,34 @@ class ShareReceiverActivity : ComponentActivity() {
 
         val extraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
         val extraSubject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)
-        val parsed = ShareIntentParser.parse(extraText, extraSubject)
+        val incomingUri = ShareUriReader.extractUriFromIntent(intent)
+        val uriLoader: (suspend () -> Result<ParsedShareContent>)? = if (incomingUri != null) {
+            val mimeType = intent.type
+            val subject = extraSubject?.toString()
+            suspend {
+                withContext(Dispatchers.IO) {
+                    ShareUriReader.readAndParseUri(
+                        contentResolver = contentResolver,
+                        uri = incomingUri,
+                        fallbackMimeType = mimeType,
+                        explicitSubject = subject,
+                    )
+                }
+            }
+        } else {
+            null
+        }
+        val parsed = if (incomingUri != null) {
+            ParsedShareContent(
+                url = null,
+                title = extraSubject?.toString()?.trim().orEmpty(),
+                content = "",
+                isUrlOnly = false,
+                sourceLabel = ShareUriReader.resolveDisplayName(contentResolver, incomingUri),
+            )
+        } else {
+            ShareIntentParser.parse(extraText, extraSubject)
+        }
 
         val repository = repositoryOverride ?: (application as AidomariApp).sourceArticleRepository
 
@@ -84,6 +114,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 ShareReceiverScreen(
                     parsed = parsed,
                     fetcher = articleFetcher,
+                    uriLoader = uriLoader,
                     onSave = { url, title, content, navigateToDigest ->
                         lifecycleScopeLaunchSave(repository, url, title, content, navigateToDigest)
                     },
@@ -130,15 +161,20 @@ fun ShareReceiverScreen(
     fetcher: ShareArticleFetcher,
     onSave: (url: String, title: String, content: String, navigateToDigest: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    uriLoader: (suspend () -> Result<ParsedShareContent>)? = null,
 ) {
-    var title by remember { mutableStateOf(parsed.title) }
-    var content by remember { mutableStateOf(parsed.content) }
-    var isLoading by remember { mutableStateOf(parsed.isUrlOnly) }
-    var fetchError by remember { mutableStateOf<String?>(null) }
-    val coroutineScope = rememberCoroutineScope()
+    var title by remember(parsed) { mutableStateOf(parsed.title) }
+    var content by remember(parsed) { mutableStateOf(parsed.content) }
+    var sourceLabel by remember(parsed) { mutableStateOf(parsed.sourceLabel) }
+    var isLoading by remember(parsed, uriLoader) { mutableStateOf(parsed.isUrlOnly || uriLoader != null) }
+    var fetchError by remember(parsed, uriLoader) { mutableStateOf<String?>(null) }
 
     val parsedUrl = parsed.url
-    val targetUrl = parsedUrl ?: "text://share/${System.currentTimeMillis()}"
+    val targetUrl = parsedUrl ?: if (!sourceLabel.isNullOrBlank()) {
+        ShareFileContentParser.buildLocalImportUrl(sourceLabel)
+    } else {
+        "text://share/${System.currentTimeMillis()}"
+    }
     val domain = if (parsedUrl != null) {
         parsedUrl.substringAfter("://").substringBefore("/")
     } else {
@@ -148,8 +184,27 @@ fun ShareReceiverScreen(
         parsedUrl != null && PrivacyFilter.isExcluded(targetUrl, domain)
     }
 
-    LaunchedEffect(parsed) {
-        if (parsed.isUrlOnly && parsedUrl != null) {
+    LaunchedEffect(parsed, uriLoader) {
+        if (uriLoader != null) {
+            isLoading = true
+            fetchError = null
+            val result = uriLoader()
+            if (result.isSuccess) {
+                val loaded = result.getOrNull()
+                if (loaded != null) {
+                    if (title.isBlank()) {
+                        title = loaded.title
+                    } else if (loaded.title.isNotBlank()) {
+                        title = loaded.title
+                    }
+                    content = loaded.content
+                    sourceLabel = loaded.sourceLabel ?: sourceLabel
+                }
+            } else {
+                fetchError = result.exceptionOrNull()?.message ?: "ファイルの読み込みに失敗しました"
+            }
+            isLoading = false
+        } else if (parsed.isUrlOnly && parsedUrl != null) {
             isLoading = true
             val result = fetcher.fetchArticle(parsedUrl)
             if (result.isSuccess) {
@@ -286,7 +341,7 @@ fun ShareReceiverScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "本文の自動取得に失敗しました",
+                                    text = if (uriLoader != null) "ファイルの読み込みに失敗しました" else "本文の自動取得に失敗しました",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -302,17 +357,18 @@ fun ShareReceiverScreen(
                 }
 
                 // Domain / Source Info
-                if (parsed.url != null) {
+                val activeSourceLabel = sourceLabel
+                if (parsed.url != null || !activeSourceLabel.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.Language,
+                            imageVector = if (parsed.url != null) Icons.Default.Language else Icons.Default.Description,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = domain,
+                            text = if (parsed.url != null) domain else (activeSourceLabel ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -345,7 +401,7 @@ fun ShareReceiverScreen(
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "記事本文を取得中...",
+                            text = if (uriLoader != null) "ファイルを読み込み中..." else "記事本文を取得中...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -399,13 +455,13 @@ fun ShareReceiverScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            if (!isExcluded) {
-                                val finalTitle = title.trim().ifBlank { parsed.url ?: "共有記事" }
+                            if (!isExcluded && (content.isNotBlank() || parsed.url != null)) {
+                                val finalTitle = title.trim().ifBlank { parsed.url ?: sourceLabel ?: "共有記事" }
                                 val finalContent = content.trim().ifBlank { "(URL: $targetUrl)" }
                                 onSave(targetUrl, finalTitle, finalContent, false)
                             }
                         },
-                        enabled = !isLoading && !isExcluded,
+                        enabled = !isLoading && !isExcluded && (content.isNotBlank() || parsed.url != null),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("ShareSaveButton"),
@@ -416,7 +472,7 @@ fun ShareReceiverScreen(
                     Button(
                         onClick = {
                             if (content.isNotBlank() && !isExcluded) {
-                                val finalTitle = title.trim().ifBlank { parsed.url ?: "共有記事" }
+                                val finalTitle = title.trim().ifBlank { parsed.url ?: sourceLabel ?: "共有記事" }
                                 onSave(targetUrl, finalTitle, content.trim(), true)
                             }
                         },
