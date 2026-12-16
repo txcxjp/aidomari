@@ -45,7 +45,11 @@ class DefaultHttpsUrlConnectionTransport(
                 }
             } ?: ""
 
-            HttpResponse(statusCode = statusCode, body = body)
+            HttpResponse(
+                statusCode = statusCode,
+                body = body,
+                headers = extractHeaders(conn),
+            )
         } finally {
             conn.disconnect()
         }
@@ -75,9 +79,23 @@ class DefaultHttpsUrlConnectionTransport(
                 }
             } ?: ""
 
-            HttpResponse(statusCode = statusCode, body = body)
+            HttpResponse(
+                statusCode = statusCode,
+                body = body,
+                headers = extractHeaders(conn),
+            )
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun extractHeaders(conn: HttpURLConnection): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        for ((key, values) in conn.headerFields) {
+            if (!key.isNullOrBlank() && !values.isNullOrEmpty()) {
+                result[key.lowercase()] = values.joinToString(", ")
+            }
+        }
+        return result
     }
 }
