@@ -268,4 +268,86 @@ class ShareReceiverActivityTest {
         assertEquals("手動でコピー＆ペーストした怪談話の本文です。", savedContent)
         assertTrue(navigateToDigest)
     }
+
+    @Test
+    fun screen_uriLoaderMarkdown_populatesFieldsAndSavesLocalImportUrl() {
+        var savedUrl = ""
+        var savedTitle = ""
+        var savedContent = ""
+        var navigateToDigest = false
+
+        val initialParsed = ParsedShareContent(
+            url = null,
+            title = "",
+            content = "",
+            isUrlOnly = false,
+            sourceLabel = "notes.md",
+        )
+
+        composeTestRule.setContent {
+            ShareReceiverScreen(
+                parsed = initialParsed,
+                fetcher = dummyFetcher,
+                uriLoader = {
+                    Result.success(
+                        ParsedShareContent(
+                            url = null,
+                            title = "認識論まとめ",
+                            content = "# 認識論まとめ\n\n知識の定義についてのノート。",
+                            isUrlOnly = false,
+                            sourceLabel = "notes.md",
+                        ),
+                    )
+                },
+                onSave = { u, t, c, n ->
+                    savedUrl = u
+                    savedTitle = t
+                    savedContent = c
+                    navigateToDigest = n
+                },
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("notes.md").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performScrollTo().assertIsEnabled()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performClick()
+
+        assertTrue(savedUrl.startsWith("file://import/"))
+        assertEquals("認識論まとめ", savedTitle)
+        assertTrue(savedContent.contains("知識の定義についてのノート。"))
+        assertTrue(navigateToDigest)
+    }
+
+    @Test
+    fun screen_uriLoaderFailure_showsFileErrorBannerAndDisablesButtons() {
+        val initialParsed = ParsedShareContent(
+            url = null,
+            title = "",
+            content = "",
+            isUrlOnly = false,
+            sourceLabel = "broken.bin",
+        )
+
+        composeTestRule.setContent {
+            ShareReceiverScreen(
+                parsed = initialParsed,
+                fetcher = dummyFetcher,
+                uriLoader = {
+                    Result.failure(IllegalArgumentException("Markdown・HTML・テキストファイルのみ読み込めます"))
+                },
+                onSave = { _, _, _, _ -> },
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("ファイルの読み込みに失敗しました").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Markdown・HTML・テキストファイルのみ読み込めます").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ShareSaveButton").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performScrollTo().assertIsNotEnabled()
+    }
 }

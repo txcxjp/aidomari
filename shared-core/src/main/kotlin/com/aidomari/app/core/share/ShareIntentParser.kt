@@ -5,6 +5,7 @@ data class ParsedShareContent(
     val title: String,
     val content: String,
     val isUrlOnly: Boolean,
+    val sourceLabel: String? = null,
 )
 
 object ShareIntentParser {

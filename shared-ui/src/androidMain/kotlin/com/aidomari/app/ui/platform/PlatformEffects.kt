@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +23,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.aidomari.app.core.input.VolumeKeyHandler
+import com.aidomari.app.core.share.ShareFileContentParser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
@@ -129,6 +134,72 @@ actual fun rememberPlatformJsonFileHandler(
             launchImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
             launchExport = { fileName -> exportLauncher.launch(fileName) },
         )
+    }
+}
+
+@Composable
+actual fun rememberPlatformArticleFilePicker(
+    onFileSelected: (fileName: String?, mimeType: String?, bytes: ByteArray) -> Unit,
+    onError: (String) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val latestSelected = rememberUpdatedState(onFileSelected)
+    val latestError = rememberUpdatedState(onError)
+
+    val pickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val (fileName, mimeType, bytes) = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) cursor.getString(idx)?.trim() else null
+                        } else {
+                            null
+                        }
+                    } ?: uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
+                    val resolvedMime = resolver.getType(uri)
+                    val readBytes = resolver.openInputStream(uri)?.use { input ->
+                        val baos = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            total += read
+                            require(total <= ShareFileContentParser.MAX_FILE_BYTES) {
+                                "ファイルサイズが大きすぎます（10MB以下にしてください）"
+                            }
+                            baos.write(buffer, 0, read)
+                        }
+                        baos.toByteArray()
+                    } ?: error("ファイルを開けませんでした")
+                    Triple(name, resolvedMime, readBytes)
+                }
+                latestSelected.value(fileName, mimeType, bytes)
+            } catch (e: Exception) {
+                latestError.value(e.message ?: "ファイルの読み込みに失敗しました")
+            }
+        }
+    }
+
+    return remember(pickerLauncher) {
+        {
+            pickerLauncher.launch(
+                arrayOf(
+                    "text/markdown",
+                    "text/x-markdown",
+                    "text/html",
+                    "text/plain",
+                    "application/xhtml+xml",
+                    "*/*",
+                ),
+            )
+        }
     }
 }
 

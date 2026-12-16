@@ -14,6 +14,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.aidomari.app.AidomariVersion
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.server.LocalIngestServerManager
+import com.aidomari.app.core.share.ShareFileContentParser
 import com.aidomari.app.ui.digest.BrowsingDigestViewModel
 import com.aidomari.app.ui.navigation.SharedAidomariNavHost
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -22,12 +23,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.io.File
 
 /**
  * Desktop entry point hosting the shared Aidomari Compose UI, local SQLite storage,
- * and localhost article ingestion server (`127.0.0.1:8877`).
+ * localhost article ingestion server (`127.0.0.1:8877`), and command-line Markdown/HTML
+ * file import (e.g., from OS file explorer "Open with").
  */
-fun main() {
+fun main(args: Array<String>) {
     val database = DesktopDatabase()
     val wordsRepository = DesktopWordsRepository(database)
     val sourceArticleRepository = DesktopSourceArticleRepository(database)
@@ -39,6 +43,7 @@ fun main() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     localIngestServerManager.startServer()
+    val importedFromArgs = ingestCommandLineFiles(args, sourceArticleRepository)
     appScope.launch {
         runCatching { sourceArticleRepository.cleanupOldArticles() }
     }
@@ -79,10 +84,44 @@ fun main() {
                         sourceArticleRepository = sourceArticleRepository,
                         browsingDigestViewModel = digestViewModel,
                         geminiApiClient = geminiApiClient,
+                        initialRoute = if (importedFromArgs) "browsing_digest" else null,
                         appVersion = AidomariVersion.DEFAULT_NAME,
                     )
                 }
             }
         }
     }
+}
+
+private fun ingestCommandLineFiles(
+    args: Array<String>,
+    repository: DesktopSourceArticleRepository,
+): Boolean {
+    var imported = false
+    for (arg in args) {
+        val file = File(arg)
+        if (!file.isFile || !file.canRead()) continue
+        if (file.length() <= 0L || file.length() > ShareFileContentParser.MAX_FILE_BYTES) continue
+        if (!ShareFileContentParser.isSupportedExtension(file.name)) continue
+
+        val parsed = runCatching {
+            ShareFileContentParser.parseBytes(
+                bytes = file.readBytes(),
+                fileName = file.name,
+            ).getOrNull()
+        }.getOrNull() ?: continue
+
+        val targetUrl = ShareFileContentParser.buildLocalImportUrl(file.name)
+        val result = runBlocking {
+            repository.ingestArticle(
+                url = targetUrl,
+                title = parsed.title,
+                content = parsed.content,
+            )
+        }
+        if (result.isSuccess) {
+            imported = true
+        }
+    }
+    return imported
 }
