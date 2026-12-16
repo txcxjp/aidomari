@@ -27,7 +27,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from mercator_projection import gps_to_svg, svg_to_gps
 
 PBF_PATH = "/home/txjp/.gemini/antigravity-cli/brain/0123cff7-8778-4488-9772-5f0d65d96e1f/scratch/hokkaido-latest.osm.pbf"
-ACT1_ROUTE_KT = "/home/txjp/dev/aidomari/app/src/main/java/com/aidomari/app/domain/model/HokkaidoAct1Route.kt"
+ACT1_ROUTE_KT = "/home/txjp/dev/aidomari/shared-core/src/main/kotlin/com/aidomari/app/domain/model/HokkaidoAct1Route.kt"
 OUTPUT_ROADS_BIN = "/home/txjp/dev/aidomari/app/src/main/assets/hokkaido_roads_high_density.bin"
 OUTPUT_LEGS_BIN = "/home/txjp/dev/aidomari/app/src/main/assets/act1_travel_route.bin"
 

@@ -44,8 +44,8 @@ enum class RoadsideLandmarkType(
     CAPE_LIGHTHOUSE(
         defaultDialogue = "「青い海と函館・入船漁港沖の紅白灯台が見える！」",
         drawableResId = R.drawable.landmark_cape_lighthouse,
-        baseDisplayWidthDp = 142f,
-        baseDisplayHeightDp = 82.6f,
+        baseDisplayWidthDp = 142.0f,
+        baseDisplayHeightDp = 88.5f,
         motionStyle = LandmarkMotionStyle.LIGHTHOUSE_BEAM,
     ),
     RED_BRICK_WAREHOUSE(
@@ -433,8 +433,8 @@ enum class RoadsideLandmarkType(
     COASTAL_CLIFF_ARCH(
         defaultDialogue = "「荒波が削り出した迫力あるアーチ奇岩だ！」",
         drawableResId = R.drawable.landmark_coastal_cliff_arch,
-        baseDisplayWidthDp = 152f,
-        baseDisplayHeightDp = 82.5f,
+        baseDisplayWidthDp = 152.0f,
+        baseDisplayHeightDp = 88.2f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     ONSEN_FOOTBATH(
@@ -461,8 +461,8 @@ enum class RoadsideLandmarkType(
     OTONRUI_WIND_FARM(
         defaultDialogue = "「28基もの巨大風車が3km一直線に並ぶオトンルイ風力発電所だ！」",
         drawableResId = R.drawable.landmark_otonrui_wind_farm,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 214.7f,
+        baseDisplayWidthDp = 156.0f,
+        baseDisplayHeightDp = 90.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MILK_CANS_FARMGATE(
@@ -532,7 +532,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「積丹ブルーの海に突き出す神威岬と神威岩だ！」",
         drawableResId = R.drawable.landmark_kamui_cape_ridge,
         baseDisplayWidthDp = 148.0f,
-        baseDisplayHeightDp = 110.1f,
+        baseDisplayHeightDp = 72.0f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     SHAKOTAN_UNI_DONBURI(
@@ -645,10 +645,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     RUMOI_OGON_SUNSET_MONUMENT(
-        defaultDialogue = "「留萌・黄金岬のモニュメントに夕日が輝くよ！」",
+        defaultDialogue = "「留萌・黄金岬の岩場に立つ黄金色の二連モニュメントが映えているよ！」",
         drawableResId = R.drawable.landmark_rumoi_ogon_sunset_monument,
         baseDisplayWidthDp = 146.0f,
-        baseDisplayHeightDp = 84.7f,
+        baseDisplayHeightDp = 83.3f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     HABORO_ROSE_ARCH(
@@ -674,10 +674,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.BOAT_BOB,
     ),
     SHOSANBETSU_SEA_TORII_OBSERVATORY(
-        defaultDialogue = "「初山別の海に立つ赤い鳥居と夕日が神秘的だね！」",
+        defaultDialogue = "「初山別の海に立つ赤い鳥居が神秘的だね！」",
         drawableResId = R.drawable.landmark_shosanbetsu_sea_torii_observatory,
         baseDisplayWidthDp = 144.0f,
-        baseDisplayHeightDp = 86.6f,
+        baseDisplayHeightDp = 81.3f,
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     TESHIO_SHIJIMI_BUCKET(
@@ -699,14 +699,14 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「稚内港北防波堤ドームの美しいアーチ回廊だ！」",
         drawableResId = R.drawable.landmark_wakkanai_breakwater_dome,
         baseDisplayWidthDp = 144.0f,
-        baseDisplayHeightDp = 113.9f,
+        baseDisplayHeightDp = 74.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SOYA_NORTHERNMOST_MONUMENT(
         defaultDialogue = "「日本最北端・宗谷岬の碑についに到着！」",
         drawableResId = R.drawable.landmark_soya_northernmost_monument,
         baseDisplayWidthDp = 126.0f,
-        baseDisplayHeightDp = 114.9f,
+        baseDisplayHeightDp = 104.1f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SOYA_WHITE_SHELL_PATH(
@@ -731,10 +731,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.COASTAL_WAVE_CRASH,
     ),
     OMU_HINODE_GLASS_PYRAMID(
-        defaultDialogue = "「雄武・日の出岬の全面ガラス張り展望台『ラ・ルーナ』が朝日にきらめいてる！」",
+        defaultDialogue = "「雄武・日の出岬の先端に立つ全面ガラス張り展望台『ラ・ルーナ』！オホーツク海を一望できるよ！」",
         drawableResId = R.drawable.landmark_omu_hinode_glass_pyramid,
-        baseDisplayWidthDp = 130.0f,
-        baseDisplayHeightDp = 88.6f,
+        baseDisplayWidthDp = 118.0f,
+        baseDisplayHeightDp = 96.7f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MOMBETSU_GIANT_CRAB_CLAW(
@@ -892,10 +892,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ATSUTA_SUNSET_COAST(
-        defaultDialogue = "「厚田海岸の夕日！日本海に沈む夕焼けが綺麗だね！」",
+        defaultDialogue = "「厚田の岩場に咲くハマナスとエゾスカシユリ！日本海の潮風とカモメが出迎えてくれるよ！」",
         drawableResId = R.drawable.landmark_atsuta_sunset_coast,
-        baseDisplayWidthDp = 144.0f,
-        baseDisplayHeightDp = 85.8f,
+        baseDisplayWidthDp = 134.0f,
+        baseDisplayHeightDp = 85.1f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     FURUBIRA_CANDLE_ROCK(
@@ -1025,17 +1025,17 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.MOUNT_CLOUD_DRIFT,
     ),
     SANKEBETSU_PIONEER_CABIN(
-        defaultDialogue = "「深い山あいに建つ三毛別の開拓丸太小屋とエゾマツ林だ」",
+        defaultDialogue = "「日本最大の獣害・三毛別羆事件の復元現地！当時の開拓小屋と巨大なヒグマの像が、その凄まじさを今も伝えているよ。」",
         drawableResId = R.drawable.landmark_sankebetsu_pioneer_cabin,
         baseDisplayWidthDp = 134.0f,
-        baseDisplayHeightDp = 119.9f,
+        baseDisplayHeightDp = 82.1f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TESHIO_RIVER_MOUTH_BRIDGE(
         defaultDialogue = "「雄大な天塩川の河口に架かる真っ赤な天塩河口大橋を渡ろう！」",
         drawableResId = R.drawable.landmark_teshio_river_mouth_bridge,
         baseDisplayWidthDp = 148.0f,
-        baseDisplayHeightDp = 95.4f,
+        baseDisplayHeightDp = 84.1f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     KABUTONUMA_POND_LILY(
@@ -1060,10 +1060,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.BOAT_BOB,
     ),
     KUTCHARO_LAKE_SUNSET_SWANS(
-        defaultDialogue = "「夕暮れのクッチャロ湖を白鳥のつがいが優雅に泳いでる！」",
+        defaultDialogue = "「クッチャロ湖の穏やかな水面を白鳥のつがいが優雅に泳いでる！」",
         drawableResId = R.drawable.landmark_kutcharo_lake_sunset_swans,
         baseDisplayWidthDp = 136.0f,
-        baseDisplayHeightDp = 73.6f,
+        baseDisplayHeightDp = 93.1f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     OKAJIMA_SHIP_MICHINOEKI(
@@ -1076,8 +1076,8 @@ enum class RoadsideLandmarkType(
     OTOPPU_CAPE_COASTAL_CLIFF(
         defaultDialogue = "「音標岬の断崖にハマナスが咲いて、オホーツクの波が砕けてる！」",
         drawableResId = R.drawable.landmark_otoppu_cape_coastal_cliff,
-        baseDisplayWidthDp = 134.0f,
-        baseDisplayHeightDp = 70.4f,
+        baseDisplayWidthDp = 126.0f,
+        baseDisplayHeightDp = 78.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OUMU_KEGANI_CRAB_POT(
@@ -1441,7 +1441,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「函館本線と室蘭本線が交わる長万部駅の名物・赤い跨線橋が見えるよ！」",
         drawableResId = R.drawable.landmark_oshamambe_station_overpass,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 76.9f,
+        baseDisplayHeightDp = 64.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OSHAMAMBE_HOKKAIDO_PINE_PARK(
@@ -1567,14 +1567,14 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「荒波が削り出した神秘的な小幌の海蝕洞、カモメたちも羽を休めるよ！」",
         drawableResId = R.drawable.landmark_koboro_sea_cave_rock_arch,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 86.7f,
+        baseDisplayHeightDp = 75.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHUBUTO_RIVER_AYU_FISHER(
         defaultDialogue = "「日本一の清流にも選ばれた朱太川で銀色のアユがきらめいているよ！」",
         drawableResId = R.drawable.landmark_shubuto_river_ayu_fisher,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 77.8f,
+        baseDisplayHeightDp = 72.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     NEPPU_HISTORIC_WOOD_STATION(
@@ -1595,7 +1595,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「透き通る朱太川の流れに乗って黄色いカヌーで川下りを楽しもう！」",
         drawableResId = R.drawable.landmark_shubuto_rafting_canoe,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 75.7f,
+        baseDisplayHeightDp = 72.4f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     YAMASAKI_FLOUNDER_TRAWLER(
@@ -1770,7 +1770,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「ブナやダケカンバの木陰のベンチで一休みして雷電の山越えを進もう！」",
         drawableResId = R.drawable.landmark_iwanai_sankaku_mountain_trail,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 96.8f,
+        baseDisplayHeightDp = 90.2f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     IWANAI_SANSAN_NO_YU(
@@ -1798,7 +1798,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「ぬるめのお湯にゆっくり浸かりながらニセコ連峰を望む秘湯・黄金温泉だよ！」",
         drawableResId = R.drawable.landmark_rankoshi_kogane_onsen_rotenburo,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 84.8f,
+        baseDisplayHeightDp = 84.7f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     RANKOSHI_ISOYA_POTATO_FIELDS(
@@ -1875,7 +1875,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「日本一の清流・尻別川の川岸桟橋から鮮やかなカヌーで川下りに出発だ！」",
         drawableResId = R.drawable.landmark_rankoshi_shiribetsu_canoe_dock,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 76.9f,
+        baseDisplayHeightDp = 67.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     IWANAI_ART_MUSEUM(
@@ -2057,7 +2057,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「オタモイ・塩谷の断崖にぽっかり開いた青の洞窟で、海面が神秘的にきらめいているね！」",
         drawableResId = R.drawable.landmark_otaru_otamoi_blue_cave,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 104.1f,
+        baseDisplayHeightDp = 68.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OTARU_SHUKUTSU_SEALION(
@@ -2337,7 +2337,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「紅白しましまの背の高い稚内灯台と、イルカモニュメントが立つノシャップ岬から離島を望もう！」",
         drawableResId = R.drawable.landmark_wakkanai_nosappu_lighthouse,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 74.5f,
+        baseDisplayHeightDp = 89.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     WAKKANAI_STATION_TRACK_END(
@@ -2434,8 +2434,8 @@ enum class RoadsideLandmarkType(
     HAMATONBETSU_KITAMI_KAMUI(
         defaultDialogue = "「急峻な緑の海崖に立つ白黒2本帯の北見神威岬灯台が見えたら、枝幸町はもうすぐだよ！」",
         drawableResId = R.drawable.landmark_hamatonbetsu_kitami_kamui,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 55.8f,
+        baseDisplayWidthDp = 108.0f,
+        baseDisplayHeightDp = 86.3f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ESASHI_ECLIPSE_MONUMENT(
@@ -2568,7 +2568,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「天都山山頂のオホーツク流氷館！ガラス張り展望テラスから知床連山を望み、本物の冷たい流氷体験もできるよ！」",
         drawableResId = R.drawable.landmark_abashiri_tentozan_ryuhyo_museum,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 52.7f,
+        baseDisplayHeightDp = 66.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     ABASHIRI_KITAHAMA_STATION(
@@ -2946,7 +2946,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「入江をひと跨ぎに結ぶ白いコンクリートアーチ『積丹大橋』！海風に吹かれながら爽快に駆け抜けよう。」",
         drawableResId = R.drawable.landmark_shakotan_ohashi_arch_underview,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 49.0f,
+        baseDisplayHeightDp = 48.8f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHAKOTAN_IRIKA_UNI_WINCH_SHED(
@@ -3016,7 +3016,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「張碓の古い石橋と海辺のSUPボード！断崖と透き通る日本海を水上から楽しめる隠れスポットだよ。」",
         drawableResId = R.drawable.landmark_hariusu_old_stone_bridge_sup,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 66.6f,
+        baseDisplayHeightDp = 52.3f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OTARU_HOSHINO_WATERFALL_ROCKS(
@@ -3237,10 +3237,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TOMAMAE_FUW_MEMBRANE_STATION(
-        defaultDialogue = "「道の駅『風W（ふわっと）とままえ』の白い膜屋根展望棟！日本海の夕日を正面に望む風のまちのシンボルだよ。」",
+        defaultDialogue = "「道の駅『風W（ふわっと）とままえ』の白い膜屋根展望棟！日本海の爽やかな海風を感じる風のまちのシンボルだよ。」",
         drawableResId = R.drawable.landmark_tomamae_fuw_membrane_station,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 67.5f,
+        baseDisplayHeightDp = 58.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHOSANBETSU_RED_ARCH_BRIDGE(
@@ -3275,7 +3275,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「天塩町の内陸に広がる民安ダムと赤い取水塔！地域の暮らしと田畑を支える豊かな水瓶だよ。」",
         drawableResId = R.drawable.landmark_teshio_tamiyasu_earthen_dam,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 63.5f,
+        baseDisplayHeightDp = 56.0f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     TESHIO_DAIRY_RED_BARN(
@@ -3454,10 +3454,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OMU_SAWAKI_HARBOR_DAYMARK(
-        defaultDialogue = "「雄武・沢木漁港の海見標柱と昇る朝日！水平線から差し込む朝光が波間に輝くよ。」",
+        defaultDialogue = "「雄武・沢木漁港の白い海見標柱！オホーツクの港への目印として凛と立っているよ。」",
         drawableResId = R.drawable.landmark_omu_sawaki_harbor_daymark,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 84.4f,
+        baseDisplayWidthDp = 66.0f,
+        baseDisplayHeightDp = 125.6f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OKOPPE_RETRO_MILK_CRATE(
@@ -3573,10 +3573,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     SHOSANBETSU_SUNSET_GUARDRAIL(
-        defaultDialogue = "「羽幌〜初山別間オロロンラインの赤い海見欄干と夕日！どこまでも続く日本海の水平線が美しいよ。」",
+        defaultDialogue = "「羽幌〜初山別間オロロンラインの赤い海見欄干！どこまでも続く日本海の水平線が爽快だよ。」",
         drawableResId = R.drawable.landmark_shosanbetsu_sunset_guardrail,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 57.4f,
+        baseDisplayHeightDp = 57.9f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HORONOBE_PENKE_WETLAND_BOARDWALK(
@@ -3722,8 +3722,8 @@ enum class RoadsideLandmarkType(
     HAMAMASU_OFUYU_CORMORANT_CLIFF(
         defaultDialogue = "「浜益〜雄冬間の海崖に羽を休めるウミウの番！国道231号・日本海沿岸の荒々しい断崖景観だよ。」",
         drawableResId = R.drawable.landmark_hamamasu_ofuyu_cormorant_cliff,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 68.2f,
+        baseDisplayWidthDp = 118.0f,
+        baseDisplayHeightDp = 92.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     MASHIKE_SHOKAN_ORANGE_LILIES(
@@ -3821,7 +3821,7 @@ enum class RoadsideLandmarkType(
         defaultDialogue = "「斜里〜オシンコシンの滝手前のウナベツ川に架かる階段式魚道！夏から秋にかけて銀色のサケ・マスが遡上するよ。」",
         drawableResId = R.drawable.landmark_shari_unabetsu_salmon_ladder,
         baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 83.4f,
+        baseDisplayHeightDp = 58.1f,
         motionStyle = LandmarkMotionStyle.RIVER_SHIMMER,
     ),
     RAUSU_SHIRETOKO_PASS_HAIMATSU_POST(
@@ -3846,10 +3846,10 @@ enum class RoadsideLandmarkType(
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     OUMU_HINODE_SUNRISE_ARCH(
-        defaultDialogue = "「雄武・日の出岬周辺に建つ円環の日の出モニュメント！オホーツク海の水平線から昇る朝日を丸く切り取ってくれるよ。」",
+        defaultDialogue = "「雄武・日の出岬の広場に建つ銀色の円環モニュメント！丸いフレーム越しにオホーツクの海風を感じよう。」",
         drawableResId = R.drawable.landmark_oumu_hinode_sunrise_arch,
-        baseDisplayWidthDp = 104.1f,
-        baseDisplayHeightDp = 120.0f,
+        baseDisplayWidthDp = 108.0f,
+        baseDisplayHeightDp = 95.3f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     HABORO_HORYO_SUSUKI_POST(
@@ -4628,8 +4628,9 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "hako_cape_lighthouse",
                 name = "函館・入船防波堤の灯台",
-                x = 183.55f,
-                y = 343.52f,
+                x = 183.40f,
+                y = 343.35f,
+                flipX = true,
                 type = RoadsideLandmarkType.CAPE_LIGHTHOUSE,
                 scale = 0.88f,
                 isMajorRegional = false,
@@ -5028,8 +5029,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "nodaoi_coastal_cliff_arch",
                 name = "野田生海岸の海食アーチ岩",
-                x = 162.50f,
-                y = 305.50f,
+                x = 162.10f,
+                y = 303.65f,
                 type = RoadsideLandmarkType.COASTAL_CLIFF_ARCH,
                 scale = 0.94f,
                 isMajorRegional = false,
@@ -5694,8 +5695,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "koboro_sea_cave_rock_arch",
                 name = "小幌・岩屋観音沖の海蝕洞岩アーチ",
-                x = 166.40f,
-                y = 275.30f,
+                x = 166.95f,
+                y = 276.00f,
                 type = RoadsideLandmarkType.KOBORO_SEA_CAVE_ROCK_ARCH,
                 scale = 0.92f,
                 isMajorRegional = true,
@@ -5703,8 +5704,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "shubuto_river_ayu_fisher",
                 name = "清流朱太川のアユ釣り人と瀬",
-                x = 160.95f,
-                y = 264.12f,
+                x = 158.62f,
+                y = 264.01f,
                 type = RoadsideLandmarkType.SHUBUTO_RIVER_AYU_FISHER,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -5730,8 +5731,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "shubuto_rafting_canoe",
                 name = "朱太川の爽快カヌー川下り",
-                x = 160.83f,
-                y = 261.72f,
+                x = 158.37f,
+                y = 260.99f,
                 type = RoadsideLandmarkType.SHUBUTO_RAFTING_CANOE,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -6094,8 +6095,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "rankoshi_shiribetsu_canoe_dock",
                 name = "蘭越・尻別川カヤック発着の木製桟橋",
-                x = 163.71f,
-                y = 247.38f,
+                x = 162.87f,
+                y = 248.09f,
                 type = RoadsideLandmarkType.RANKOSHI_SHIRIBETSU_CANOE_DOCK,
                 scale = 0.92f,
                 isMajorRegional = true,
@@ -6282,8 +6283,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "otaru_ranshima_beach",
                 name = "小樽・蘭島海水浴場の砂浜とパラソル",
-                x = 194.30f,
-                y = 219.20f,
+                x = 194.25f,
+                y = 218.78f,
                 type = RoadsideLandmarkType.OTARU_RANSHIMA_BEACH,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -6336,8 +6337,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "otaru_otamoi_blue_cave",
                 name = "オタモイ・塩谷海岸の青の洞窟と観光船",
-                x = 197.80f,
-                y = 217.10f,
+                x = 198.15f,
+                y = 217.25f,
                 type = RoadsideLandmarkType.OTARU_OTAMOI_BLUE_CAVE,
                 scale = 0.94f,
                 isMajorRegional = true,
@@ -6708,8 +6709,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "wakkanai_nosappu_lighthouse",
                 name = "ノシャップ岬の紅白稚内灯台とイルカ像",
-                x = 244.60f,
-                y = 21.60f,
+                x = 244.45f,
+                y = 19.05f,
                 type = RoadsideLandmarkType.WAKKANAI_NOSAPPU_LIGHTHOUSE,
                 scale = 0.92f,
                 isMajorRegional = true,
@@ -6834,10 +6835,10 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "hamatonbetsu_kitami_kamui",
                 name = "浜頓別・北見神威岬の白黒帯灯台と海崖",
-                x = 299.48f,
-                y = 53.85f,
+                x = 299.18f,
+                y = 53.70f,
                 type = RoadsideLandmarkType.HAMATONBETSU_KITAMI_KAMUI,
-                scale = 0.92f,
+                scale = 0.85f,
                 isMajorRegional = true,
             ),
 
@@ -6847,8 +6848,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "otonrui_wind_turbines_line",
                 name = "オトンルイ風力発電所の風車群",
-                x = 248.34f,
-                y = 61.75f,
+                x = 248.45f,
+                y = 61.57f,
                 type = RoadsideLandmarkType.OTONRUI_WIND_FARM,
                 scale = 0.84f,
                 isMajorRegional = true,
@@ -7006,8 +7007,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "kamui_cape_ridge",
                 name = "積丹・神威岬の尾根と神威岩",
-                x = 163.20f,
-                y = 208.70f,
+                x = 161.67f,
+                y = 208.20f,
                 type = RoadsideLandmarkType.KAMUI_CAPE_RIDGE,
                 scale = 0.98f,
                 flipX = true,
@@ -7150,7 +7151,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "rumoi_ogon_sunset_monument",
-                name = "留萌・黄金岬の夕日モニュメント",
+                name = "留萌・黄金岬のゴールデンアーチ",
                 x = 242.99f,
                 y = 153.17f,
                 type = RoadsideLandmarkType.RUMOI_OGON_SUNSET_MONUMENT,
@@ -7191,7 +7192,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "shosanbetsu_sea_torii_observatory",
-                name = "初山別・海に立つ赤鳥居と夕日",
+                name = "初山別・海に立つ赤鳥居",
                 x = 251.73f,
                 y = 98.89f,
                 type = RoadsideLandmarkType.SHOSANBETSU_SEA_TORII_OBSERVATORY,
@@ -7226,8 +7227,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "wakkanai_breakwater_dome",
                 name = "稚内港北防波堤ドーム",
-                x = 245.80f,
-                y = 21.40f,
+                x = 246.90f,
+                y = 21.00f,
                 type = RoadsideLandmarkType.WAKKANAI_BREAKWATER_DOME,
                 scale = 0.78f,
                 isMajorRegional = true,
@@ -7235,8 +7236,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "soya_northernmost_monument",
                 name = "宗谷岬・日本最北端の地の碑",
-                x = 262.20f,
-                y = 12.70f,
+                x = 262.45f,
+                y = 12.42f,
                 type = RoadsideLandmarkType.SOYA_NORTHERNMOST_MONUMENT,
                 scale = 0.84f,
                 isMajorRegional = true,
@@ -7285,10 +7286,10 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "omu_hinode_glass_pyramid",
                 name = "雄武・日の出岬のガラスピラミッド",
-                x = 334.10f,
-                y = 102.50f,
+                x = 334.80f,
+                y = 101.45f,
                 type = RoadsideLandmarkType.OMU_HINODE_GLASS_PYRAMID,
-                scale = 0.88f,
+                scale = 0.82f,
             ),
             RoadsideLandmark(
                 id = "mombetsu_garinko_icebreaker",
@@ -7363,8 +7364,9 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "utoro_godzilla_rock_cruiser",
                 name = "ウトロ・ゴジラ岩と知床観光船",
-                x = 457.88f,
-                y = 142.05f,
+                x = 457.25f,
+                y = 141.75f,
+                flipX = true,
                 type = RoadsideLandmarkType.UTORO_GODZILLA_ROCK_CRUISER,
                 scale = 0.96f,
                 isMajorRegional = true,
@@ -7473,9 +7475,9 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "atsuta_sunset_coast",
-                name = "石狩厚田の夕日と海岸断崖",
-                x = 229.40f,
-                y = 202.00f,
+                name = "厚田海岸の岩礁と海辺の花",
+                x = 230.05f,
+                y = 202.45f,
                 type = RoadsideLandmarkType.ATSUTA_SUNSET_COAST,
                 scale = 0.88f,
             ),
@@ -7590,7 +7592,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "sankebetsu_pioneer_cabin",
-                name = "三毛別の開拓丸太小屋とエゾマツ林",
+                name = "三毛別羆事件復元地（復元小屋とヒグマ像）",
                 x = 254.60f,
                 y = 136.30f,
                 type = RoadsideLandmarkType.SANKEBETSU_PIONEER_CABIN,
@@ -7599,16 +7601,16 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "teshio_river_mouth_bridge",
                 name = "天塩川河口大橋",
-                x = 250.07f,
-                y = 65.91f,
+                x = 249.03f,
+                y = 63.25f,
                 type = RoadsideLandmarkType.TESHIO_RIVER_MOUTH_BRIDGE,
                 scale = 0.88f,
             ),
             RoadsideLandmark(
                 id = "kabutonuma_pond_lily",
                 name = "豊富・兜沼のコウホネとキャンプ場",
-                x = 246.20f,
-                y = 39.40f,
+                x = 246.30f,
+                y = 39.70f,
                 type = RoadsideLandmarkType.KABUTONUMA_POND_LILY,
                 scale = 0.88f,
             ),
@@ -7630,7 +7632,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "kutcharo_lake_sunset_swans",
-                name = "クッチャロ湖の夕日と白鳥",
+                name = "クッチャロ湖と白鳥",
                 x = 287.60f,
                 y = 46.80f,
                 type = RoadsideLandmarkType.KUTCHARO_LAKE_SUNSET_SWANS,
@@ -7648,8 +7650,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "otoppu_cape_coastal_cliff",
                 name = "雄武・音標岬の断崖とハマナス",
-                x = 319.58f,
-                y = 85.42f,
+                x = 319.45f,
+                y = 85.31f,
                 type = RoadsideLandmarkType.OTOPPU_CAPE_COASTAL_CLIFF,
                 scale = 0.78f,
             ),
@@ -8366,8 +8368,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "shakotan_ohashi_arch_underview",
                 name = "積丹大橋の優美な白アーチ橋",
-                x = 167.94f,
-                y = 206.65f,
+                x = 169.93f,
+                y = 207.87f,
                 type = RoadsideLandmarkType.SHAKOTAN_OHASHI_ARCH_UNDERVIEW,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -8456,8 +8458,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "hariusu_old_stone_bridge_sup",
                 name = "張碓の古石橋と日本海SUP",
-                x = 210.81f,
-                y = 224.25f,
+                x = 210.75f,
+                y = 223.37f,
                 type = RoadsideLandmarkType.HARIUSU_OLD_STONE_BRIDGE_SUP,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -8699,8 +8701,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "obira_otodome_concrete_dam",
                 name = "小平・大椴ダムの放流堤体",
-                x = 250.00f,
-                y = 141.22f,
+                x = 251.38f,
+                y = 140.23f,
                 type = RoadsideLandmarkType.OBIRA_OTODOME_CONCRETE_DAM,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -8789,8 +8791,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "teshio_tamiyasu_earthen_dam",
                 name = "天塩・民安ダムと赤取水塔",
-                x = 255.18f,
-                y = 75.08f,
+                x = 255.16f,
+                y = 73.53f,
                 type = RoadsideLandmarkType.TESHIO_TAMIYASU_EARTHEN_DAM,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -8833,9 +8835,9 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "horonobe_north45_n_monument",
-                name = "幌延・北緯45度の碑（N字モニュメント）",
-                x = 254.70f,
-                y = 59.68f,
+                name = "幌延・北緯45度モニュメント（N字彫刻）",
+                x = 247.09f,
+                y = 58.72f,
                 type = RoadsideLandmarkType.HORONOBE_NORTH45_N_MONUMENT,
                 scale = 0.90f,
                 isMajorRegional = true,
@@ -8843,8 +8845,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "horonobe_furusato_forest_cabin",
                 name = "幌延ふるさとの森の丸太小屋",
-                x = 256.46f,
-                y = 57.64f,
+                x = 256.36f,
+                y = 57.47f,
                 type = RoadsideLandmarkType.HORONOBE_FURUSATO_FOREST_CABIN,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -8870,8 +8872,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "toyotomi_kabutonuma_lily_canoe",
                 name = "兜沼のコウホネと赤いカヌー",
-                x = 248.34f,
-                y = 39.04f,
+                x = 247.15f,
+                y = 39.85f,
                 type = RoadsideLandmarkType.TOYOTOMI_KABUTONUMA_LILY_CANOE,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -9022,7 +9024,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "omu_sawaki_harbor_daymark",
-                name = "雄武・沢木漁港の標柱と朝日",
+                name = "雄武・沢木漁港の航海灯標柱",
                 x = 335.48f,
                 y = 102.24f,
                 type = RoadsideLandmarkType.OMU_SAWAKI_HARBOR_DAYMARK,
@@ -9491,8 +9493,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "shari_unabetsu_salmon_ladder",
                 name = "斜里・ウナベツ川の鮭遡上階段魚道",
-                x = 449.59f,
-                y = 152.21f,
+                x = 444.30f,
+                y = 156.14f,
                 type = RoadsideLandmarkType.SHARI_UNABETSU_SALMON_LADDER,
                 scale = 0.90f,
                 isMajorRegional = false,
@@ -9526,7 +9528,7 @@ data class RoadsideLandmark(
             ),
             RoadsideLandmark(
                 id = "oumu_hinode_sunrise_arch",
-                name = "雄武・日の出岬の朝日モニュメント",
+                name = "雄武・日の出岬のリングモニュメント",
                 x = 332.42f,
                 y = 101.64f,
                 type = RoadsideLandmarkType.OUMU_HINODE_SUNRISE_ARCH,
