@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.core.ai.GeminiConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 sealed interface ConnectionTestState {
@@ -201,19 +202,25 @@ fun GeminiSettingsDialog(
                             }
                             testState = ConnectionTestState.Testing
                             coroutineScope.launch {
-                                val result = onTestConnection(apiKey.trim(), selectedModel)
-                                testState = if (result.isSuccess) {
-                                    if (onFetchModels != null) {
-                                        val modelsResult = onFetchModels(apiKey.trim())
-                                        val fetched = modelsResult.getOrDefault(emptyList())
-                                        if (fetched.isNotEmpty()) {
-                                            availableModels = fetched
+                                testState = try {
+                                    val result = onTestConnection(apiKey.trim(), selectedModel)
+                                    if (result.isSuccess) {
+                                        if (onFetchModels != null) {
+                                            val modelsResult = onFetchModels(apiKey.trim())
+                                            val fetched = modelsResult.getOrDefault(emptyList())
+                                            if (fetched.isNotEmpty()) {
+                                                availableModels = fetched
+                                            }
                                         }
+                                        ConnectionTestState.Success
+                                    } else {
+                                        val error = result.exceptionOrNull()?.message ?: "接続に失敗しました"
+                                        ConnectionTestState.Error(error)
                                     }
-                                    ConnectionTestState.Success
-                                } else {
-                                    val error = result.exceptionOrNull()?.message ?: "接続に失敗しました"
-                                    ConnectionTestState.Error(error)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    ConnectionTestState.Error(e.message ?: "接続に失敗しました")
                                 }
                             }
                         },
@@ -307,7 +314,7 @@ fun GeminiSettingsDialog(
                         .padding(8.dp),
                 ) {
                     Text(
-                        text = "※ Google AI Studioの個人用無料枠（1日1,500回）の範囲内で完全無料で利用可能です。入力されたAPIキーは端末内にのみ保存されます。",
+                        text = "※ Google AI Studioの無料枠の範囲内で利用できます（モデルごとに1日の回数制限が異なります）。入力されたAPIキーは端末内にのみ保存されます。",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 15.sp,

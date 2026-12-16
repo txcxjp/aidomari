@@ -2,6 +2,7 @@ package com.aidomari.app.core.ai
 
 import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.ai.GeneratedCardProposal
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.InterruptedIOException
 
 sealed interface GenerationProgress {
     data class AnalyzingThemes(val message: String = "記事の構成と主要テーマを分析中...") : GenerationProgress
@@ -215,14 +217,29 @@ class GeminiApiClientImpl(
             }
         }.toString()
 
-        val response = postWithRetry(endpoint, requestBody)
+        // Fail fast without retrying (maxRetries = 0) and with a short timeout so slow or
+        // overloaded models do not leave the settings dialog stuck on "検証中...".
+        val response = try {
+            httpTransport.postWithTimeout(
+                url = endpoint,
+                jsonBody = requestBody,
+                timeoutMs = CONNECTION_TEST_TIMEOUT_MS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedIOException) { // Covers SocketTimeoutException as well
+            throw IllegalStateException(
+                "接続がタイムアウトしました（選択中のモデル「$model」が応答していません。別のモデルをお試しください）",
+                e,
+            )
+        }
         if (response.isSuccessful) {
             true
         } else {
             val errorMsg = parseErrorMessage(response.body, response.statusCode)
             throw IllegalArgumentException(errorMsg)
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun fetchAvailableModels(apiKey: String): Result<List<String>> = runCatching {
         require(apiKey.isNotBlank()) { "APIキーが入力されていません" }
@@ -1347,6 +1364,7 @@ class GeminiApiClientImpl(
 
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        internal const val CONNECTION_TEST_TIMEOUT_MS = 12_000
         internal const val DEFAULT_MAX_RETRIES = 3
         internal const val DEFAULT_INITIAL_RETRY_DELAY_MS = 1000L
         internal const val DEFAULT_RATE_LIMIT_FALLBACK_DELAY_MS = 15_000L
