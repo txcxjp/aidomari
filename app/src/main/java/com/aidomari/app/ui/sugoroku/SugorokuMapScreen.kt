@@ -192,11 +192,6 @@ fun SugorokuMapContent(
         }
     }
 
-    // Pre-parse major Hokkaido rivers and landmark-crossing streams
-    val riversPath = remember {
-        PathParser().parsePathString(HokkaidoSvgPaths.RIVERS_D).toPath()
-    }
-
     // Pre-build spatially indexed road paths + pre-merged wide/mini-map SVG paths once
     val highDensityRoadSegments = remember(context) { HokkaidoRoadNetwork.getHighDensitySegments(context) }
     val worldScaleFactor = HokkaidoBoardTrack.WORLD_SCALE * density
@@ -681,7 +676,6 @@ fun SugorokuMapContent(
                         drawHokkaidoRealLandscape(
                             paths = hokkaidoPaths,
                             lakesPath = lakesPath,
-                            riversPath = riversPath,
                             renderCache = renderCache,
                             zoomScale = zoomScale,
                             theme = theme,
@@ -1124,10 +1118,6 @@ private class SugorokuRenderCache(
     val lakeWaveStroke = Stroke(width = 1.0f * density / worldScaleFactor, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
     val lakeBorderStroke = Stroke(width = 0.6f * density / worldScaleFactor, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
 
-    val riverBankStroke = Stroke(width = 13.0f * density / worldScaleFactor, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
-    val riverBorderStroke = Stroke(width = 10.6f * density / worldScaleFactor, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
-    val riverWaterStroke = Stroke(width = 9.0f * density / worldScaleFactor, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = coastCornerEffect)
-
     val ridgePath = Path()
 
     val roadBorderStrokes: Map<HighwayCategory, Stroke> = mapOf(
@@ -1208,7 +1198,6 @@ private class SugorokuRenderCache(
 private fun DrawScope.drawHokkaidoRealLandscape(
     paths: List<Path>,
     lakesPath: Path,
-    riversPath: Path,
     renderCache: SugorokuRenderCache,
     zoomScale: Float,
     theme: SugorokuMapTheme = SugorokuMapTheme.Default,
@@ -1222,8 +1211,6 @@ private fun DrawScope.drawHokkaidoRealLandscape(
         paths.firstOrNull()?.let { mainland ->
             clipPath(mainland) {
                 drawRegionalTerrainWashes(renderCache = renderCache, zoomScale = zoomScale)
-                drawPath(path = riversPath, color = theme.beachColor, style = renderCache.riverBankStroke)
-                drawPath(path = riversPath, color = theme.borderColor, style = renderCache.riverBorderStroke)
             }
         }
 
@@ -1231,13 +1218,6 @@ private fun DrawScope.drawHokkaidoRealLandscape(
             drawPath(path = path, color = theme.beachColor, style = renderCache.landBeachStroke)
             drawPath(path = path, color = theme.waveColor, style = renderCache.landWaveStroke)
             drawPath(path = path, color = theme.borderColor, style = renderCache.landBorderStroke)
-        }
-
-        // Paint river water above coastline strokes (still clipped to mainland) so river mouths open into the sea
-        paths.firstOrNull()?.let { mainland ->
-            clipPath(mainland) {
-                drawPath(path = riversPath, color = theme.lakeWaterColor, style = renderCache.riverWaterStroke)
-            }
         }
 
         drawPath(path = lakesPath, color = theme.lakeWaterColor)
