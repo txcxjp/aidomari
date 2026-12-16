@@ -8,6 +8,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
 
 class ShareArticleFetcherTest {
 
@@ -151,5 +152,31 @@ class ShareArticleFetcherTest {
         val mapped = fetcher.mapFetchException(timeout, "https://example.com")
 
         assertEquals("通信がタイムアウトしました", mapped.message)
+    }
+
+    @Test
+    fun parseFetchedHtml_longArticleWithHeadings_preservesChapterNamesForSectionParser() {
+        val ch1 = "古代ギリシャにおける人文学の形成過程。".repeat(250)
+        val ch2 = "中世ヨーロッパの大学制度と自由七科。".repeat(250)
+        val html = """
+            <html>
+            <head><title>Webページタイトル</title></head>
+            <body>
+                <h1>Webページタイトル</h1>
+                <h2>第1章 古代の知</h2>
+                <p>$ch1</p>
+                <h2>第2章 中世の大学</h2>
+                <p>$ch2</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val fetched = fetcher.parseFetchedHtml(html.toByteArray(StandardCharsets.UTF_8), "text/html; charset=UTF-8")
+        assertEquals("Webページタイトル", fetched.title)
+
+        val sections = com.aidomari.app.core.ai.ArticleSectionParser.parse(fetched.title.orEmpty(), fetched.content)
+        assertEquals(2, sections.size)
+        assertEquals("第1章 古代の知", sections[0].title)
+        assertEquals("第2章 中世の大学", sections[1].title)
     }
 }

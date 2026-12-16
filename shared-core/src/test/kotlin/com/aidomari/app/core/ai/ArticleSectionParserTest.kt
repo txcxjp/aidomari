@@ -152,4 +152,45 @@ class ArticleSectionParserTest {
         assertEquals("第01章", headedSections[0].title)
         assertEquals("第02章", headedSections[1].title)
     }
+
+    @Test
+    fun parse_withH4HeadingsUnderPageTitleH1_usesH4ChapterNamesInsteadOfPageTitle() {
+        val chBody = "歴史的背景と制度の変遷についての詳しい考察。".repeat(250)
+        val content = """
+            # ページ全体のタイトル
+
+            #### 第1節 はじめに
+            $chBody
+
+            #### 第2節 本論
+            $chBody
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("ページ全体のタイトル", content)
+
+        assertEquals(2, sections.size)
+        assertEquals("第1節 はじめに", sections[0].title)
+        assertEquals("第2節 本論", sections[1].title)
+    }
+
+    @Test
+    fun parse_withOversizedHeadingSectionAndSubheading_includesSubheadingInSectionTitle() {
+        val partA = "第1節の詳細な解説文です。".repeat(45)
+        val partB = "サブ見出しBの詳しい解説文です。".repeat(45)
+        val content = """
+            ## 第01章 大容量の章
+            $partA
+
+            ### サブセクションB
+            $partB
+
+            ## 第02章 次の章
+            次の章の本文。
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("書籍", content, maxChunkChars = 1_000, minDocumentCharsToSplit = 0)
+
+        assertTrue(sections.any { it.title == "第01章 大容量の章 / サブセクションB" })
+        assertEquals("第02章 次の章", sections.last().title)
+    }
 }
