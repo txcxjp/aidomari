@@ -29,6 +29,7 @@ fun AidomariNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     themePreferences: ThemePreferences? = null,
+    geminiPreferences: GeminiPreferences? = null,
     sugorokuDebugPreferences: SugorokuDebugPreferences? = null,
     sourceArticleRepository: SourceArticleRepository? = null,
     initialRoute: String? = null,
@@ -36,8 +37,8 @@ fun AidomariNavHost(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? AidomariApp
-    val resolvedThemeStore = themePreferences ?: remember { ThemePreferences(context) }
-    val resolvedGeminiStore = remember { GeminiPreferences(context) }
+    val resolvedThemeStore = themePreferences ?: remember(app) { app?.themePreferences ?: ThemePreferences(context) }
+    val resolvedGeminiStore = geminiPreferences ?: remember(app) { app?.geminiPreferences ?: GeminiPreferences(context) }
 
     SharedAidomariNavHost(
         repository = repository,

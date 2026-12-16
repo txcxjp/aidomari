@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.aidomari.app.core.ai.ArticleSection
 import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiConfigStore
@@ -273,11 +275,14 @@ fun BrowsingDigestScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(articles, key = { it.id }) { article ->
+                        val isTarget = uiState.generatingArticleId == article.id
                         ArticleItemCard(
                             article = article,
-                            isGenerating = uiState.isGenerating && uiState.generatingArticleId == article.id,
-                            progressFraction = if (uiState.generatingArticleId == article.id) uiState.generationProgressFraction else null,
-                            onGenerateClick = { viewModel.generateCards(article) },
+                            isGenerating = uiState.isGenerating && isTarget,
+                            progressFraction = if (isTarget) uiState.generationProgressFraction else null,
+                            progressMessage = if (isTarget) uiState.generationProgressMessage else null,
+                            onGenerateClick = { viewModel.onRequestGenerate(article) },
+                            onCancelGenerateClick = { viewModel.cancelGeneration() },
                             onDeleteClick = { viewModel.deleteArticle(article.id) },
                         )
                     }
@@ -296,6 +301,30 @@ fun BrowsingDigestScreen(
             onTestConnection = { key, model -> geminiClient.testConnection(key, model) },
             onFetchModels = { key -> geminiClient.fetchAvailableModels(key) },
             onDismissRequest = { showGeminiSettings = false },
+        )
+    }
+
+    // 章・セクション選択ダイアログ
+    val pickerArticle = uiState.sectionPickerArticle
+    if (pickerArticle != null && uiState.availableSections.isNotEmpty()) {
+        SectionSelectionDialog(
+            articleTitle = pickerArticle.title,
+            sections = uiState.availableSections,
+            selectedIndices = uiState.selectedSectionIndices,
+            onToggleSection = { viewModel.toggleSectionSelection(it) },
+            onSelectAll = { viewModel.selectAllSections(it) },
+            onConfirm = { viewModel.generateSelectedSections() },
+            onDismiss = { viewModel.dismissSectionPicker() },
+        )
+    }
+
+    // 途中まで抽出されたカード候補の確認ダイアログ
+    if (uiState.partialRecoveryArticle != null && uiState.partialRecoveredCards.isNotEmpty()) {
+        PartialRecoveryDialog(
+            cardCount = uiState.partialRecoveredCards.size,
+            reasonMessage = uiState.partialRecoveryErrorMessage,
+            onOpenReview = { viewModel.openPartialRecoveredCards() },
+            onDismiss = { viewModel.dismissPartialRecovery() },
         )
     }
 }
@@ -401,7 +430,9 @@ fun ArticleItemCard(
     article: SourceArticle,
     isGenerating: Boolean,
     progressFraction: Float? = null,
+    progressMessage: String? = null,
     onGenerateClick: () -> Unit,
+    onCancelGenerateClick: () -> Unit = {},
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -527,39 +558,53 @@ fun ArticleItemCard(
                 }
             }
 
-            // 進捗バー表示（パーセンテージのみ）
+            // 進捗バーと状態テキスト表示
             if (isGenerating) {
                 Spacer(Modifier.height(8.dp))
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (progressFraction != null) {
-                        LinearProgressIndicator(
-                            progress = { progressFraction.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (progressFraction != null) {
+                            LinearProgressIndicator(
+                                progress = { progressFraction.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                            )
+                            Text(
+                                text = "${(progressFraction * 100).toInt().coerceIn(0, 100)}%",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                    }
+                    if (!progressMessage.isNullOrBlank()) {
                         Text(
-                            text = "${(progressFraction * 100).toInt().coerceIn(0, 100)}%",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
+                            text = progressMessage,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -587,19 +632,33 @@ fun ArticleItemCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onDeleteClick,
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "削除",
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    if (isGenerating) {
+                        TextButton(
+                            onClick = onCancelGenerateClick,
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text(
+                                "中止",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        IconButton(
+                            onClick = onDeleteClick,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "削除",
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
-
-                    Spacer(Modifier.width(8.dp))
 
                     Button(
                         onClick = onGenerateClick,
@@ -1094,4 +1153,203 @@ private fun CandidateCardEditDialog(
             }
         }
     }
+}
+
+@Composable
+fun SectionSelectionDialog(
+    articleTitle: String,
+    sections: List<ArticleSection>,
+    selectedIndices: Set<Int>,
+    onToggleSection: (Int) -> Unit,
+    onSelectAll: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val selectedSections = sections.filter { it.index in selectedIndices }
+    val totalSelectedChars = selectedSections.sumOf { it.charCount }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .padding(vertical = 24.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "セクションを選んで作成",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = articleTitle.ifBlank { "無題の記事" },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "${sections.size}個のセクションに分かれています。作成した章ごとに順次デッキへ登録できます。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${selectedSections.size}/${sections.size}件・約${totalSelectedChars}文字",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row {
+                        TextButton(
+                            onClick = { onSelectAll(true) },
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text("すべて選択", fontSize = 11.sp)
+                        }
+                        TextButton(
+                            onClick = { onSelectAll(false) },
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text("解除", fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp),
+                ) {
+                    items(sections, key = { it.index }) { section ->
+                        val isSelected = section.index in selectedIndices
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleSection(section.index) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { onToggleSection(section.index) },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = section.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${section.charCount}文字",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.outline,
+                                    )
+                                    if (section.isReferenceOrFootnote) {
+                                        Text(
+                                            text = "脚注・参考",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("キャンセル")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = onConfirm,
+                        enabled = selectedSections.isNotEmpty(),
+                    ) {
+                        Text("作成開始", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PartialRecoveryDialog(
+    cardCount: Int,
+    reasonMessage: String?,
+    onOpenReview: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "途中まで作成したカードがあります",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!reasonMessage.isNullOrBlank()) {
+                    Text(
+                        text = reasonMessage,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "完了したセクションから $cardCount 枚のカード候補を取得済みです。これらを確認・保存しますか？",
+                    fontSize = 13.sp,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onOpenReview) {
+                Text("候補を確認して保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("破棄する")
+            }
+        },
+    )
 }

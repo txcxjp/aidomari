@@ -2,18 +2,25 @@ package com.aidomari.app.ui.digest
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aidomari.app.core.ai.ArticleSection
+import com.aidomari.app.core.ai.ArticleSectionParser
 import com.aidomari.app.core.ai.CardGenerationNotificationController
 import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiConfigStore
+import com.aidomari.app.core.ai.GenerationProgress
+import com.aidomari.app.core.ai.PartialCardGenerationException
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.ai.CardExtractionMode
+import com.aidomari.app.domain.model.ai.GeneratedCardProposal
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +41,9 @@ class BrowsingDigestViewModel(
 
     private val _uiState = MutableStateFlow(BrowsingDigestUiState())
     val uiState: StateFlow<BrowsingDigestUiState> = _uiState.asStateFlow()
+
+    private var activeGenerationJob: Job? = null
+    private var latestPartialCards: List<GeneratedCardProposal> = emptyList()
 
     init {
         // 記事一覧と科目を監視
@@ -90,7 +100,8 @@ class BrowsingDigestViewModel(
         _uiState.update { it.copy(newDeckName = name) }
     }
 
-    fun generateCards(article: SourceArticle, mode: CardExtractionMode = _uiState.value.selectedMode) {
+    fun onRequestGenerate(article: SourceArticle, mode: CardExtractionMode = _uiState.value.selectedMode) {
+        if (_uiState.value.isGenerating) return
         val config = geminiPreferences.config.value
         if (!config.isConfigured) {
             _uiState.update {
@@ -99,6 +110,108 @@ class BrowsingDigestViewModel(
             return
         }
 
+        val sections = ArticleSectionParser.parse(article.title, article.extractedText)
+        if (sections.size >= 2) {
+            val nonFootnote = sections.filter { !it.isReferenceOrFootnote }
+            val defaultSelection = when {
+                nonFootnote.isEmpty() -> setOf(sections.first().index)
+                nonFootnote.size <= 3 -> nonFootnote.map { it.index }.toSet()
+                else -> setOf(nonFootnote.first().index)
+            }
+            _uiState.update {
+                it.copy(
+                    selectedMode = mode,
+                    sectionPickerArticle = article,
+                    availableSections = sections,
+                    selectedSectionIndices = defaultSelection,
+                )
+            }
+        } else {
+            generateCards(article, mode)
+        }
+    }
+
+    fun toggleSectionSelection(sectionIndex: Int) {
+        _uiState.update { state ->
+            val updated = if (sectionIndex in state.selectedSectionIndices) {
+                state.selectedSectionIndices - sectionIndex
+            } else {
+                state.selectedSectionIndices + sectionIndex
+            }
+            state.copy(selectedSectionIndices = updated)
+        }
+    }
+
+    fun selectAllSections(select: Boolean) {
+        _uiState.update { state ->
+            val updated = if (select) {
+                state.availableSections.map { it.index }.toSet()
+            } else {
+                emptySet()
+            }
+            state.copy(selectedSectionIndices = updated)
+        }
+    }
+
+    fun dismissSectionPicker() {
+        _uiState.update {
+            it.copy(
+                sectionPickerArticle = null,
+                availableSections = emptyList(),
+                selectedSectionIndices = emptySet(),
+            )
+        }
+    }
+
+    fun generateSelectedSections() {
+        val state = _uiState.value
+        val article = state.sectionPickerArticle ?: return
+        val selectedSections = state.availableSections.filter { it.index in state.selectedSectionIndices }
+        if (selectedSections.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "セクションが選択されていません") }
+            return
+        }
+        val isSubset = selectedSections.size < state.availableSections.size
+        _uiState.update {
+            it.copy(
+                sectionPickerArticle = null,
+                availableSections = emptyList(),
+                selectedSectionIndices = emptySet(),
+            )
+        }
+        launchCardGeneration(
+            article = article,
+            mode = state.selectedMode,
+            sections = selectedSections,
+            isPartialSubset = isSubset,
+        )
+    }
+
+    fun generateCards(article: SourceArticle, mode: CardExtractionMode = _uiState.value.selectedMode) {
+        launchCardGeneration(
+            article = article,
+            mode = mode,
+            sections = null,
+            isPartialSubset = false,
+        )
+    }
+
+    private fun launchCardGeneration(
+        article: SourceArticle,
+        mode: CardExtractionMode,
+        sections: List<ArticleSection>?,
+        isPartialSubset: Boolean,
+    ) {
+        if (_uiState.value.isGenerating) return
+        val config = geminiPreferences.config.value
+        if (!config.isConfigured) {
+            _uiState.update {
+                it.copy(errorMessage = "Gemini APIキーが設定されていません。右上の設定から登録してください。")
+            }
+            return
+        }
+
+        latestPartialCards = emptyList()
         _uiState.update {
             it.copy(
                 isGenerating = true,
@@ -106,91 +219,232 @@ class BrowsingDigestViewModel(
                 generationProgressMessage = "作成準備中...",
                 generationProgressFraction = 0.05f,
                 selectedMode = mode,
+                isPartialSectionGeneration = isPartialSubset,
+                partialRecoveryArticle = null,
+                partialRecoveredCards = emptyList(),
+                partialRecoveryErrorMessage = null,
                 errorMessage = null,
             )
         }
         notificationController?.onGenerationStarted(article.title)
 
-        viewModelScope.launch {
-            val result = geminiApiClient.generateCardsFromArticle(
-                title = article.title,
-                url = article.url,
-                content = article.extractedText,
-                apiKey = config.apiKey,
-                model = config.modelName,
-                temperature = config.temperature,
-                mode = mode,
-                onProgress = { progress ->
-                    val (message, fraction) = when (progress) {
-                        is com.aidomari.app.core.ai.GenerationProgress.AnalyzingThemes -> Pair(progress.message, 0.15f)
-                        is com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards -> {
-                            val base = 0.15f
-                            val step = 0.75f / progress.totalThemes.coerceAtLeast(1)
-                            val frac = (base + step * progress.currentThemeIndex).coerceIn(0.15f, 0.90f)
-                            Pair(progress.displayMessage, frac)
+        activeGenerationJob = viewModelScope.launch {
+            val progressCallback: (GenerationProgress) -> Unit = { progress ->
+                val (message, fraction) = when (progress) {
+                    is GenerationProgress.AnalyzingThemes -> Pair(progress.message, 0.15f)
+                    is GenerationProgress.GeneratingThemeCards -> {
+                        if (progress.partialCards.isNotEmpty()) {
+                            latestPartialCards = progress.partialCards
                         }
-                        is com.aidomari.app.core.ai.GenerationProgress.Deduplicating -> Pair(progress.displayMessage, 0.95f)
+                        val base = 0.15f
+                        val step = 0.75f / progress.totalThemes.coerceAtLeast(1)
+                        val frac = (base + step * progress.currentThemeIndex).coerceIn(0.15f, 0.90f)
+                        Pair(progress.displayMessage, frac)
                     }
-                    _uiState.update {
-                        it.copy(
-                            generationProgressMessage = message,
-                            generationProgressFraction = fraction,
-                        )
+                    is GenerationProgress.WaitingForRateLimit -> {
+                        val currentFraction = _uiState.value.generationProgressFraction ?: 0.10f
+                        Pair(progress.displayMessage, currentFraction)
                     }
-                    notificationController?.onGenerationProgress(article.title, message, fraction)
-                },
-            )
+                    is GenerationProgress.Deduplicating -> Pair(progress.displayMessage, 0.95f)
+                }
+                _uiState.update {
+                    it.copy(
+                        generationProgressMessage = message,
+                        generationProgressFraction = fraction,
+                    )
+                }
+                notificationController?.onGenerationProgress(article.title, message, fraction)
+            }
+
+            val result = if (sections != null) {
+                geminiApiClient.generateCardsFromSections(
+                    title = article.title,
+                    url = article.url,
+                    sections = sections,
+                    apiKey = config.apiKey,
+                    model = config.modelName,
+                    temperature = config.temperature,
+                    mode = mode,
+                    onProgress = progressCallback,
+                )
+            } else {
+                geminiApiClient.generateCardsFromArticle(
+                    title = article.title,
+                    url = article.url,
+                    content = article.extractedText,
+                    apiKey = config.apiKey,
+                    model = config.modelName,
+                    temperature = config.temperature,
+                    mode = mode,
+                    onProgress = progressCallback,
+                )
+            }
 
             result.fold(
                 onSuccess = { proposals ->
-                    val candidates = proposals.map { proposal ->
-                        CardCandidateItem(
-                            term = proposal.term,
-                            description = proposal.description,
-                            supplement = proposal.userSupplement.ifBlank {
-                                "出典: ${proposal.sourceTitle}\n${proposal.sourceUrl}"
-                            },
-                            isSelected = true,
-                        )
-                    }
-
-                    val defaultDeckName = article.title.take(24).trim().ifBlank {
-                        "閲覧記事デッキ"
-                    }
-
-                    _uiState.update {
-                        it.copy(
-                            isGenerating = false,
-                            generatingArticleId = null,
-                            generationProgressMessage = null,
-                            generationProgressFraction = null,
-                            reviewArticle = article,
-                            candidateCards = candidates,
-                            newDeckName = defaultDeckName,
-                            selectedStudyDirection = StudyDirection.DESCRIPTION_TO_TERM,
-                            errorMessage = if (candidates.isEmpty()) "カード候補を作成できませんでした。本文が短すぎる可能性があります。" else null,
-                        )
-                    }
-                    if (candidates.isNotEmpty()) {
-                        notificationController?.onGenerationCompleted(article.title, candidates.size)
+                    latestPartialCards = emptyList()
+                    val defaultDeckName = buildDefaultDeckName(article, sections, isPartialSubset)
+                    presentReviewCandidates(
+                        article = article,
+                        proposals = proposals,
+                        defaultDeckName = defaultDeckName,
+                    )
+                    if (proposals.isNotEmpty()) {
+                        notificationController?.onGenerationCompleted(article.title, proposals.size)
                     } else {
                         notificationController?.onGenerationFailed(article.title, "カード候補を作成できませんでした")
                     }
                 },
                 onFailure = { error ->
+                    if (error is CancellationException) {
+                        throw error
+                    }
                     val errorMsg = error.localizedMessage ?: "不明なエラー"
-                    _uiState.update {
-                        it.copy(
-                            isGenerating = false,
-                            generatingArticleId = null,
-                            generationProgressMessage = null,
-                            generationProgressFraction = null,
-                            errorMessage = "カード作成に失敗しました: $errorMsg",
-                        )
+                    val partialCards = (error as? PartialCardGenerationException)?.partialCards?.takeIf { it.isNotEmpty() }
+                        ?: latestPartialCards.takeIf { it.isNotEmpty() }
+                    latestPartialCards = emptyList()
+                    if (partialCards != null) {
+                        _uiState.update {
+                            it.copy(
+                                isGenerating = false,
+                                generatingArticleId = null,
+                                generationProgressMessage = null,
+                                generationProgressFraction = null,
+                                partialRecoveryArticle = article,
+                                partialRecoveredCards = partialCards,
+                                partialRecoveryErrorMessage = errorMsg,
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isGenerating = false,
+                                generatingArticleId = null,
+                                generationProgressMessage = null,
+                                generationProgressFraction = null,
+                                isPartialSectionGeneration = false,
+                                errorMessage = "カード作成に失敗しました: $errorMsg",
+                            )
+                        }
                     }
                     notificationController?.onGenerationFailed(article.title, errorMsg)
                 },
             )
+            activeGenerationJob = null
+        }
+    }
+
+    fun cancelGeneration() {
+        val state = _uiState.value
+        if (!state.isGenerating) return
+        activeGenerationJob?.cancel()
+        activeGenerationJob = null
+        notificationController?.clearCompletionNotification()
+
+        val recovered = latestPartialCards
+        latestPartialCards = emptyList()
+        val article = state.articles.firstOrNull { it.id == state.generatingArticleId }
+        if (recovered.isNotEmpty() && article != null) {
+            _uiState.update {
+                it.copy(
+                    isGenerating = false,
+                    generatingArticleId = null,
+                    generationProgressMessage = null,
+                    generationProgressFraction = null,
+                    partialRecoveryArticle = article,
+                    partialRecoveredCards = recovered,
+                    partialRecoveryErrorMessage = "処理を中止しました（完了済みの ${recovered.size} 問を保持しています）",
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isGenerating = false,
+                    generatingArticleId = null,
+                    generationProgressMessage = null,
+                    generationProgressFraction = null,
+                    isPartialSectionGeneration = false,
+                    successMessage = "カード作成を中止しました",
+                )
+            }
+        }
+    }
+
+    fun openPartialRecoveredCards() {
+        val state = _uiState.value
+        val article = state.partialRecoveryArticle ?: return
+        val recovered = state.partialRecoveredCards
+        if (recovered.isEmpty()) {
+            dismissPartialRecovery()
+            return
+        }
+        val defaultDeckName = article.title.take(20).trim().ifBlank { "閲覧記事デッキ" }
+        _uiState.update {
+            it.copy(
+                partialRecoveryArticle = null,
+                partialRecoveredCards = emptyList(),
+                partialRecoveryErrorMessage = null,
+            )
+        }
+        presentReviewCandidates(
+            article = article,
+            proposals = recovered,
+            defaultDeckName = "$defaultDeckName (途中保存)",
+        )
+    }
+
+    fun dismissPartialRecovery() {
+        _uiState.update {
+            it.copy(
+                partialRecoveryArticle = null,
+                partialRecoveredCards = emptyList(),
+                partialRecoveryErrorMessage = null,
+                isPartialSectionGeneration = false,
+            )
+        }
+    }
+
+    private fun presentReviewCandidates(
+        article: SourceArticle,
+        proposals: List<GeneratedCardProposal>,
+        defaultDeckName: String,
+    ) {
+        val candidates = proposals.map { proposal ->
+            CardCandidateItem(
+                term = proposal.term,
+                description = proposal.description,
+                supplement = proposal.userSupplement.ifBlank {
+                    "出典: ${proposal.sourceTitle}\n${proposal.sourceUrl}"
+                },
+                isSelected = true,
+            )
+        }
+        _uiState.update {
+            it.copy(
+                isGenerating = false,
+                generatingArticleId = null,
+                generationProgressMessage = null,
+                generationProgressFraction = null,
+                reviewArticle = article,
+                candidateCards = candidates,
+                newDeckName = defaultDeckName,
+                selectedStudyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+                errorMessage = if (candidates.isEmpty()) "カード候補を作成できませんでした。本文が短すぎる可能性があります。" else null,
+            )
+        }
+    }
+
+    private fun buildDefaultDeckName(
+        article: SourceArticle,
+        sections: List<ArticleSection>?,
+        isPartialSubset: Boolean,
+    ): String {
+        val baseTitle = article.title.trim().ifBlank { "閲覧記事デッキ" }
+        return if (isPartialSubset && sections != null && sections.size == 1) {
+            val sectionShort = sections.first().title.take(16).trim()
+            "${baseTitle.take(14)}・$sectionShort".take(28)
+        } else {
+            baseTitle.take(24)
         }
     }
 
@@ -225,6 +479,7 @@ class BrowsingDigestViewModel(
             it.copy(
                 reviewArticle = null,
                 candidateCards = emptyList(),
+                isPartialSectionGeneration = false,
             )
         }
     }
@@ -290,12 +545,20 @@ class BrowsingDigestViewModel(
                 }
                 wordsRepository.saveCards(cards)
 
-                // 4. SourceArticle のステータスを GENERATED に更新
-                sourceArticleRepository.updateArticleStatus(
-                    id = article.id,
-                    status = ArticleStatus.GENERATED,
-                    cardCount = cards.size,
-                )
+                // 4. SourceArticle のステータスを更新（部分セクション作成時は未処理一覧に残す）
+                if (!state.isPartialSectionGeneration) {
+                    sourceArticleRepository.updateArticleStatus(
+                        id = article.id,
+                        status = ArticleStatus.GENERATED,
+                        cardCount = cards.size,
+                    )
+                }
+
+                val completionMsg = if (state.isPartialSectionGeneration) {
+                    "「$deckName」に ${cards.size} 枚のカードを登録しました（残りのセクション向けに記事は一覧に残しています）"
+                } else {
+                    "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                }
 
                 // 5. 状態更新
                 notificationController?.clearCompletionNotification()
@@ -303,7 +566,8 @@ class BrowsingDigestViewModel(
                     it.copy(
                         reviewArticle = null,
                         candidateCards = emptyList(),
-                        successMessage = "「$deckName」に ${cards.size} 枚のカードを登録しました！",
+                        isPartialSectionGeneration = false,
+                        successMessage = completionMsg,
                     )
                 }
             } catch (e: Exception) {

@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                         repository = app.repository,
                         ttsManager = ttsManager,
                         themePreferences = themePreferences,
+                        geminiPreferences = app.geminiPreferences,
                         sugorokuDebugPreferences = app.sugorokuDebugPreferences,
                         sourceArticleRepository = app.sourceArticleRepository,
                         initialRoute = pendingRoute.value,
