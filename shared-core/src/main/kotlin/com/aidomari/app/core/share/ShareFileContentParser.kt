@@ -98,10 +98,9 @@ object ShareFileContentParser {
             if (isPdf || isZip || isPng) return true
         }
 
-        val hasUtf16Bom = bytes.size >= 2 && (
-            (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) ||
-                (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte())
-            )
+        val isUtf16LeBom = bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()
+        val isUtf16BeBom = bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()
+        val hasUtf16Bom = isUtf16LeBom || isUtf16BeBom
         if (!hasUtf16Bom) {
             val sampleLen = minOf(bytes.size, 4096)
             for (i in 0 until sampleLen) {
