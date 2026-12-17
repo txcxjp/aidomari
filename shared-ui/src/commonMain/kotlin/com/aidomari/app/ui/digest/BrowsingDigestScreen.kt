@@ -357,8 +357,10 @@ fun BrowsingDigestScreen(
             articleTitle = pickerArticle.title,
             sections = uiState.availableSections,
             selectedIndices = uiState.selectedSectionIndices,
+            completedIndices = uiState.completedSectionIndicesInPicker,
             onToggleSection = { viewModel.toggleSectionSelection(it) },
             onSelectAll = { viewModel.selectAllSections(it) },
+            onSelectRemaining = { viewModel.selectRemainingSections() },
             onConfirm = { viewModel.generateSelectedSections() },
             onDismiss = { viewModel.dismissSectionPicker() },
         )
@@ -510,6 +512,18 @@ fun ArticleItemCard(
                         text = "${article.extractedText.length.coerceAtLeast(0)}文字",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                if (article.completedSectionIndices.isNotEmpty()) {
+                    Text(
+                        text = "${article.completedSectionIndices.size}セクション作成済み",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -727,7 +741,7 @@ fun ArticleItemCard(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "カード作成",
+                                text = if (article.completedSectionIndices.isNotEmpty()) "続きを作成" else "カード作成",
                                 fontSize = 12.sp,
                             )
                         }
@@ -1206,13 +1220,17 @@ fun SectionSelectionDialog(
     articleTitle: String,
     sections: List<ArticleSection>,
     selectedIndices: Set<Int>,
+    completedIndices: Set<Int> = emptySet(),
     onToggleSection: (Int) -> Unit,
     onSelectAll: (Boolean) -> Unit,
+    onSelectRemaining: () -> Unit = {},
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val selectedSections = sections.filter { it.index in selectedIndices }
     val totalSelectedChars = selectedSections.sumOf { it.charCount }
+    val completedCount = sections.count { it.index in completedIndices }
+    val remainingCount = (sections.size - completedCount).coerceAtLeast(0)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1243,7 +1261,11 @@ fun SectionSelectionDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${sections.size}個のセクションに分かれています。作成した章ごとに順次デッキへ登録できます。",
+                    text = if (completedCount > 0) {
+                        "${sections.size}個のセクション（${completedCount}件作成済み・残り${remainingCount}件）。未作成のセクションを選択しています。"
+                    } else {
+                        "${sections.size}個のセクションに分かれています。作成した章ごとに順次デッキへ登録できます。"
+                    },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1262,11 +1284,19 @@ fun SectionSelectionDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row {
+                        if (completedCount > 0) {
+                            TextButton(
+                                onClick = onSelectRemaining,
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Text("未作成のみ", fontSize = 11.sp)
+                            }
+                        }
                         TextButton(
                             onClick = { onSelectAll(true) },
                             modifier = Modifier.height(32.dp),
                         ) {
-                            Text("すべて選択", fontSize = 11.sp)
+                            Text(if (completedCount > 0) "すべて" else "すべて選択", fontSize = 11.sp)
                         }
                         TextButton(
                             onClick = { onSelectAll(false) },
@@ -1286,6 +1316,7 @@ fun SectionSelectionDialog(
                 ) {
                     items(sections, key = { it.index }) { section ->
                         val isSelected = section.index in selectedIndices
+                        val isCompleted = section.index in completedIndices
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1303,6 +1334,11 @@ fun SectionSelectionDialog(
                                     text = section.title,
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isCompleted && !isSelected) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1315,6 +1351,17 @@ fun SectionSelectionDialog(
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.outline,
                                     )
+                                    if (isCompleted) {
+                                        Text(
+                                            text = "作成済み",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
                                     if (section.isReferenceOrFootnote) {
                                         Text(
                                             text = "脚注・参考",

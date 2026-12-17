@@ -47,13 +47,17 @@ class SourceArticleRepositoryImpl(
         val cleanTitle = if (title.isNotBlank()) title.trim() else extractFallbackTitle(cleanUrl)
 
         val existing = dao.getArticleByUrl(cleanUrl)
+        val trimmedContent = content.trim()
         val articleToSave = if (existing != null) {
+            val isUnchangedPending = existing.status == ArticleStatus.PENDING.name &&
+                existing.extractedText == trimmedContent
             existing.copy(
                 title = cleanTitle,
                 domain = domain,
-                extractedText = content.trim(),
+                extractedText = trimmedContent,
                 createdAt = System.currentTimeMillis(),
                 status = ArticleStatus.PENDING.name,
+                completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else "",
             )
         } else {
             SourceArticleEntity(
@@ -61,10 +65,11 @@ class SourceArticleRepositoryImpl(
                 url = cleanUrl,
                 title = cleanTitle,
                 domain = domain,
-                extractedText = content.trim(),
+                extractedText = trimmedContent,
                 status = ArticleStatus.PENDING.name,
                 createdAt = System.currentTimeMillis(),
                 generatedCardCount = 0,
+                completedSectionIndices = "",
             )
         }
 
@@ -74,6 +79,20 @@ class SourceArticleRepositoryImpl(
 
     override suspend fun updateArticleStatus(id: String, status: ArticleStatus, cardCount: Int) {
         dao.updateStatus(id, status.name, cardCount)
+    }
+
+    override suspend fun updateCompletedSectionIndices(
+        id: String,
+        completedSectionIndices: Set<Int>,
+        status: ArticleStatus,
+        cardCount: Int,
+    ) {
+        dao.updateSectionProgress(
+            id = id,
+            completedSectionIndices = SourceArticle.encodeCompletedSectionIndices(completedSectionIndices),
+            status = status.name,
+            cardCount = cardCount,
+        )
     }
 
     override suspend fun deleteArticle(id: String) {

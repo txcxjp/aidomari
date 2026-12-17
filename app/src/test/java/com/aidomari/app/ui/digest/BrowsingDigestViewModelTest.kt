@@ -417,8 +417,9 @@ class BrowsingDigestViewModelTest {
         assertFalse(state.isGenerating)
         assertEquals(article, state.sectionPickerArticle)
         assertEquals(4, state.availableSections.size)
-        // > 3 non-footnote sections: defaults to selecting only first section to protect rate limits
-        assertEquals(setOf(0), state.selectedSectionIndices)
+        // Brand-new article: all non-footnote sections are selected by default
+        assertEquals(setOf(0, 1, 2, 3), state.selectedSectionIndices)
+        assertEquals(emptySet<Int>(), state.completedSectionIndicesInPicker)
     }
 
     @Test
@@ -463,18 +464,39 @@ class BrowsingDigestViewModelTest {
         viewModel.saveSelectedCards()
         advanceUntilIdle()
 
-        // Article remains PENDING because only a subset of sections was converted
-        assertEquals(ArticleStatus.PENDING, fakeArticleRepository.getAllArticles().first().single().status)
+        // Article remains PENDING with chapter 0 marked completed because only a subset was converted
+        val updatedArticle = fakeArticleRepository.getAllArticles().first().single()
+        assertEquals(ArticleStatus.PENDING, updatedArticle.status)
+        assertEquals(setOf(0), updatedArticle.completedSectionIndices)
+
+        // Re-opening section picker leaves completed chapter 0 unchecked and checks remaining chapter 1
+        viewModel.onRequestGenerate(updatedArticle)
+        val reopenedState = viewModel.uiState.value
+        assertEquals(setOf(0), reopenedState.completedSectionIndicesInPicker)
+        assertEquals(setOf(1), reopenedState.selectedSectionIndices)
+
+        // Completing remaining chapter 1 transitions article to GENERATED
+        viewModel.generateSelectedSections()
+        advanceUntilIdle()
+        viewModel.saveSelectedCards()
+        advanceUntilIdle()
+
+        val finishedArticle = fakeArticleRepository.getAllArticles().first().single()
+        assertEquals(ArticleStatus.GENERATED, finishedArticle.status)
+        assertEquals(setOf(0, 1), finishedArticle.completedSectionIndices)
     }
 
     @Test
     fun generateSelectedSections_whenPartialFailureOccurs_offersPartialRecovery() = runTest {
+        val subject = Subject(id = "sub-partial", name = "人文学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
         geminiPreferences.setApiKey("valid_api_key")
         fakeGeminiApiClient.stubbedPartialError = com.aidomari.app.core.ai.PartialCardGenerationException(
             partialCards = listOf(
                 GeneratedCardProposal(term = "スコラ学", description = "中世の神学・哲学体系"),
             ),
             cause = IllegalStateException("日次クォータ上限"),
+            completedSectionIndices = setOf(0),
         )
         val chapterBody = "人文学の系譜に関する詳細な本文です。".repeat(280)
         val content = """
@@ -495,6 +517,8 @@ class BrowsingDigestViewModelTest {
         fakeArticleRepository.setArticles(listOf(article))
 
         viewModel.onRequestGenerate(article)
+        // All chapters are selected by default
+        assertEquals(setOf(0, 1), viewModel.uiState.value.selectedSectionIndices)
         viewModel.generateSelectedSections()
         advanceUntilIdle()
 
@@ -502,6 +526,7 @@ class BrowsingDigestViewModelTest {
         assertEquals(article, stateAfterFailure.partialRecoveryArticle)
         assertEquals(1, stateAfterFailure.partialRecoveredCards.size)
         assertEquals("スコラ学", stateAfterFailure.partialRecoveredCards.single().term)
+        assertEquals(setOf(0), stateAfterFailure.partialRecoveredCompletedSectionIndices)
 
         viewModel.openPartialRecoveredCards()
         val stateInReview = viewModel.uiState.value
@@ -509,6 +534,21 @@ class BrowsingDigestViewModelTest {
         assertEquals(article, stateInReview.reviewArticle)
         assertEquals(1, stateInReview.candidateCards.size)
         assertEquals("スコラ学", stateInReview.candidateCards.single().term)
+        assertEquals(setOf(0), stateInReview.pendingCompletedSectionIndices)
+
+        // Saving partial recovery cards keeps article PENDING and records completed chapter 0
+        viewModel.selectSubject("sub-partial")
+        viewModel.saveSelectedCards()
+        advanceUntilIdle()
+
+        val savedArticle = fakeArticleRepository.getAllArticles().first().single()
+        assertEquals(ArticleStatus.PENDING, savedArticle.status)
+        assertEquals(setOf(0), savedArticle.completedSectionIndices)
+
+        // Next time user opens section picker, chapter 0 is unchecked and chapter 1 is checked
+        viewModel.onRequestGenerate(savedArticle)
+        assertEquals(setOf(0), viewModel.uiState.value.completedSectionIndicesInPicker)
+        assertEquals(setOf(1), viewModel.uiState.value.selectedSectionIndices)
     }
 
     @Test
@@ -744,6 +784,24 @@ private class FakeSourceArticleRepository : SourceArticleRepository {
         if (index != -1) {
             val old = articlesList[index]
             articlesList[index] = old.copy(status = status, generatedCardCount = cardCount)
+            articlesFlow.value = articlesList.toList()
+        }
+    }
+
+    override suspend fun updateCompletedSectionIndices(
+        id: String,
+        completedSectionIndices: Set<Int>,
+        status: ArticleStatus,
+        cardCount: Int,
+    ) {
+        val index = articlesList.indexOfFirst { it.id == id }
+        if (index != -1) {
+            val old = articlesList[index]
+            articlesList[index] = old.copy(
+                completedSectionIndices = completedSectionIndices,
+                status = status,
+                generatedCardCount = cardCount,
+            )
             articlesFlow.value = articlesList.toList()
         }
     }

@@ -14,7 +14,7 @@ import java.sql.DriverManager
 import java.util.UUID
 
 /**
- * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v10 schema.
+ * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v11 schema.
  */
 class DesktopDatabase(
     databaseFile: File = DesktopAppDirs.databaseFile(),
@@ -170,13 +170,41 @@ class DesktopDatabase(
                     extracted_text TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'PENDING',
                     created_at INTEGER NOT NULL,
-                    generated_card_count INTEGER NOT NULL DEFAULT 0
+                    generated_card_count INTEGER NOT NULL DEFAULT 0,
+                    completed_section_indices TEXT NOT NULL DEFAULT ''
                 )
                 """.trimIndent(),
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "source_articles",
+                columnName = "completed_section_indices",
+                columnDefinition = "TEXT NOT NULL DEFAULT ''",
             )
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_url ON source_articles(url)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_status ON source_articles(status)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_created_at ON source_articles(created_at)")
+        }
+    }
+
+    private fun ensureColumnExists(
+        stmt: java.sql.Statement,
+        tableName: String,
+        columnName: String,
+        columnDefinition: String,
+    ) {
+        val exists = stmt.executeQuery("PRAGMA table_info($tableName)").use { rs ->
+            var found = false
+            while (rs.next()) {
+                if (rs.getString("name") == columnName) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+        if (!exists) {
+            stmt.execute("ALTER TABLE $tableName ADD COLUMN $columnName $columnDefinition")
         }
     }
 

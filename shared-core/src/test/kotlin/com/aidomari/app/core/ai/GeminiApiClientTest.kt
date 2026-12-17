@@ -1333,6 +1333,7 @@ class GeminiApiClientTest {
             initialRetryDelayMs = 1L,
             interSectionDelayMs = 0L,
         )
+        val progressEvents = mutableListOf<GenerationProgress>()
         val result = client.generateCardsFromSections(
             title = "人文学概論",
             url = "https://example.com",
@@ -1342,6 +1343,7 @@ class GeminiApiClientTest {
             ),
             apiKey = "valid_key",
             mode = CardExtractionMode.KNOWLEDGE,
+            onProgress = { progressEvents.add(it) },
         )
 
         assertTrue(result.isFailure)
@@ -1349,5 +1351,10 @@ class GeminiApiClientTest {
         assertTrue(partialEx != null)
         assertEquals(1, partialEx?.partialCards?.size)
         assertEquals("認識論", partialEx?.partialCards?.first()?.term)
+        assertEquals(setOf(0), partialEx?.completedSectionIndices)
+        val secondProgress = progressEvents
+            .filterIsInstance<GenerationProgress.GeneratingThemeCards>()
+            .lastOrNull()
+        assertEquals(setOf(0), secondProgress?.completedSectionIndices)
     }
 }

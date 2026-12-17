@@ -178,4 +178,41 @@ class SourceArticleRepositoryTest {
         val updatedOldPending = repository.getArticleById(oldPending.id)
         assertEquals(null, updatedOldPending) // 削除済み
     }
+
+    @Test
+    fun updateCompletedSectionIndices_persistsAndResetsOnlyWhenContentChanges() = runBlocking {
+        val article = repository.ingestArticle(
+            url = "https://example.com/book-chapters",
+            title = "人文学概論",
+            content = "第1章本文\n\n第2章本文",
+        ).getOrThrow()
+
+        repository.updateCompletedSectionIndices(
+            id = article.id,
+            completedSectionIndices = setOf(0, 2),
+            status = ArticleStatus.PENDING,
+            cardCount = 12,
+        )
+        val saved = repository.getArticleById(article.id)
+        assertNotNull(saved)
+        assertEquals(setOf(0, 2), saved?.completedSectionIndices)
+        assertEquals(ArticleStatus.PENDING, saved?.status)
+        assertEquals(12, saved?.generatedCardCount)
+
+        // Re-ingesting identical PENDING content preserves completed section progress
+        val unchanged = repository.ingestArticle(
+            url = "https://example.com/book-chapters",
+            title = "人文学概論",
+            content = "第1章本文\n\n第2章本文",
+        ).getOrThrow()
+        assertEquals(setOf(0, 2), unchanged.completedSectionIndices)
+
+        // Re-ingesting modified content resets completed section progress
+        val updated = repository.ingestArticle(
+            url = "https://example.com/book-chapters",
+            title = "人文学概論（改訂）",
+            content = "改訂版の本文",
+        ).getOrThrow()
+        assertEquals(emptySet<Int>(), updated.completedSectionIndices)
+    }
 }

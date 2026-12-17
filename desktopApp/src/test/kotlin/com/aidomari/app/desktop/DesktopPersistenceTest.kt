@@ -188,6 +188,16 @@ class DesktopPersistenceTest {
                 assertEquals("Kotlin Notes", pending.first().title)
 
                 val id = pending.first().id
+                articleRepo.updateCompletedSectionIndices(
+                    id = id,
+                    completedSectionIndices = setOf(0, 2),
+                    status = ArticleStatus.PENDING,
+                    cardCount = 2,
+                )
+                val partiallyUpdated = awaitItem()
+                assertEquals(1, partiallyUpdated.size)
+                assertEquals(setOf(0, 2), partiallyUpdated.first().completedSectionIndices)
+
                 articleRepo.updateArticleStatus(id, ArticleStatus.GENERATED, cardCount = 4)
                 val updatedPending = awaitItem()
                 assertEquals(0, updatedPending.size)

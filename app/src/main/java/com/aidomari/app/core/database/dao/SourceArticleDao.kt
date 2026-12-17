@@ -31,6 +31,16 @@ interface SourceArticleDao {
     @Query("UPDATE source_articles SET status = :status, generated_card_count = :cardCount WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, cardCount: Int = 0)
 
+    @Query(
+        "UPDATE source_articles SET completed_section_indices = :completedSectionIndices, status = :status, generated_card_count = :cardCount WHERE id = :id",
+    )
+    suspend fun updateSectionProgress(
+        id: String,
+        completedSectionIndices: String,
+        status: String,
+        cardCount: Int = 0,
+    )
+
     @Delete
     suspend fun deleteArticle(article: SourceArticleEntity)
 

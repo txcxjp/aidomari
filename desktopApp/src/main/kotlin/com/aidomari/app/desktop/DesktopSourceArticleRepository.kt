@@ -93,12 +93,15 @@ class DesktopSourceArticleRepository(
             }
 
             val articleToSave = if (existing != null) {
+                val isUnchangedPending = existing.status == ArticleStatus.PENDING &&
+                    existing.extractedText == trimmedContent
                 existing.copy(
                     title = cleanTitle,
                     domain = domain,
                     extractedText = trimmedContent,
                     createdAt = now,
                     status = ArticleStatus.PENDING,
+                    completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else emptySet(),
                 )
             } else {
                 SourceArticle(
@@ -110,15 +113,16 @@ class DesktopSourceArticleRepository(
                     status = ArticleStatus.PENDING,
                     createdAt = now,
                     generatedCardCount = 0,
+                    completedSectionIndices = emptySet(),
                 )
             }
 
             conn.prepareStatement(
                 """
                 INSERT INTO source_articles (
-                    id, url, title, domain, extracted_text, status, created_at, generated_card_count
+                    id, url, title, domain, extracted_text, status, created_at, generated_card_count, completed_section_indices
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     url = excluded.url,
                     title = excluded.title,
@@ -126,7 +130,8 @@ class DesktopSourceArticleRepository(
                     extracted_text = excluded.extracted_text,
                     status = excluded.status,
                     created_at = excluded.created_at,
-                    generated_card_count = excluded.generated_card_count
+                    generated_card_count = excluded.generated_card_count,
+                    completed_section_indices = excluded.completed_section_indices
                 """.trimIndent(),
             ).use { ps ->
                 ps.setString(1, articleToSave.id)
@@ -137,6 +142,7 @@ class DesktopSourceArticleRepository(
                 ps.setString(6, articleToSave.status.name)
                 ps.setLong(7, articleToSave.createdAt)
                 ps.setInt(8, articleToSave.generatedCardCount)
+                ps.setString(9, SourceArticle.encodeCompletedSectionIndices(articleToSave.completedSectionIndices))
                 ps.executeUpdate()
             }
 
@@ -152,6 +158,25 @@ class DesktopSourceArticleRepository(
                 ps.setString(1, status.name)
                 ps.setInt(2, cardCount)
                 ps.setString(3, id)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    override suspend fun updateCompletedSectionIndices(
+        id: String,
+        completedSectionIndices: Set<Int>,
+        status: ArticleStatus,
+        cardCount: Int,
+    ) {
+        db.write { conn ->
+            conn.prepareStatement(
+                "UPDATE source_articles SET completed_section_indices = ?, status = ?, generated_card_count = ? WHERE id = ?",
+            ).use { ps ->
+                ps.setString(1, SourceArticle.encodeCompletedSectionIndices(completedSectionIndices))
+                ps.setString(2, status.name)
+                ps.setInt(3, cardCount)
+                ps.setString(4, id)
                 ps.executeUpdate()
             }
         }
@@ -232,5 +257,8 @@ class DesktopSourceArticleRepository(
             .getOrDefault(ArticleStatus.PENDING),
         createdAt = getLong("created_at"),
         generatedCardCount = getInt("generated_card_count"),
+        completedSectionIndices = SourceArticle.decodeCompletedSectionIndices(
+            getString("completed_section_indices"),
+        ),
     )
 }

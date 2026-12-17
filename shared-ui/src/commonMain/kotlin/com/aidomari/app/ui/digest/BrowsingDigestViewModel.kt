@@ -60,6 +60,7 @@ class BrowsingDigestViewModel(
 
     private var activeGenerationJob: Job? = null
     private var latestPartialCards: List<GeneratedCardProposal> = emptyList()
+    private var latestCompletedSectionIndices: Set<Int> = emptySet()
     private var activeGenerationContext: ActiveGenerationContext? = null
 
     init {
@@ -129,11 +130,14 @@ class BrowsingDigestViewModel(
 
         val sections = ArticleSectionParser.parse(article.title, article.extractedText)
         if (sections.size >= 2) {
-            val nonFootnote = sections.filter { !it.isReferenceOrFootnote }
+            val validIndices = sections.map { it.index }.toSet()
+            val completedIndices = article.completedSectionIndices.intersect(validIndices)
+            val remainingNonFootnote = sections.filter { !it.isReferenceOrFootnote && it.index !in completedIndices }
+            val remainingAny = sections.filter { it.index !in completedIndices }
             val defaultSelection = when {
-                nonFootnote.isEmpty() -> setOf(sections.first().index)
-                nonFootnote.size <= 3 -> nonFootnote.map { it.index }.toSet()
-                else -> setOf(nonFootnote.first().index)
+                remainingNonFootnote.isNotEmpty() -> remainingNonFootnote.map { it.index }.toSet()
+                remainingAny.isNotEmpty() -> remainingAny.map { it.index }.toSet()
+                else -> emptySet()
             }
             _uiState.update {
                 it.copy(
@@ -141,6 +145,7 @@ class BrowsingDigestViewModel(
                     sectionPickerArticle = article,
                     availableSections = sections,
                     selectedSectionIndices = defaultSelection,
+                    completedSectionIndicesInPicker = completedIndices,
                 )
             }
         } else {
@@ -170,12 +175,29 @@ class BrowsingDigestViewModel(
         }
     }
 
+    fun selectRemainingSections() {
+        _uiState.update { state ->
+            val completed = state.completedSectionIndicesInPicker
+            val remainingNonFootnote = state.availableSections.filter {
+                !it.isReferenceOrFootnote && it.index !in completed
+            }
+            val remainingAny = state.availableSections.filter { it.index !in completed }
+            val updated = when {
+                remainingNonFootnote.isNotEmpty() -> remainingNonFootnote.map { it.index }.toSet()
+                remainingAny.isNotEmpty() -> remainingAny.map { it.index }.toSet()
+                else -> emptySet()
+            }
+            state.copy(selectedSectionIndices = updated)
+        }
+    }
+
     fun dismissSectionPicker() {
         _uiState.update {
             it.copy(
                 sectionPickerArticle = null,
                 availableSections = emptyList(),
                 selectedSectionIndices = emptySet(),
+                completedSectionIndicesInPicker = emptySet(),
             )
         }
     }
@@ -188,12 +210,19 @@ class BrowsingDigestViewModel(
             _uiState.update { it.copy(errorMessage = "セクションが選択されていません") }
             return
         }
-        val isSubset = selectedSections.size < state.availableSections.size
+        val requiredIndices = state.availableSections
+            .filter { !it.isReferenceOrFootnote }
+            .map { it.index }
+            .toSet()
+            .ifEmpty { state.availableSections.map { it.index }.toSet() }
+        val projectedCompleted = state.completedSectionIndicesInPicker + selectedSections.map { it.index }
+        val isSubset = !requiredIndices.all { it in projectedCompleted }
         _uiState.update {
             it.copy(
                 sectionPickerArticle = null,
                 availableSections = emptyList(),
                 selectedSectionIndices = emptySet(),
+                completedSectionIndicesInPicker = emptySet(),
             )
         }
         launchCardGeneration(
@@ -229,6 +258,7 @@ class BrowsingDigestViewModel(
         }
 
         latestPartialCards = emptyList()
+        latestCompletedSectionIndices = emptySet()
         val generationContext = ActiveGenerationContext(
             articleTitle = article.title.ifBlank { "無題の記事" },
             modelName = config.modelName,
@@ -244,8 +274,10 @@ class BrowsingDigestViewModel(
                 generationProgressFraction = 0.05f,
                 selectedMode = mode,
                 isPartialSectionGeneration = isPartialSubset,
+                pendingCompletedSectionIndices = emptySet(),
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
+                partialRecoveredCompletedSectionIndices = emptySet(),
                 partialRecoveryErrorMessage = null,
                 errorMessage = null,
             )
@@ -259,6 +291,9 @@ class BrowsingDigestViewModel(
                     is GenerationProgress.GeneratingThemeCards -> {
                         if (progress.partialCards.isNotEmpty()) {
                             latestPartialCards = progress.partialCards
+                        }
+                        if (progress.completedSectionIndices.isNotEmpty()) {
+                            latestCompletedSectionIndices = progress.completedSectionIndices
                         }
                         generationContext.currentStepIndex = progress.currentThemeIndex
                         generationContext.totalSteps = progress.totalThemes
@@ -310,11 +345,14 @@ class BrowsingDigestViewModel(
             result.fold(
                 onSuccess = { proposals ->
                     latestPartialCards = emptyList()
+                    latestCompletedSectionIndices = emptySet()
+                    val completedSectionIndices = sections?.map { it.index }?.toSet().orEmpty()
                     val defaultDeckName = buildDefaultDeckName(article, sections, isPartialSubset)
                     presentReviewCandidates(
                         article = article,
                         proposals = proposals,
                         defaultDeckName = defaultDeckName,
+                        completedSectionIndices = completedSectionIndices,
                     )
                     if (proposals.isNotEmpty()) {
                         notificationController?.onGenerationCompleted(article.title, proposals.size)
@@ -343,7 +381,12 @@ class BrowsingDigestViewModel(
                     val errorMsg = error.localizedMessage ?: "不明なエラー"
                     val partialCards = (error as? PartialCardGenerationException)?.partialCards?.takeIf { it.isNotEmpty() }
                         ?: latestPartialCards.takeIf { it.isNotEmpty() }
+                    val partialCompletedIndices = (error as? PartialCardGenerationException)
+                        ?.completedSectionIndices
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: latestCompletedSectionIndices
                     latestPartialCards = emptyList()
+                    latestCompletedSectionIndices = emptySet()
                     if (partialCards != null) {
                         _uiState.update {
                             it.copy(
@@ -351,8 +394,10 @@ class BrowsingDigestViewModel(
                                 generatingArticleId = null,
                                 generationProgressMessage = null,
                                 generationProgressFraction = null,
+                                isPartialSectionGeneration = true,
                                 partialRecoveryArticle = article,
                                 partialRecoveredCards = partialCards,
+                                partialRecoveredCompletedSectionIndices = partialCompletedIndices,
                                 partialRecoveryErrorMessage = errorMsg,
                             )
                         }
@@ -404,7 +449,9 @@ class BrowsingDigestViewModel(
         notificationController?.clearCompletionNotification()
 
         val recovered = latestPartialCards
+        val recoveredSectionIndices = latestCompletedSectionIndices
         latestPartialCards = emptyList()
+        latestCompletedSectionIndices = emptySet()
         val article = state.articles.firstOrNull { it.id == state.generatingArticleId }
         val displayTitle = generationContext?.articleTitle ?: article?.title?.ifBlank { "無題の記事" } ?: "無題の記事"
         if (recovered.isNotEmpty() && article != null) {
@@ -414,8 +461,10 @@ class BrowsingDigestViewModel(
                     generatingArticleId = null,
                     generationProgressMessage = null,
                     generationProgressFraction = null,
+                    isPartialSectionGeneration = true,
                     partialRecoveryArticle = article,
                     partialRecoveredCards = recovered,
+                    partialRecoveredCompletedSectionIndices = recoveredSectionIndices,
                     partialRecoveryErrorMessage = "処理を中止しました（完了済みの ${recovered.size} 問を保持しています）",
                 )
             }
@@ -512,6 +561,7 @@ class BrowsingDigestViewModel(
         val state = _uiState.value
         val article = state.partialRecoveryArticle ?: return
         val recovered = state.partialRecoveredCards
+        val recoveredSectionIndices = state.partialRecoveredCompletedSectionIndices
         if (recovered.isEmpty()) {
             dismissPartialRecovery()
             return
@@ -521,13 +571,16 @@ class BrowsingDigestViewModel(
             it.copy(
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
+                partialRecoveredCompletedSectionIndices = emptySet(),
                 partialRecoveryErrorMessage = null,
+                isPartialSectionGeneration = true,
             )
         }
         presentReviewCandidates(
             article = article,
             proposals = recovered,
             defaultDeckName = "$defaultDeckName (途中保存)",
+            completedSectionIndices = recoveredSectionIndices,
         )
     }
 
@@ -536,8 +589,10 @@ class BrowsingDigestViewModel(
             it.copy(
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
+                partialRecoveredCompletedSectionIndices = emptySet(),
                 partialRecoveryErrorMessage = null,
                 isPartialSectionGeneration = false,
+                pendingCompletedSectionIndices = emptySet(),
             )
         }
     }
@@ -546,6 +601,7 @@ class BrowsingDigestViewModel(
         article: SourceArticle,
         proposals: List<GeneratedCardProposal>,
         defaultDeckName: String,
+        completedSectionIndices: Set<Int> = emptySet(),
     ) {
         val candidates = proposals.map { proposal ->
             CardCandidateItem(
@@ -565,6 +621,7 @@ class BrowsingDigestViewModel(
                 generationProgressFraction = null,
                 reviewArticle = article,
                 candidateCards = candidates,
+                pendingCompletedSectionIndices = completedSectionIndices,
                 newDeckName = defaultDeckName,
                 selectedStudyDirection = StudyDirection.DESCRIPTION_TO_TERM,
                 errorMessage = if (candidates.isEmpty()) "カード候補を作成できませんでした。本文が短すぎる可能性があります。" else null,
@@ -618,6 +675,7 @@ class BrowsingDigestViewModel(
                 reviewArticle = null,
                 candidateCards = emptyList(),
                 isPartialSectionGeneration = false,
+                pendingCompletedSectionIndices = emptySet(),
             )
         }
     }
@@ -683,19 +741,46 @@ class BrowsingDigestViewModel(
                 }
                 wordsRepository.saveCards(cards)
 
-                // 4. SourceArticle のステータスを更新（部分セクション作成時は未処理一覧に残す）
-                if (!state.isPartialSectionGeneration) {
-                    sourceArticleRepository.updateArticleStatus(
-                        id = article.id,
-                        status = ArticleStatus.GENERATED,
-                        cardCount = cards.size,
+                // 4. SourceArticle のステータスとセクション進捗を更新
+                val latestArticle = sourceArticleRepository.getArticleById(article.id) ?: article
+                val allSections = ArticleSectionParser.parse(latestArticle.title, latestArticle.extractedText)
+                val completionMsg = if (allSections.size >= 2 && state.pendingCompletedSectionIndices.isNotEmpty()) {
+                    val validIndices = allSections.map { it.index }.toSet()
+                    val mergedCompleted = (latestArticle.completedSectionIndices + state.pendingCompletedSectionIndices)
+                        .intersect(validIndices)
+                    val requiredIndices = allSections
+                        .filter { !it.isReferenceOrFootnote }
+                        .map { it.index }
+                        .toSet()
+                        .ifEmpty { validIndices }
+                    val allRequiredCompleted = requiredIndices.all { it in mergedCompleted }
+                    val nextStatus = if (allRequiredCompleted) ArticleStatus.GENERATED else ArticleStatus.PENDING
+                    val totalCardCount = latestArticle.generatedCardCount + cards.size
+                    sourceArticleRepository.updateCompletedSectionIndices(
+                        id = latestArticle.id,
+                        completedSectionIndices = mergedCompleted,
+                        status = nextStatus,
+                        cardCount = totalCardCount,
                     )
-                }
-
-                val completionMsg = if (state.isPartialSectionGeneration) {
-                    "「$deckName」に ${cards.size} 枚のカードを登録しました（残りのセクション向けに記事は一覧に残しています）"
+                    if (allRequiredCompleted) {
+                        "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                    } else {
+                        val completedRequiredCount = requiredIndices.count { it in mergedCompleted }
+                        "「$deckName」に ${cards.size} 枚のカードを登録しました（$completedRequiredCount/${requiredIndices.size}セクション作成済み・続きは一覧から再開できます）"
+                    }
                 } else {
-                    "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                    if (!state.isPartialSectionGeneration) {
+                        sourceArticleRepository.updateArticleStatus(
+                            id = latestArticle.id,
+                            status = ArticleStatus.GENERATED,
+                            cardCount = latestArticle.generatedCardCount + cards.size,
+                        )
+                    }
+                    if (state.isPartialSectionGeneration) {
+                        "「$deckName」に ${cards.size} 枚のカードを登録しました（残りのセクション向けに記事は一覧に残しています）"
+                    } else {
+                        "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                    }
                 }
 
                 // 5. 状態更新
@@ -705,6 +790,7 @@ class BrowsingDigestViewModel(
                         reviewArticle = null,
                         candidateCards = emptyList(),
                         isPartialSectionGeneration = false,
+                        pendingCompletedSectionIndices = emptySet(),
                         successMessage = completionMsg,
                     )
                 }

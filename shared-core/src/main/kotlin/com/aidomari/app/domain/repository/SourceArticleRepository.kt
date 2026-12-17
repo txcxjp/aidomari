@@ -16,6 +16,12 @@ interface SourceArticleRepository {
     suspend fun getArticleById(id: String): SourceArticle?
     suspend fun ingestArticle(url: String, title: String, content: String): Result<SourceArticle>
     suspend fun updateArticleStatus(id: String, status: ArticleStatus, cardCount: Int = 0)
+    suspend fun updateCompletedSectionIndices(
+        id: String,
+        completedSectionIndices: Set<Int>,
+        status: ArticleStatus,
+        cardCount: Int = 0,
+    )
     suspend fun deleteArticle(id: String)
     suspend fun cleanupOldArticles(textRetentionDays: Int = 7, pendingRetentionDays: Int = 30): CleanupResult
 }

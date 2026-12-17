@@ -23,6 +23,7 @@ sealed interface GenerationProgress {
         val currentThemeName: String,
         val generatedCardsSoFar: Int,
         val partialCards: List<GeneratedCardProposal> = emptyList(),
+        val completedSectionIndices: Set<Int> = emptySet(),
     ) : GenerationProgress {
         val fraction: Float get() = if (totalThemes > 0) currentThemeIndex.toFloat() / totalThemes.toFloat() else 0f
         val displayMessage: String get() = "($currentThemeIndex/$totalThemes) を作成中: $currentThemeName (${generatedCardsSoFar}問抽出済)"
@@ -46,6 +47,7 @@ sealed interface GenerationProgress {
 class PartialCardGenerationException(
     val partialCards: List<GeneratedCardProposal>,
     cause: Throwable,
+    val completedSectionIndices: Set<Int> = emptySet(),
 ) : Exception(cause.message, cause)
 
 internal data class SmartArticleAnalysis(
@@ -579,13 +581,10 @@ class GeminiApiClientImpl(
         }
 
         val allProposals = mutableListOf<GeneratedCardProposal>()
+        val completedSectionIndices = linkedSetOf<Int>()
 
         try {
             for ((index, section) in sections.withIndex()) {
-                val shouldDelay = (index > 0 || mode == CardExtractionMode.SMART) && interSectionDelayMs > 0L
-                if (shouldDelay) {
-                    kotlinx.coroutines.delay(interSectionDelayMs)
-                }
                 onProgress(
                     GenerationProgress.GeneratingThemeCards(
                         currentThemeIndex = index + 1,
@@ -593,8 +592,13 @@ class GeminiApiClientImpl(
                         currentThemeName = section.title,
                         generatedCardsSoFar = allProposals.size,
                         partialCards = deduplicateCardProposals(allProposals),
+                        completedSectionIndices = completedSectionIndices.toSet(),
                     ),
                 )
+                val shouldDelay = (index > 0 || mode == CardExtractionMode.SMART) && interSectionDelayMs > 0L
+                if (shouldDelay) {
+                    kotlinx.coroutines.delay(interSectionDelayMs)
+                }
 
                 val cards = generateCardsForSectionInternal(
                     title = title,
@@ -609,13 +613,18 @@ class GeminiApiClientImpl(
                     onWaitProgress = waitHandler,
                 ).getOrThrow()
                 allProposals.addAll(cards)
+                completedSectionIndices.add(section.index)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
             val partial = deduplicateCardProposals(allProposals)
             if (partial.isNotEmpty()) {
-                throw PartialCardGenerationException(partialCards = partial, cause = e)
+                throw PartialCardGenerationException(
+                    partialCards = partial,
+                    cause = e,
+                    completedSectionIndices = completedSectionIndices.toSet(),
+                )
             }
             throw e
         }
