@@ -39,11 +39,12 @@ object HtmlTextExtractor {
 
         // Meta tag in HTML is often more accurate than default web server header (e.g. Apache default ISO-8859-1)
         val primaryCharset = when {
-            metaCharset != null && (
-                headerCharset == null ||
-                    headerCharset.name().equals("ISO-8859-1", ignoreCase = true) ||
-                    headerCharset.name().equals("US-ASCII", ignoreCase = true)
-                ) -> metaCharset
+            metaCharset != null &&
+                (
+                    headerCharset == null ||
+                        headerCharset.name().equals("ISO-8859-1", ignoreCase = true) ||
+                        headerCharset.name().equals("US-ASCII", ignoreCase = true)
+                    ) -> metaCharset
             headerCharset != null -> headerCharset
             else -> metaCharset
         }
