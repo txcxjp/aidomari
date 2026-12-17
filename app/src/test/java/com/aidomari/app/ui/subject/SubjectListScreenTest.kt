@@ -284,6 +284,42 @@ class SubjectListScreenTest {
         composeTestRule.onNodeWithTag("SugorokuMapButton").performClick()
         org.junit.Assert.assertTrue(mapClicked)
     }
+
+    @Test
+    fun unreadNotices_displaysBannerAndMenuEntry_triggersNoticesCallback() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<com.aidomari.app.AidomariApp>()
+        val store = context.noticeStore
+        store.clearAll()
+        try {
+            store.addNotice(
+                category = com.aidomari.app.core.notice.NoticeCategory.CARD_GENERATION,
+                severity = com.aidomari.app.core.notice.NoticeSeverity.ERROR,
+                title = "テスト失敗通知",
+                summary = "詳細サマリー",
+            )
+            fakeRepository.seedSubjects(listOf(Subject(id = "s1", name = "哲学", ttsLanguage = "ja")))
+            var noticesClicks = 0
+
+            composeTestRule.setContent {
+                SubjectListScreen(
+                    viewModel = viewModel,
+                    onSubjectClick = { _, _ -> },
+                    onNoticesClick = { noticesClicks++ },
+                )
+            }
+
+            composeTestRule.onNodeWithTag("UnreadNoticesBanner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("UnreadNoticesBanner").performClick()
+            org.junit.Assert.assertEquals(1, noticesClicks)
+
+            composeTestRule.onNodeWithTag("TopBarMenuButton").performClick()
+            composeTestRule.onNodeWithTag("MenuNoticesItem").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("MenuNoticesItem").performClick()
+            org.junit.Assert.assertEquals(2, noticesClicks)
+        } finally {
+            store.clearAll()
+        }
+    }
 }
 
 private class FakeSubjectScreenRepository : WordsRepository {

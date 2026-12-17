@@ -13,6 +13,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.aidomari.app.AidomariVersion
 import com.aidomari.app.core.ai.GeminiApiClientImpl
+import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
 import com.aidomari.app.core.share.ShareFileContentParser
 import com.aidomari.app.ui.digest.BrowsingDigestViewModel
@@ -37,6 +38,7 @@ fun main(args: Array<String>) {
     val sourceArticleRepository = DesktopSourceArticleRepository(database)
     val themeConfigStore = DesktopThemeConfigStore()
     val geminiConfigStore = DesktopGeminiConfigStore()
+    val noticeStore = FileAppNoticeStore(File(DesktopAppDirs.resolveAppDataDir(), "notices.json"))
     val ttsSpeaker = DesktopTtsSpeaker()
     val geminiApiClient = GeminiApiClientImpl()
     val localIngestServerManager = LocalIngestServerManager(sourceArticleRepository)
@@ -57,6 +59,7 @@ fun main(args: Array<String>) {
                 wordsRepository = wordsRepository,
                 geminiApiClient = geminiApiClient,
                 geminiPreferences = geminiConfigStore,
+                appNoticeStore = noticeStore,
             )
         }
 
@@ -83,6 +86,7 @@ fun main(args: Array<String>) {
                         geminiConfigStore = geminiConfigStore,
                         sourceArticleRepository = sourceArticleRepository,
                         browsingDigestViewModel = digestViewModel,
+                        noticeStore = noticeStore,
                         geminiApiClient = geminiApiClient,
                         initialRoute = if (importedFromArgs) "browsing_digest" else null,
                         appVersion = AidomariVersion.DEFAULT_NAME,

@@ -9,6 +9,10 @@ import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.ai.GenerationProgress
 import com.aidomari.app.core.ai.PartialCardGenerationException
+import com.aidomari.app.core.notice.AppNoticeStore
+import com.aidomari.app.core.notice.NoticeAction
+import com.aidomari.app.core.notice.NoticeCategory
+import com.aidomari.app.core.notice.NoticeSeverity
 import com.aidomari.app.core.share.ShareFileContentParser
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
@@ -38,13 +42,25 @@ class BrowsingDigestViewModel(
     private val geminiApiClient: GeminiApiClient,
     private val geminiPreferences: GeminiConfigStore,
     private val notificationController: CardGenerationNotificationController? = null,
+    private val appNoticeStore: AppNoticeStore? = null,
 ) : ViewModel() {
+
+    private data class ActiveGenerationContext(
+        val articleTitle: String,
+        val modelName: String,
+        val mode: CardExtractionMode,
+        val targetSectionsCount: Int,
+        var currentStepIndex: Int = 0,
+        var totalSteps: Int = 0,
+        var currentStepName: String? = null,
+    )
 
     private val _uiState = MutableStateFlow(BrowsingDigestUiState())
     val uiState: StateFlow<BrowsingDigestUiState> = _uiState.asStateFlow()
 
     private var activeGenerationJob: Job? = null
     private var latestPartialCards: List<GeneratedCardProposal> = emptyList()
+    private var activeGenerationContext: ActiveGenerationContext? = null
 
     init {
         // 記事一覧と科目を監視
@@ -213,6 +229,13 @@ class BrowsingDigestViewModel(
         }
 
         latestPartialCards = emptyList()
+        val generationContext = ActiveGenerationContext(
+            articleTitle = article.title.ifBlank { "無題の記事" },
+            modelName = config.modelName,
+            mode = mode,
+            targetSectionsCount = sections?.size ?: 1,
+        )
+        activeGenerationContext = generationContext
         _uiState.update {
             it.copy(
                 isGenerating = true,
@@ -237,6 +260,9 @@ class BrowsingDigestViewModel(
                         if (progress.partialCards.isNotEmpty()) {
                             latestPartialCards = progress.partialCards
                         }
+                        generationContext.currentStepIndex = progress.currentThemeIndex
+                        generationContext.totalSteps = progress.totalThemes
+                        generationContext.currentStepName = progress.currentThemeName
                         val base = 0.15f
                         val step = 0.75f / progress.totalThemes.coerceAtLeast(1)
                         val frac = (base + step * progress.currentThemeIndex).coerceIn(0.15f, 0.90f)
@@ -292,8 +318,24 @@ class BrowsingDigestViewModel(
                     )
                     if (proposals.isNotEmpty()) {
                         notificationController?.onGenerationCompleted(article.title, proposals.size)
+                        recordGenerationNotice(
+                            context = generationContext,
+                            severity = NoticeSeverity.SUCCESS,
+                            title = "カード作成が完了しました（${proposals.size}枚）",
+                            summary = "「${generationContext.articleTitle}」から ${proposals.size} 枚のカード候補を作成しました。",
+                            cardCount = proposals.size,
+                            statusLabel = "完了",
+                        )
                     } else {
                         notificationController?.onGenerationFailed(article.title, "カード候補を作成できませんでした")
+                        recordGenerationNotice(
+                            context = generationContext,
+                            severity = NoticeSeverity.WARNING,
+                            title = "カード候補を作成できませんでした",
+                            summary = "「${generationContext.articleTitle}」から抽出できるカードが見つかりませんでした。",
+                            cardCount = 0,
+                            statusLabel = "候補0件",
+                        )
                     }
                 },
                 onFailure = { error ->
@@ -316,6 +358,15 @@ class BrowsingDigestViewModel(
                                 partialRecoveryErrorMessage = errorMsg,
                             )
                         }
+                        recordGenerationNotice(
+                            context = generationContext,
+                            severity = NoticeSeverity.WARNING,
+                            title = "カード作成が途中で中断されました（${partialCards.size}枚保持）",
+                            summary = "「${generationContext.articleTitle}」: ${summarizeNoticeError(errorMsg)}",
+                            cardCount = partialCards.size,
+                            statusLabel = "途中中断（一部保持）",
+                            errorMessage = errorMsg,
+                        )
                     } else {
                         _uiState.update {
                             it.copy(
@@ -327,17 +378,29 @@ class BrowsingDigestViewModel(
                                 errorMessage = "カード作成に失敗しました: $errorMsg",
                             )
                         }
+                        recordGenerationNotice(
+                            context = generationContext,
+                            severity = NoticeSeverity.ERROR,
+                            title = "カード作成に失敗しました",
+                            summary = "「${generationContext.articleTitle}」: ${summarizeNoticeError(errorMsg)}",
+                            cardCount = 0,
+                            statusLabel = "エラー終了",
+                            errorMessage = errorMsg,
+                        )
                     }
                     notificationController?.onGenerationFailed(article.title, errorMsg)
                 },
             )
             activeGenerationJob = null
+            activeGenerationContext = null
         }
     }
 
     fun cancelGeneration() {
         val state = _uiState.value
         if (!state.isGenerating) return
+        val generationContext = activeGenerationContext
+        activeGenerationContext = null
         activeGenerationJob?.cancel()
         activeGenerationJob = null
         notificationController?.clearCompletionNotification()
@@ -345,6 +408,7 @@ class BrowsingDigestViewModel(
         val recovered = latestPartialCards
         latestPartialCards = emptyList()
         val article = state.articles.firstOrNull { it.id == state.generatingArticleId }
+        val displayTitle = generationContext?.articleTitle ?: article?.title?.ifBlank { "無題の記事" } ?: "無題の記事"
         if (recovered.isNotEmpty() && article != null) {
             _uiState.update {
                 it.copy(
@@ -355,6 +419,16 @@ class BrowsingDigestViewModel(
                     partialRecoveryArticle = article,
                     partialRecoveredCards = recovered,
                     partialRecoveryErrorMessage = "処理を中止しました（完了済みの ${recovered.size} 問を保持しています）",
+                )
+            }
+            if (generationContext != null) {
+                recordGenerationNotice(
+                    context = generationContext,
+                    severity = NoticeSeverity.WARNING,
+                    title = "カード作成を中止しました（${recovered.size}枚保持）",
+                    summary = "「$displayTitle」の処理を途中で中止しました。",
+                    cardCount = recovered.size,
+                    statusLabel = "手動中止（一部保持）",
                 )
             }
         } else {
@@ -368,8 +442,76 @@ class BrowsingDigestViewModel(
                     successMessage = "カード作成を中止しました",
                 )
             }
+            if (generationContext != null) {
+                recordGenerationNotice(
+                    context = generationContext,
+                    severity = NoticeSeverity.INFO,
+                    title = "カード作成を中止しました",
+                    summary = "「$displayTitle」の処理を中止しました。",
+                    cardCount = 0,
+                    statusLabel = "手動中止",
+                )
+            }
         }
     }
+
+    private fun recordGenerationNotice(
+        context: ActiveGenerationContext,
+        severity: NoticeSeverity,
+        title: String,
+        summary: String,
+        cardCount: Int,
+        statusLabel: String,
+        errorMessage: String? = null,
+    ) {
+        appNoticeStore?.addNotice(
+            category = NoticeCategory.CARD_GENERATION,
+            severity = severity,
+            title = title,
+            summary = summary,
+            detailText = buildGenerationDetail(
+                context = context,
+                cardCount = cardCount,
+                statusLabel = statusLabel,
+                errorMessage = errorMessage,
+            ),
+            action = NoticeAction.OpenBrowsingDigest,
+        )
+    }
+
+    private fun summarizeNoticeError(errorMsg: String): String {
+        val singleLine = errorMsg.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "不明なエラー"
+        return if (singleLine.length > 80) singleLine.take(80) + "..." else singleLine
+    }
+
+    private fun buildGenerationDetail(
+        context: ActiveGenerationContext,
+        cardCount: Int,
+        statusLabel: String,
+        errorMessage: String? = null,
+    ): String = buildList {
+        add("状態: $statusLabel")
+        add("記事: ${context.articleTitle}")
+        add("モデル: ${context.modelName}")
+        val modeLabel = when (context.mode) {
+            CardExtractionMode.SMART -> "スマート"
+            CardExtractionMode.CORE -> "要点"
+            CardExtractionMode.KNOWLEDGE -> "網羅"
+        }
+        add("モード: $modeLabel")
+        if (context.totalSteps > 0) {
+            val stepDetail = context.currentStepName?.let { " ($it)" }.orEmpty()
+            add("進捗: ${context.currentStepIndex}/${context.totalSteps}$stepDetail")
+        } else if (context.targetSectionsCount > 1) {
+            add("対象セクション数: ${context.targetSectionsCount}")
+        }
+        add("作成カード数: ${cardCount}枚")
+        if (!errorMessage.isNullOrBlank()) {
+            add("")
+            add("詳細メッセージ:")
+            add(errorMessage.trim())
+        }
+    }.joinToString("\n")
 
     fun openPartialRecoveredCards() {
         val state = _uiState.value

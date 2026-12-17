@@ -23,6 +23,7 @@ fun SubjectListScreen(
     onCalendarClick: () -> Unit = {},
     onSugorokuMapClick: () -> Unit = {},
     onBrowsingDigestClick: () -> Unit = {},
+    onNoticesClick: () -> Unit = {},
     themePreferences: ThemeConfigStore? = null,
     lockScreenPreferences: LockScreenPreferences? = null,
     geminiPreferences: GeminiConfigStore? = null,
@@ -31,6 +32,7 @@ fun SubjectListScreen(
     val app = context.applicationContext as? AidomariApp
     val resolvedThemeStore = themePreferences ?: remember(app) { app?.themePreferences ?: ThemePreferences(context) }
     val resolvedGeminiStore = geminiPreferences ?: remember(app) { app?.geminiPreferences ?: GeminiPreferences(context) }
+    val unreadNoticesCount = app?.noticeStore?.unreadCount?.collectAsState()?.value ?: 0
 
     SharedSubjectListScreen(
         viewModel = viewModel,
@@ -41,6 +43,8 @@ fun SubjectListScreen(
         onCalendarClick = onCalendarClick,
         onSugorokuMapClick = onSugorokuMapClick,
         onBrowsingDigestClick = onBrowsingDigestClick,
+        unreadNoticesCount = unreadNoticesCount,
+        onNoticesClick = onNoticesClick,
         appVersion = BuildConfig.VERSION_NAME,
         lockScreenDialogContent = { onDismiss ->
             val actualLockPrefs = lockScreenPreferences ?: remember {

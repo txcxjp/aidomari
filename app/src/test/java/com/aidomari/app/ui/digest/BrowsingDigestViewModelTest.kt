@@ -650,6 +650,59 @@ class BrowsingDigestViewModelTest {
         assertTrue(viewModel.uiState.value.errorMessage?.contains("Markdown・HTML") == true)
         assertEquals(0, viewModel.uiState.value.articles.size)
     }
+
+    @Test
+    fun generateCards_failureAndPartialFailure_recordsDetailedNotices() = runTest {
+        val noticeStore = com.aidomari.app.core.notice.FileAppNoticeStore()
+        val digestVm = BrowsingDigestViewModel(
+            sourceArticleRepository = fakeArticleRepository,
+            wordsRepository = fakeWordsRepository,
+            geminiApiClient = fakeGeminiApiClient,
+            geminiPreferences = geminiPreferences,
+            notificationController = fakeNotificationController,
+            appNoticeStore = noticeStore,
+        )
+        geminiPreferences.updateConfig(
+            com.aidomari.app.core.ai.GeminiConfig(
+                apiKey = "test_key",
+                modelName = "gemini-3.5-flash-lite",
+            ),
+        )
+        val article = SourceArticle(
+            id = "art-fail-notice",
+            url = "https://example.com/long",
+            domain = "example.com",
+            title = "テスト文献",
+            extractedText = "本文",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        fakeGeminiApiClient.shouldFail = true
+        digestVm.generateCards(article)
+        advanceUntilIdle()
+
+        assertEquals(1, noticeStore.notices.value.size)
+        val errNotice = noticeStore.notices.value.first()
+        assertEquals(com.aidomari.app.core.notice.NoticeSeverity.ERROR, errNotice.severity)
+        assertEquals("カード作成に失敗しました", errNotice.title)
+        assertTrue(errNotice.detailText?.contains("Gemini API error") == true)
+        assertTrue(errNotice.detailText?.contains("gemini-3.5-flash-lite") == true)
+
+        fakeGeminiApiClient.shouldFail = false
+        fakeGeminiApiClient.stubbedPartialError = com.aidomari.app.core.ai.PartialCardGenerationException(
+            partialCards = listOf(GeneratedCardProposal("単語A", "説明A")),
+            cause = IllegalStateException("HTTP 503 Unavailable at chapter 2"),
+        )
+        digestVm.generateCards(article)
+        advanceUntilIdle()
+
+        assertEquals(2, noticeStore.notices.value.size)
+        val partialNotice = noticeStore.notices.value.first()
+        assertEquals(com.aidomari.app.core.notice.NoticeSeverity.WARNING, partialNotice.severity)
+        assertTrue(partialNotice.title.contains("1枚保持"))
+        assertTrue(partialNotice.detailText?.contains("HTTP 503 Unavailable at chapter 2") == true)
+    }
 }
 
 // === Fakes ===
@@ -811,6 +864,7 @@ private class FakeGeminiApiClient : GeminiApiClient {
         lastMode = mode
         lastApiKey = apiKey
         lastModel = model
+        stubbedPartialError?.let { return Result.failure(it) }
         if (shouldFail) {
             return Result.failure(RuntimeException("Gemini API error"))
         }

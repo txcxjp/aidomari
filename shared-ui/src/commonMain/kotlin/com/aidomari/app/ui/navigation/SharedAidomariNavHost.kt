@@ -23,6 +23,9 @@ import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.debug.SugorokuSpeedProvider
+import com.aidomari.app.core.notice.AppNoticeStore
+import com.aidomari.app.core.notice.FileAppNoticeStore
+import com.aidomari.app.core.notice.NoticeAction
 import com.aidomari.app.core.tts.TtsSpeaker
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
@@ -34,6 +37,7 @@ import com.aidomari.app.ui.deck.DeckListScreen
 import com.aidomari.app.ui.deck.DeckViewModel
 import com.aidomari.app.ui.digest.BrowsingDigestScreen
 import com.aidomari.app.ui.digest.BrowsingDigestViewModel
+import com.aidomari.app.ui.notice.NoticeListScreen
 import com.aidomari.app.ui.study.StudyScreen
 import com.aidomari.app.ui.study.StudyViewModel
 import com.aidomari.app.ui.subject.SharedSubjectListScreen
@@ -59,6 +63,7 @@ fun SharedAidomariNavHost(
     sugorokuSpeedProvider: SugorokuSpeedProvider? = null,
     sourceArticleRepository: SourceArticleRepository? = null,
     browsingDigestViewModel: BrowsingDigestViewModel? = null,
+    noticeStore: AppNoticeStore? = null,
     geminiApiClient: GeminiApiClient = GeminiApiClientImpl(),
     initialRoute: String? = null,
     onInitialRouteHandled: () -> Unit = {},
@@ -67,6 +72,9 @@ fun SharedAidomariNavHost(
     lockScreenDialogContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     extraRoutes: NavGraphBuilder.(NavHostController) -> Unit = {},
 ) {
+    val resolvedNoticeStore = remember(noticeStore) { noticeStore ?: FileAppNoticeStore() }
+    val unreadNoticesCount by resolvedNoticeStore.unreadCount.collectAsState()
+
     LaunchedEffect(initialRoute) {
         if (!initialRoute.isNullOrBlank()) {
             if (navController.currentDestination?.route != initialRoute) {
@@ -123,20 +131,46 @@ fun SharedAidomariNavHost(
                 onBrowsingDigestClick = {
                     navController.navigate("browsing_digest")
                 },
+                unreadNoticesCount = unreadNoticesCount,
+                onNoticesClick = {
+                    navController.navigate("notices") {
+                        launchSingleTop = true
+                    }
+                },
                 lockScreenDialogContent = lockScreenDialogContent,
                 geminiApiClient = geminiApiClient,
                 appVersion = appVersion,
             )
         }
 
+        composable("notices") {
+            NoticeListScreen(
+                noticeStore = resolvedNoticeStore,
+                onBack = { navController.popBackStack() },
+                onActionClick = { action ->
+                    when (action) {
+                        NoticeAction.OpenBrowsingDigest -> navController.navigate("browsing_digest") {
+                            launchSingleTop = true
+                        }
+                        NoticeAction.OpenSugorokuMap -> onSugorokuMapClick?.invoke()
+                        is NoticeAction.OpenSubjectDecks ->
+                            navController.navigate("decks/${action.subjectId}/${action.subjectName}")
+                        is NoticeAction.OpenStudyDeck ->
+                            navController.navigate("study/${action.deckId}/${action.partIndex}")
+                    }
+                },
+            )
+        }
+
         composable("browsing_digest") {
-            val digestViewModel = remember(browsingDigestViewModel) {
+            val digestViewModel = remember(browsingDigestViewModel, resolvedNoticeStore) {
                 browsingDigestViewModel ?: BrowsingDigestViewModel(
                     sourceArticleRepository = sourceArticleRepository
                         ?: error("SourceArticleRepository is required"),
                     wordsRepository = repository,
                     geminiApiClient = geminiApiClient,
                     geminiPreferences = geminiConfigStore,
+                    appNoticeStore = resolvedNoticeStore,
                 )
             }
             BrowsingDigestScreen(
@@ -150,6 +184,12 @@ fun SharedAidomariNavHost(
                 },
                 geminiConfigStore = geminiConfigStore,
                 geminiApiClient = geminiApiClient,
+                unreadNoticesCount = unreadNoticesCount,
+                onNoticesClick = {
+                    navController.navigate("notices") {
+                        launchSingleTop = true
+                    }
+                },
             )
         }
 

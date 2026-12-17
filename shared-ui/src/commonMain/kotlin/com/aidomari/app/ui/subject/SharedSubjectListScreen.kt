@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Unarchive
@@ -101,6 +102,8 @@ fun SharedSubjectListScreen(
     onCalendarClick: () -> Unit = {},
     onSugorokuMapClick: (() -> Unit)? = null,
     onBrowsingDigestClick: () -> Unit = {},
+    unreadNoticesCount: Int = 0,
+    onNoticesClick: () -> Unit = {},
     lockScreenDialogContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     geminiApiClient: GeminiApiClient = GeminiApiClientImpl(),
     appVersion: String = AidomariVersion.DEFAULT_NAME,
@@ -168,6 +171,8 @@ fun SharedSubjectListScreen(
         onSugorokuMapClick = onSugorokuMapClick,
         onBrowsingDigestClick = onBrowsingDigestClick,
         pendingArticlesCount = pendingArticlesCount,
+        unreadNoticesCount = unreadNoticesCount,
+        onNoticesClick = onNoticesClick,
         onLockScreenClick = if (lockScreenDialogContent != null) {
             { showLockScreenDialog = true }
         } else {
@@ -574,6 +579,8 @@ fun SubjectListContent(
     onSugorokuMapClick: (() -> Unit)? = null,
     onBrowsingDigestClick: () -> Unit = {},
     pendingArticlesCount: Int = 0,
+    unreadNoticesCount: Int = 0,
+    onNoticesClick: () -> Unit = {},
     appVersion: String = AidomariVersion.DEFAULT_NAME,
 ) {
     var showTopBarMenu by remember { mutableStateOf(false) }
@@ -680,15 +687,47 @@ fun SubjectListContent(
                                 onClick = { showTopBarMenu = true },
                                 modifier = Modifier.testTag("TopBarMenuButton"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "メニュー",
-                                )
+                                Box {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "メニュー",
+                                    )
+                                    if (unreadNoticesCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.error),
+                                        )
+                                    }
+                                }
                             }
                             DropdownMenu(
                                 expanded = showTopBarMenu,
                                 onDismissRequest = { showTopBarMenu = false },
                             ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        val label = if (unreadNoticesCount > 0) {
+                                            "お知らせ (${unreadNoticesCount}件未読)"
+                                        } else {
+                                            "お知らせ"
+                                        }
+                                        Text(text = label)
+                                    },
+                                    modifier = Modifier.testTag("MenuNoticesItem"),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Notifications,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showTopBarMenu = false
+                                        onNoticesClick()
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(text = "インポート") },
                                     modifier = Modifier.testTag("MenuImportItem"),
@@ -996,6 +1035,22 @@ fun SubjectListContent(
                                     }
                                 }
                             }
+                            if (unreadNoticesCount > 0) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                OutlinedButton(
+                                    onClick = onNoticesClick,
+                                    modifier = Modifier.testTag("EmptyStateNoticesButton"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Notifications,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(text = "お知らせ (${unreadNoticesCount}件未読)")
+                                }
+                            }
                             if (pendingArticlesCount > 0) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Button(
@@ -1020,6 +1075,51 @@ fun SubjectListContent(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (unreadNoticesCount > 0) {
+                            item(key = "unread_notices_banner") {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onNoticesClick() }
+                                        .testTag("UnreadNoticesBanner"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Notifications,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "未読のお知らせが ${unreadNoticesCount}件 あります",
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                            Text(
+                                                text = "タップして詳細を確認",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (pendingArticlesCount > 0) {
                             item(key = "browsing_digest_banner") {
                                 Card(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.UploadFile
@@ -75,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -106,6 +109,8 @@ fun BrowsingDigestScreen(
     geminiConfigStore: GeminiConfigStore,
     modifier: Modifier = Modifier,
     geminiApiClient: GeminiApiClient = GeminiApiClientImpl(),
+    unreadNoticesCount: Int = 0,
+    onNoticesClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -190,6 +195,23 @@ fun BrowsingDigestScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onNoticesClick,
+                        modifier = Modifier.testTag("DigestNoticesButton"),
+                    ) {
+                        Box {
+                            Icon(Icons.Default.Notifications, contentDescription = "お知らせ")
+                            if (unreadNoticesCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error),
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = launchFilePicker) {
                         Icon(Icons.Default.UploadFile, contentDescription = "Markdown / HTML ファイルを取り込む")
                     }

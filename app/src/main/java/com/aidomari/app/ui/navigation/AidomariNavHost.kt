@@ -50,6 +50,7 @@ fun AidomariNavHost(
         sugorokuSpeedProvider = sugorokuDebugPreferences,
         sourceArticleRepository = sourceArticleRepository,
         browsingDigestViewModel = app?.browsingDigestViewModel,
+        noticeStore = app?.noticeStore,
         initialRoute = initialRoute,
         onInitialRouteHandled = onInitialRouteHandled,
         appVersion = BuildConfig.VERSION_NAME,

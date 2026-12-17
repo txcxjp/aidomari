@@ -9,6 +9,8 @@ import com.aidomari.app.core.database.SourceArticleRepositoryImpl
 import com.aidomari.app.core.database.WordsRepositoryImpl
 import com.aidomari.app.core.debug.SugorokuDebugPreferences
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
+import com.aidomari.app.core.notice.AppNoticeStore
+import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
@@ -17,6 +19,7 @@ import com.aidomari.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.File
 
 class AidomariApp : Application() {
 
@@ -52,6 +55,10 @@ class AidomariApp : Application() {
         GeminiPreferences(this)
     }
 
+    val noticeStore: AppNoticeStore by lazy {
+        FileAppNoticeStore(storageFile = File(filesDir, "aidomari_notices.json"))
+    }
+
     val browsingDigestViewModel: BrowsingDigestViewModel by lazy {
         BrowsingDigestViewModel(
             sourceArticleRepository = sourceArticleRepository,
@@ -59,6 +66,7 @@ class AidomariApp : Application() {
             geminiApiClient = GeminiApiClientImpl(),
             geminiPreferences = geminiPreferences,
             notificationController = AndroidCardGenerationNotificationController(this),
+            appNoticeStore = noticeStore,
         )
     }
 
