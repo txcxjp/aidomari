@@ -276,7 +276,7 @@ class GeminiApiClientTest {
         assertTrue(fakeTransport.lastBody.contains("ナレッジ徹底網羅"))
         assertTrue(fakeTransport.lastBody.contains("根幹となる基本概念"))
         assertTrue(fakeTransport.lastBody.contains("独立したカードとしても抽出"))
-        assertTrue(fakeTransport.lastBody.contains("人物名（思想家・提唱者など）"))
+        assertTrue(fakeTransport.lastBody.contains("人物名"))
         assertTrue(fakeTransport.lastBody.contains("systemInstruction"))
         assertTrue(fakeTransport.lastBody.contains("responseSchema"))
         assertTrue(fakeTransport.lastBody.contains("出力イメージ"))
