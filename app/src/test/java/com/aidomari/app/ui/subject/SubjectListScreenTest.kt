@@ -144,7 +144,7 @@ class SubjectListScreenTest {
     }
 
     @Test
-    fun themeSettingsButton_opensThemeSettingsDialog() {
+    fun themeSettingsMenu_opensThemeSettingsDialog() {
         composeTestRule.setContent {
             SubjectListScreen(
                 viewModel = viewModel,
@@ -152,8 +152,10 @@ class SubjectListScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithTag("ThemeSettingsButton").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("ThemeSettingsButton").performClick()
+        composeTestRule.onNodeWithTag("ThemeSettingsButton").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("TopBarMenuButton").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("MenuThemeSettingsItem").performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("テーマ・外観設定").assertIsDisplayed()
@@ -215,7 +217,7 @@ class SubjectListScreenTest {
     }
 
     @Test
-    fun lockScreenSettingsButton_opensLockScreenSettingsDialog() {
+    fun lockScreenSettingsMenu_opensLockScreenSettingsDialog() {
         composeTestRule.setContent {
             SubjectListScreen(
                 viewModel = viewModel,
@@ -223,8 +225,10 @@ class SubjectListScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithTag("LockScreenSettingsButton").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("LockScreenSettingsButton").performClick()
+        composeTestRule.onNodeWithTag("LockScreenSettingsButton").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("TopBarMenuButton").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("MenuLockScreenSettingsItem").performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("ロック画面学習の設定").assertIsDisplayed()
@@ -286,17 +290,11 @@ class SubjectListScreenTest {
     }
 
     @Test
-    fun unreadNotices_displaysBannerAndMenuEntry_triggersNoticesCallback() {
+    fun homeNoticesButton_isAlwaysDisplayed_andUnreadBannerOpensNotices() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<com.aidomari.app.AidomariApp>()
         val store = context.noticeStore
         store.clearAll()
         try {
-            store.addNotice(
-                category = com.aidomari.app.core.notice.NoticeCategory.CARD_GENERATION,
-                severity = com.aidomari.app.core.notice.NoticeSeverity.ERROR,
-                title = "テスト失敗通知",
-                summary = "詳細サマリー",
-            )
             fakeRepository.seedSubjects(listOf(Subject(id = "s1", name = "哲学", ttsLanguage = "ja")))
             var noticesClicks = 0
 
@@ -308,17 +306,45 @@ class SubjectListScreenTest {
                 )
             }
 
-            composeTestRule.onNodeWithTag("UnreadNoticesBanner").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("UnreadNoticesBanner").performClick()
+            // Always visible on TopBar even when unreadCount == 0
+            composeTestRule.onNodeWithTag("HomeNoticesButton").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("HomeNoticesButton").performClick()
             org.junit.Assert.assertEquals(1, noticesClicks)
 
-            composeTestRule.onNodeWithTag("TopBarMenuButton").performClick()
-            composeTestRule.onNodeWithTag("MenuNoticesItem").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("MenuNoticesItem").performClick()
+            // Add an unread notice -> banner appears and opens notices
+            store.addNotice(
+                category = com.aidomari.app.core.notice.NoticeCategory.CARD_GENERATION,
+                severity = com.aidomari.app.core.notice.NoticeSeverity.ERROR,
+                title = "テスト失敗通知",
+                summary = "詳細サマリー",
+            )
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("UnreadNoticesBanner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("UnreadNoticesBanner").performClick()
             org.junit.Assert.assertEquals(2, noticesClicks)
         } finally {
             store.clearAll()
         }
+    }
+
+    @Test
+    fun browsingDigest_isInsideOverflowMenu_andTriggersCallback() {
+        var digestClicked = false
+        composeTestRule.setContent {
+            SubjectListScreen(
+                viewModel = viewModel,
+                onSubjectClick = { _, _ -> },
+                onBrowsingDigestClick = { digestClicked = true },
+            )
+        }
+
+        composeTestRule.onNodeWithTag("BrowsingDigestButton").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("TopBarMenuButton").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("MenuBrowsingDigestItem").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("MenuBrowsingDigestItem").performClick()
+        org.junit.Assert.assertTrue(digestClicked)
     }
 }
 

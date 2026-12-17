@@ -634,26 +634,6 @@ fun SubjectListContent(
                             }
                         }
                         IconButton(
-                            onClick = onBrowsingDigestClick,
-                            modifier = Modifier.testTag("BrowsingDigestButton"),
-                        ) {
-                            Box {
-                                Text(
-                                    text = "📰",
-                                    fontSize = 20.sp,
-                                )
-                                if (pendingArticlesCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.error),
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(
                             onClick = onCalendarClick,
                             modifier = Modifier.testTag("CalendarButton"),
                         ) {
@@ -662,25 +642,25 @@ fun SubjectListContent(
                                 contentDescription = "学習カレンダー",
                             )
                         }
-                        if (onLockScreenClick != null) {
-                            IconButton(
-                                onClick = onLockScreenClick,
-                                modifier = Modifier.testTag("LockScreenSettingsButton"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = "ロック画面学習設定",
-                                )
-                            }
-                        }
                         IconButton(
-                            onClick = onThemeClick,
-                            modifier = Modifier.testTag("ThemeSettingsButton"),
+                            onClick = onNoticesClick,
+                            modifier = Modifier.testTag("HomeNoticesButton"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "テーマ設定",
-                            )
+                            Box {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "お知らせ",
+                                )
+                                if (unreadNoticesCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.error),
+                                    )
+                                }
+                            }
                         }
                         Box {
                             IconButton(
@@ -692,7 +672,7 @@ fun SubjectListContent(
                                         imageVector = Icons.Default.MoreVert,
                                         contentDescription = "メニュー",
                                     )
-                                    if (unreadNoticesCount > 0) {
+                                    if (pendingArticlesCount > 0) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
@@ -709,23 +689,64 @@ fun SubjectListContent(
                             ) {
                                 DropdownMenuItem(
                                     text = {
-                                        val label = if (unreadNoticesCount > 0) {
-                                            "お知らせ (${unreadNoticesCount}件未読)"
+                                        val label = if (pendingArticlesCount > 0) {
+                                            "自動デッキ作成 (${pendingArticlesCount}件未処理)"
                                         } else {
-                                            "お知らせ"
+                                            "自動デッキ作成"
                                         }
                                         Text(text = label)
                                     },
-                                    modifier = Modifier.testTag("MenuNoticesItem"),
+                                    modifier = Modifier.testTag("MenuBrowsingDigestItem"),
+                                    leadingIcon = {
+                                        Text(text = "📰", fontSize = 16.sp)
+                                    },
+                                    onClick = {
+                                        showTopBarMenu = false
+                                        onBrowsingDigestClick()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(text = "テーマ設定") },
+                                    modifier = Modifier.testTag("MenuThemeSettingsItem"),
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Notifications,
+                                            imageVector = Icons.Default.Palette,
                                             contentDescription = null,
                                         )
                                     },
                                     onClick = {
                                         showTopBarMenu = false
-                                        onNoticesClick()
+                                        onThemeClick()
+                                    },
+                                )
+                                if (onLockScreenClick != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(text = "ロック画面学習設定") },
+                                        modifier = Modifier.testTag("MenuLockScreenSettingsItem"),
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            showTopBarMenu = false
+                                            onLockScreenClick()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(text = "Gemini API設定") },
+                                    modifier = Modifier.testTag("MenuAiSettingsItem"),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Tune,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showTopBarMenu = false
+                                        onAiSettingsClick()
                                     },
                                 )
                                 DropdownMenuItem(
@@ -765,38 +786,6 @@ fun SubjectListContent(
                                     onClick = {
                                         showTopBarMenu = false
                                         onSwitchToArchived()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        val label = if (pendingArticlesCount > 0) {
-                                            "自動デッキ作成 (${pendingArticlesCount}件未処理)"
-                                        } else {
-                                            "自動デッキ作成"
-                                        }
-                                        Text(text = label)
-                                    },
-                                    modifier = Modifier.testTag("MenuBrowsingDigestItem"),
-                                    leadingIcon = {
-                                        Text(text = "📰", fontSize = 16.sp)
-                                    },
-                                    onClick = {
-                                        showTopBarMenu = false
-                                        onBrowsingDigestClick()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = "Gemini API設定") },
-                                    modifier = Modifier.testTag("MenuAiSettingsItem"),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Tune,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showTopBarMenu = false
-                                        onAiSettingsClick()
                                     },
                                 )
                             }
