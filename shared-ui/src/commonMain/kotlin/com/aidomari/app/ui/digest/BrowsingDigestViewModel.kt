@@ -324,7 +324,6 @@ class BrowsingDigestViewModel(
                             title = "カード作成が完了しました（${proposals.size}枚）",
                             summary = "「${generationContext.articleTitle}」から ${proposals.size} 枚のカード候補を作成しました。",
                             cardCount = proposals.size,
-                            statusLabel = "完了",
                         )
                     } else {
                         notificationController?.onGenerationFailed(article.title, "カード候補を作成できませんでした")
@@ -334,7 +333,6 @@ class BrowsingDigestViewModel(
                             title = "カード候補を作成できませんでした",
                             summary = "「${generationContext.articleTitle}」から抽出できるカードが見つかりませんでした。",
                             cardCount = 0,
-                            statusLabel = "候補0件",
                         )
                     }
                 },
@@ -361,11 +359,11 @@ class BrowsingDigestViewModel(
                         recordGenerationNotice(
                             context = generationContext,
                             severity = NoticeSeverity.WARNING,
-                            title = "カード作成が途中で中断されました（${partialCards.size}枚保持）",
-                            summary = "「${generationContext.articleTitle}」: ${summarizeNoticeError(errorMsg)}",
+                            title = "カード作成が途中で止まりました（${partialCards.size}枚を保持）",
+                            summary = "「${generationContext.articleTitle}」の作成中に中断されました（${summarizeNoticeError(errorMsg)}）",
                             cardCount = partialCards.size,
-                            statusLabel = "途中中断（一部保持）",
                             errorMessage = errorMsg,
+                            isInterrupted = true,
                         )
                     } else {
                         _uiState.update {
@@ -381,11 +379,11 @@ class BrowsingDigestViewModel(
                         recordGenerationNotice(
                             context = generationContext,
                             severity = NoticeSeverity.ERROR,
-                            title = "カード作成に失敗しました",
-                            summary = "「${generationContext.articleTitle}」: ${summarizeNoticeError(errorMsg)}",
+                            title = "カードを作成できませんでした",
+                            summary = "「${generationContext.articleTitle}」の作成中にエラーが発生しました（${summarizeNoticeError(errorMsg)}）",
                             cardCount = 0,
-                            statusLabel = "エラー終了",
                             errorMessage = errorMsg,
+                            isInterrupted = true,
                         )
                     }
                     notificationController?.onGenerationFailed(article.title, errorMsg)
@@ -425,10 +423,10 @@ class BrowsingDigestViewModel(
                 recordGenerationNotice(
                     context = generationContext,
                     severity = NoticeSeverity.WARNING,
-                    title = "カード作成を中止しました（${recovered.size}枚保持）",
-                    summary = "「$displayTitle」の処理を途中で中止しました。",
+                    title = "カード作成を中止しました（${recovered.size}枚を保持）",
+                    summary = "「$displayTitle」の作成を途中で中止しました。",
                     cardCount = recovered.size,
-                    statusLabel = "手動中止（一部保持）",
+                    isInterrupted = true,
                 )
             }
         } else {
@@ -447,9 +445,9 @@ class BrowsingDigestViewModel(
                     context = generationContext,
                     severity = NoticeSeverity.INFO,
                     title = "カード作成を中止しました",
-                    summary = "「$displayTitle」の処理を中止しました。",
+                    summary = "「$displayTitle」の作成を途中で中止しました。",
                     cardCount = 0,
-                    statusLabel = "手動中止",
+                    isInterrupted = true,
                 )
             }
         }
@@ -461,8 +459,8 @@ class BrowsingDigestViewModel(
         title: String,
         summary: String,
         cardCount: Int,
-        statusLabel: String,
         errorMessage: String? = null,
+        isInterrupted: Boolean = false,
     ) {
         appNoticeStore?.addNotice(
             category = NoticeCategory.CARD_GENERATION,
@@ -472,8 +470,8 @@ class BrowsingDigestViewModel(
             detailText = buildGenerationDetail(
                 context = context,
                 cardCount = cardCount,
-                statusLabel = statusLabel,
                 errorMessage = errorMessage,
+                isInterrupted = isInterrupted,
             ),
             action = NoticeAction.OpenBrowsingDigest,
         )
@@ -487,29 +485,26 @@ class BrowsingDigestViewModel(
     private fun buildGenerationDetail(
         context: ActiveGenerationContext,
         cardCount: Int,
-        statusLabel: String,
         errorMessage: String? = null,
+        isInterrupted: Boolean = false,
     ): String = buildList {
-        add("状態: $statusLabel")
-        add("記事: ${context.articleTitle}")
-        add("モデル: ${context.modelName}")
-        val modeLabel = when (context.mode) {
-            CardExtractionMode.SMART -> "スマート"
-            CardExtractionMode.CORE -> "要点"
-            CardExtractionMode.KNOWLEDGE -> "網羅"
-        }
-        add("モード: $modeLabel")
-        if (context.totalSteps > 0) {
-            val stepDetail = context.currentStepName?.let { " ($it)" }.orEmpty()
-            add("進捗: ${context.currentStepIndex}/${context.totalSteps}$stepDetail")
-        } else if (context.targetSectionsCount > 1) {
-            add("対象セクション数: ${context.targetSectionsCount}")
-        }
-        add("作成カード数: ${cardCount}枚")
         if (!errorMessage.isNullOrBlank()) {
-            add("")
-            add("詳細メッセージ:")
+            add("原因:")
             add(errorMessage.trim())
+            add("")
+        }
+        add("対象記事: ${context.articleTitle}")
+        add("抽出モード: ${context.mode.label} / モデル: ${context.modelName}")
+        if (context.totalSteps > 0) {
+            val stepDetail = context.currentStepName?.let { "（$it）" }.orEmpty()
+            val progressLabel = if (isInterrupted) "中断時の進捗" else "処理ステップ"
+            add("$progressLabel: ${context.currentStepIndex}/${context.totalSteps}$stepDetail")
+        } else if (context.targetSectionsCount > 1) {
+            add("対象セクション数: ${context.targetSectionsCount}件")
+        }
+        if (cardCount > 0) {
+            val countLabel = if (isInterrupted) "途中まで保持できたカード" else "作成されたカード候補"
+            add("$countLabel: ${cardCount}枚")
         }
     }.joinToString("\n")
 

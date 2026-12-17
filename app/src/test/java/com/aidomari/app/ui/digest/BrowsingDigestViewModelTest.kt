@@ -685,9 +685,12 @@ class BrowsingDigestViewModelTest {
         assertEquals(1, noticeStore.notices.value.size)
         val errNotice = noticeStore.notices.value.first()
         assertEquals(com.aidomari.app.core.notice.NoticeSeverity.ERROR, errNotice.severity)
-        assertEquals("カード作成に失敗しました", errNotice.title)
+        assertEquals("カードを作成できませんでした", errNotice.title)
+        assertTrue(errNotice.detailText?.contains("原因:") == true)
         assertTrue(errNotice.detailText?.contains("Gemini API error") == true)
         assertTrue(errNotice.detailText?.contains("gemini-3.5-flash-lite") == true)
+        assertTrue(errNotice.detailText?.contains("抽出モード: スマート") == true)
+        assertFalse(errNotice.detailText?.contains("状態:") == true)
 
         fakeGeminiApiClient.shouldFail = false
         fakeGeminiApiClient.stubbedPartialError = com.aidomari.app.core.ai.PartialCardGenerationException(
@@ -700,8 +703,9 @@ class BrowsingDigestViewModelTest {
         assertEquals(2, noticeStore.notices.value.size)
         val partialNotice = noticeStore.notices.value.first()
         assertEquals(com.aidomari.app.core.notice.NoticeSeverity.WARNING, partialNotice.severity)
-        assertTrue(partialNotice.title.contains("1枚保持"))
+        assertTrue(partialNotice.title.contains("1枚を保持"))
         assertTrue(partialNotice.detailText?.contains("HTTP 503 Unavailable at chapter 2") == true)
+        assertTrue(partialNotice.detailText?.contains("途中まで保持できたカード: 1枚") == true)
     }
 }
 
