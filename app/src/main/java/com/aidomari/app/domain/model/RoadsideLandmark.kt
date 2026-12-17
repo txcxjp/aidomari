@@ -510,8 +510,8 @@ enum class RoadsideLandmarkType(
     MT_YOTEI_VOLCANO(
         defaultDialogue = "「蝦夷富士・羊蹄山が遠くにくっきりとそびえ立ってる！」",
         drawableResId = R.drawable.landmark_mt_yotei_volcano,
-        baseDisplayWidthDp = 164.0f,
-        baseDisplayHeightDp = 66.6f,
+        baseDisplayWidthDp = 256.0f,
+        baseDisplayHeightDp = 111.5f,
         motionStyle = LandmarkMotionStyle.MOUNT_CLOUD_DRIFT,
     ),
     HORONI_RETRO_TRAIN_CAR(
@@ -1874,8 +1874,8 @@ enum class RoadsideLandmarkType(
     RANKOSHI_SHIRIBETSU_CANOE_DOCK(
         defaultDialogue = "「日本一の清流・尻別川の川岸桟橋から鮮やかなカヌーで川下りに出発だ！」",
         drawableResId = R.drawable.landmark_rankoshi_shiribetsu_canoe_dock,
-        baseDisplayWidthDp = 120.0f,
-        baseDisplayHeightDp = 76.9f,
+        baseDisplayWidthDp = 126.0f,
+        baseDisplayHeightDp = 67.5f,
         motionStyle = LandmarkMotionStyle.NONE,
     ),
     IWANAI_ART_MUSEUM(
@@ -5836,7 +5836,7 @@ data class RoadsideLandmark(
                 x = 159.26f,
                 y = 252.20f,
                 type = RoadsideLandmarkType.SUTTSU_HARBOR_HAMANASU_PARK,
-                scale = 0.90f,
+                scale = 0.74f,
                 isMajorRegional = false,
             ),
             RoadsideLandmark(
@@ -5845,7 +5845,7 @@ data class RoadsideLandmark(
                 x = 162.27f,
                 y = 248.86f,
                 type = RoadsideLandmarkType.RANKOSHI_SHELL_MUSEUM_DOME,
-                scale = 0.94f,
+                scale = 0.98f,
                 isMajorRegional = true,
             ),
             RoadsideLandmark(
@@ -5980,7 +5980,7 @@ data class RoadsideLandmark(
                 x = 171.87f,
                 y = 241.56f,
                 type = RoadsideLandmarkType.IWANAI_KAZEKKO_KITE_PARK,
-                scale = 0.88f,
+                scale = 0.76f,
                 isMajorRegional = false,
             ),
             RoadsideLandmark(
@@ -6094,10 +6094,10 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "rankoshi_shiribetsu_canoe_dock",
                 name = "蘭越・尻別川カヤック発着の木製桟橋",
-                x = 163.71f,
-                y = 247.38f,
+                x = 163.56f,
+                y = 248.24f,
                 type = RoadsideLandmarkType.RANKOSHI_SHIRIBETSU_CANOE_DOCK,
-                scale = 0.92f,
+                scale = 0.96f,
                 isMajorRegional = true,
             ),
 
@@ -6981,10 +6981,10 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "mt_yotei_volcano",
                 name = "蝦夷富士・羊蹄山",
-                x = 181.50f,
-                y = 245.50f,
+                x = 191.07f,
+                y = 252.09f,
                 type = RoadsideLandmarkType.MT_YOTEI_VOLCANO,
-                scale = 1.06f,
+                scale = 1.12f,
                 isMajorRegional = true,
             ),
             RoadsideLandmark(
@@ -8039,7 +8039,7 @@ data class RoadsideLandmark(
                 x = 160.48f,
                 y = 251.16f,
                 type = RoadsideLandmarkType.RANKOSHI_ISOYA_KELP_RACKS,
-                scale = 0.90f,
+                scale = 0.78f,
                 isMajorRegional = false,
             ),
             RoadsideLandmark(
@@ -8297,7 +8297,7 @@ data class RoadsideLandmark(
                 x = 158.55f,
                 y = 248.78f,
                 type = RoadsideLandmarkType.SUTTSU_ISOYA_KELP_SEA_LEDGE,
-                scale = 0.90f,
+                scale = 0.74f,
                 isMajorRegional = false,
             ),
             RoadsideLandmark(
@@ -8306,7 +8306,7 @@ data class RoadsideLandmark(
                 x = 159.52f,
                 y = 249.46f,
                 type = RoadsideLandmarkType.SUTTSU_UTASUTSU_SANDPIPER_SHORE,
-                scale = 0.90f,
+                scale = 0.72f,
                 isMajorRegional = false,
             ),
             RoadsideLandmark(

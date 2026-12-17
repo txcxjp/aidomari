@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.aidomari.app.domain.model.Act1TravelRoute
 import com.aidomari.app.domain.model.Act1TravelRouteProgressCalculator
@@ -1269,4 +1270,41 @@ class SugorokuMapScreenshotTest {
     @Test
     fun captureSugorokuMap_phase1_abashiri_masuura() =
         captureBatch1aSpot("masuura_station", "sugoroku_phase1_02_abashiri_masuura.png")
+
+    @Test
+    fun captureSugorokuMap_prototypeRankoshiRegional() {
+        val node = HokkaidoAct1Route.getNodeById("anchor_1c34fc36") ?: HokkaidoAct1Route.startNode
+        composeTestRule.setContent {
+            SugorokuMapContent(
+                uiState = SugorokuMapUiState(
+                    progress = SugorokuProgress(currentStepIndex = node.stepIndex),
+                    currentNode = node,
+                ),
+                onBack = {},
+                onSelectNode = {},
+                onDismissDialog = {},
+            )
+        }
+        composeTestRule.onNodeWithTag("DebugScrollLockButton").performClick()
+        composeTestRule.waitForIdle()
+        repeat(6) {
+            composeTestRule.onNodeWithContentDescription("縮小").performClick()
+            composeTestRule.waitForIdle()
+        }
+        composeTestRule.onRoot().captureRoboImage("build/outputs/roborazzi/sugoroku_prototype_rankoshi_regional.png")
+
+        repeat(8) {
+            composeTestRule.onNodeWithContentDescription("縮小").performClick()
+            composeTestRule.waitForIdle()
+        }
+        composeTestRule.onNodeWithTag("SugorokuLandmarkAnimCanvas").performTouchInput {
+            swipe(
+                start = Offset(centerX + 145.dp.toPx(), centerY + 60.dp.toPx()),
+                end = Offset(centerX - 145.dp.toPx(), centerY - 60.dp.toPx()),
+                durationMillis = 260,
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().captureRoboImage("build/outputs/roborazzi/sugoroku_prototype_rankoshi_yotei_wide.png")
+    }
 }

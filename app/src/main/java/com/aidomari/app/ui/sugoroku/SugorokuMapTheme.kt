@@ -9,20 +9,20 @@ import com.aidomari.app.domain.model.HighwayCategory
  * and allows clean switching for future day/night or seasonal variations.
  */
 data class SugorokuMapTheme(
-    val landColor: Color = Color(0xFFF7FAF5), // Bright airy Hokkaido daylight land
-    val beachColor: Color = Color(0xFFF5F1E6), // Clean sunny light sand shore
-    val waveColor: Color = Color(0xFFEDF8FE), // Bright coastal foam
-    val borderColor: Color = Color(0xFF8BC0B2), // Clear fresh seafoam-sage coastline
-    val lakeWaterColor: Color = Color(0xFF82CEF7), // Brighter livelier Hokkaido sky-blue lake
-    val oceanColor: Color = Color(0xFF82CEF7), // Brighter livelier Hokkaido sky-blue sea
-    val travelRouteColor: Color = Color(0xFFFF9800), // Vibrant orange walking route
-    val travelRouteBorderColor: Color = Color(0xFFE65100), // Deep warm orange route border
-    val travelRouteBedColor: Color = Color(0xFFFFF3E0), // Warm ivory inner route bed
-    val nationalHighwayColor: Color = Color(0xFFD4A373), // Warm ochre highway
-    val scenicRoadColor: Color = Color(0xFFA3B18A), // Soft sage scenic road
-    val prefecturalRoadColor: Color = Color(0xFFD6C7B2), // Warm sand-taupe road
-    val standardRoadBedColor: Color = Color(0xFFFFFFFF), // Pure white roads
-    val standardRoadBorderColor: Color = Color(0xFFD3DFD8), // Lighter airy road border
+    val landColor: Color = Color(0xFFFBF8EE), // Warm drawing-paper cream base
+    val beachColor: Color = Color(0xFFF4E4BE), // Warm sunny sandy shore & riverbank trim
+    val waveColor: Color = Color(0xFFCCF2FF), // Trial-C playful cyan-white water ripple foam
+    val borderColor: Color = Color(0xFF23282E), // Fineliner charcoal ink matching landmark outlines
+    val lakeWaterColor: Color = Color(0xFF79CDF7), // Bright Trial-C marker sky-blue river & lake
+    val oceanColor: Color = Color(0xFF79CDF7), // Bright Trial-C marker sky-blue sea
+    val travelRouteColor: Color = Color(0xFFF39C12), // Warm golden-amber route highlight (overview)
+    val travelRouteBorderColor: Color = Color(0xFF2C2520), // Crisp hand-drawn pen ink trail border
+    val travelRouteBedColor: Color = Color(0xFFFFF2D4), // Warm sunlit footpath cream surface
+    val nationalHighwayColor: Color = Color(0xFFD4A373), // Warm ochre auxiliary highway
+    val scenicRoadColor: Color = Color(0xFFA3B18A), // Soft sage auxiliary road
+    val prefecturalRoadColor: Color = Color(0xFFD6C7B2), // Warm sand-taupe auxiliary road
+    val standardRoadBedColor: Color = Color(0xFFFAF6EC), // Subtle paper-toned auxiliary road
+    val standardRoadBorderColor: Color = Color(0xFFD8D2C2), // Soft auxiliary road guide border
 ) {
     fun roadColor(category: HighwayCategory): Color = when (category) {
         HighwayCategory.TRAVEL_ROUTE -> travelRouteColor
