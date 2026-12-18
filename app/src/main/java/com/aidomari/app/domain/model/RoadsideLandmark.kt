@@ -8645,8 +8645,8 @@ data class RoadsideLandmark(
             RoadsideLandmark(
                 id = "ofuyu_octagonal_lighthouse",
                 name = "雄冬岬の白亜八角灯台",
-                x = 225.80f,
-                y = 171.90f,
+                x = 224.42f,
+                y = 171.62f,
                 type = RoadsideLandmarkType.OFUYU_OCTAGONAL_LIGHTHOUSE,
                 scale = 0.90f,
                 isMajorRegional = true,

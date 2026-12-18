@@ -393,6 +393,16 @@ internal fun DrawScope.drawAnimatedRoadsideLandmarks(
             null
         }
 
+        if (shouldDrawTerrestrialGroundPad(landmark)) {
+            drawTerrestrialGroundPad(
+                groundCenterX = cx + txPx,
+                groundBaseY = cy + hPx * 0.43f,
+                widthPx = wPx * 0.56f,
+                heightPx = hPx * 0.12f,
+                strokePx = (0.75f * landmark.scale * zoomCompensation).dp.toPx(),
+            )
+        }
+
         withTransform({
             translate(txPx, tyPx)
             rotate(degrees = motion.rotationDeg * motionDamp, pivot = pivot)
@@ -1402,3 +1412,94 @@ internal fun DrawScope.drawWorldSpaceUmigarasu(
         )
     }
 }
+
+private fun shouldDrawTerrestrialGroundPad(landmark: RoadsideLandmark): Boolean {
+    val groundedStyle = when (landmark.type.motionStyle) {
+        LandmarkMotionStyle.NONE,
+        LandmarkMotionStyle.TREE_SWAY,
+        LandmarkMotionStyle.SAKURA_PETALS,
+        LandmarkMotionStyle.ONSEN_STEAM,
+        LandmarkMotionStyle.CAMPFIRE_FLAME,
+        LandmarkMotionStyle.GAS_LAMP_GLOW,
+        LandmarkMotionStyle.TRAM_CHUG,
+        LandmarkMotionStyle.SHINKANSEN_GLIDE,
+        LandmarkMotionStyle.DEER_GRAZE,
+        LandmarkMotionStyle.WILDLIFE_WALK_2FRAME,
+        LandmarkMotionStyle.SQUIRREL_NIBBLE,
+        LandmarkMotionStyle.DANCE_BOUNCE,
+        -> true
+
+        else -> false
+    }
+    if (!groundedStyle) return false
+
+    val id = landmark.id.lowercase()
+    return TERRESTRIAL_PAD_EXCLUDED_TOKENS.none { id.contains(it) }
+}
+
+private fun DrawScope.drawTerrestrialGroundPad(
+    groundCenterX: Float,
+    groundBaseY: Float,
+    widthPx: Float,
+    heightPx: Float,
+    strokePx: Float,
+) {
+    if (widthPx <= 2f || heightPx <= 1f) return
+    drawOval(
+        color = Color(0xFFDFD8B8).copy(alpha = 0.50f),
+        topLeft = Offset(groundCenterX - widthPx * 0.5f, groundBaseY - heightPx * 0.5f),
+        size = Size(widthPx, heightPx),
+    )
+    val tickW = strokePx.coerceAtLeast(0.8f)
+    val tickColor = Color(0xFF283038).copy(alpha = 0.28f)
+    drawLine(
+        color = tickColor,
+        start = Offset(groundCenterX - widthPx * 0.48f, groundBaseY),
+        end = Offset(groundCenterX - widthPx * 0.26f, groundBaseY),
+        strokeWidth = tickW,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = tickColor,
+        start = Offset(groundCenterX + widthPx * 0.26f, groundBaseY),
+        end = Offset(groundCenterX + widthPx * 0.48f, groundBaseY),
+        strokeWidth = tickW,
+        cap = StrokeCap.Round,
+    )
+}
+
+private val TERRESTRIAL_PAD_EXCLUDED_TOKENS = listOf(
+    "mt_",
+    "mount",
+    "volcano",
+    "dake",
+    "yama",
+    "zan",
+    "peak",
+    "pass",
+    "bridge",
+    "hashi",
+    "dam",
+    "waterfall",
+    "river",
+    "lake",
+    "pond",
+    "harbor",
+    "port",
+    "ferry",
+    "dock",
+    "beach",
+    "rock",
+    "iwa",
+    "island",
+    "jima",
+    "cape",
+    "misaki",
+    "cliff",
+    "gorge",
+    "valley",
+    "wetland",
+    "marsh",
+    "bay",
+    "lighthouse",
+)

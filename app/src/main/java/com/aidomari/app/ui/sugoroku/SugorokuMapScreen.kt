@@ -143,7 +143,7 @@ fun SugorokuMapContent(
     onAdvanceToNextAnchor: () -> Unit = {},
     onResetProgress: () -> Unit = {},
     onSetSpeedMultiplier: (Float) -> Unit = {},
-    initialShowAuxiliaryRoads: Boolean = false,
+    initialShowAuxiliaryRoads: Boolean = true,
     theme: SugorokuMapTheme = SugorokuMapTheme.Default,
     modifier: Modifier = Modifier,
 ) {
@@ -275,6 +275,12 @@ fun SugorokuMapContent(
 
     val renderCache = remember(worldScaleFactor, density) {
         SugorokuRenderCache(worldScaleFactor = worldScaleFactor, density = density)
+    }
+    val pictureTerrainZones = remember(context) {
+        PictureTerrainRepository.getZones(context)
+    }
+    val illustrationPaperBrush = remember {
+        createIllustrationPaperBrush()
     }
     val landmarkScratchPath = remember { Path() }
     val terrainScratchPath = remember { Path() }
@@ -689,29 +695,47 @@ fun SugorokuMapContent(
                         }
                     },
             ) {
-                // Layer 1 (Static Geography + Culled GIS Roads + River Bridges): only invalidates on pan/zoom
+                // Layer 1 (Static Geography + Corridor Illustrations + Town Blocks + Roads + Bridges)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     withTransform({
                         translate(panOffset.x, panOffset.y)
                         scale(zoomScale, zoomScale, Offset.Zero)
                     }) {
-                        drawPrototypeOceanWavelets(
-                            worldScaleFactor = worldScaleFactor,
+                        val viewportSvg = viewportSvgRect(
                             viewportWorld = viewportWorld,
-                            zoomScale = zoomScale,
-                            scratchPath = terrainScratchPath,
+                            worldScaleFactor = worldScaleFactor,
                         )
                         drawHokkaidoRealLandscape(
                             paths = hokkaidoPaths,
                             lakesPath = lakesPath,
                             prototypeRiversFillPath = prototypeRiversFillPath,
                             prototypeRiversFlowPath = prototypeRiversFlowPath,
-                            landmarks = uiState.roadsideLandmarks,
-                            viewportWorld = viewportWorld,
+                            pictureTerrainZones = pictureTerrainZones,
+                            viewportSvg = viewportSvg,
                             renderCache = renderCache,
                             zoomScale = zoomScale,
                             theme = theme,
                         )
+                        if (zoomScale >= 0.16f) {
+                            val paperAlpha = ((zoomScale - 0.16f) / 0.24f).coerceIn(0f, 1f)
+                            drawRect(
+                                brush = illustrationPaperBrush,
+                                topLeft = viewportWorld.topLeft,
+                                size = viewportWorld.size,
+                                alpha = paperAlpha,
+                            )
+                        }
+                        if (pictureTerrainZones.isNotEmpty()) {
+                            scale(worldScaleFactor, worldScaleFactor, pivot = Offset.Zero) {
+                                drawPictureTerrainTownBlocksAndRails(
+                                    zones = pictureTerrainZones,
+                                    viewportSvg = viewportSvg,
+                                    worldScaleFactor = worldScaleFactor,
+                                    zoomScale = zoomScale,
+                                    showAuxiliaryRoads = showAuxiliaryRoads,
+                                )
+                            }
+                        }
                         drawHokkaidoRoadNetwork(
                             groupedHighwayPaths = groupedHighwayPaths,
                             mergedWideHighwayPaths = mergedWideHighwayPaths,
@@ -721,7 +745,9 @@ fun SugorokuMapContent(
                             showAuxiliaryRoads = showAuxiliaryRoads,
                             theme = theme,
                         )
-                        drawPrototypeRiverBridges(
+                        drawPictureTerrainRoadDetailsAndBridges(
+                            zones = pictureTerrainZones,
+                            viewportSvg = viewportSvg,
                             worldScaleFactor = worldScaleFactor,
                             viewportWorld = viewportWorld,
                             zoomScale = zoomScale,
@@ -730,7 +756,7 @@ fun SugorokuMapContent(
                     }
                 }
 
-                // Layer 2 (Picture-Map Background Scenery + Animated Roadside Landmarks & Ambient Effects)
+                // Layer 2 (Animated Roadside Landmarks & Ambient Effects)
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -740,12 +766,6 @@ fun SugorokuMapContent(
                         translate(panOffset.x, panOffset.y)
                         scale(zoomScale, zoomScale, Offset.Zero)
                     }) {
-                        drawPrototypePictureMapScenery(
-                            getBitmap = getLandmarkBitmap,
-                            worldScaleFactor = worldScaleFactor,
-                            viewportWorld = viewportWorld,
-                            zoomScale = zoomScale,
-                        )
                         drawAnimatedRoadsideLandmarks(
                             landmarks = uiState.roadsideLandmarks,
                             getBitmap = getLandmarkBitmap,
@@ -1167,26 +1187,24 @@ private class SugorokuRenderCache(
     val riverBorderStroke = Stroke(width = 1.45f * density / worldScaleFactor, join = StrokeJoin.Round)
     val riverFlowStroke = Stroke(width = 1.25f * density / worldScaleFactor, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-    val ridgePath = Path()
-
     val travelTrailShoulderStroke = Stroke(width = 14.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val roadBorderStrokes: Map<HighwayCategory, Stroke> = mapOf(
         HighwayCategory.TRAVEL_ROUTE to Stroke(width = 17.4f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 5.0f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.SCENIC_ROAD to Stroke(width = 4.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 3.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 4.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.SCENIC_ROAD to Stroke(width = 3.8f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val roadSurfaceStrokes: Map<HighwayCategory, Stroke> = mapOf(
         HighwayCategory.TRAVEL_ROUTE to Stroke(width = 10.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 3.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.SCENIC_ROAD to Stroke(width = 3.0f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 2.4f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.SCENIC_ROAD to Stroke(width = 2.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 2.1f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val highwayDashStroke = Stroke(
-        width = 0.6f * density,
+        width = 0.5f * density,
         cap = StrokeCap.Round,
         join = StrokeJoin.Round,
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * density, 4f * density)),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * density, 5f * density)),
     )
     val travelDashStroke = Stroke(
         width = 1.4f * density,
@@ -1250,8 +1268,8 @@ private fun DrawScope.drawHokkaidoRealLandscape(
     lakesPath: Path,
     prototypeRiversFillPath: Path,
     prototypeRiversFlowPath: Path,
-    landmarks: List<RoadsideLandmark>,
-    viewportWorld: Rect,
+    pictureTerrainZones: List<PictureTerrainZone>,
+    viewportSvg: Rect,
     renderCache: SugorokuRenderCache,
     zoomScale: Float,
     theme: SugorokuMapTheme = SugorokuMapTheme.Default,
@@ -1280,20 +1298,36 @@ private fun DrawScope.drawHokkaidoRealLandscape(
     }
 
     scale(scaleFactor, scaleFactor, pivot = Offset.Zero) {
+        drawPictureTerrainSeaZones(
+            zones = pictureTerrainZones,
+            viewportSvg = viewportSvg,
+            worldScaleFactor = scaleFactor,
+            zoomScale = zoomScale,
+        )
+
         paths.forEach { path ->
             drawPath(path = path, color = theme.landColor)
         }
 
         paths.firstOrNull()?.let { mainland ->
             clipPath(mainland) {
-                drawRegionalTerrainWashes(renderCache = renderCache, zoomScale = zoomScale)
-                drawPrototypeCorridorGroundWashes(
-                    landmarks = landmarks,
+                drawPictureTerrainLandZones(
+                    zones = pictureTerrainZones,
+                    viewportSvg = viewportSvg,
                     worldScaleFactor = scaleFactor,
-                    viewportWorld = viewportWorld,
                     zoomScale = zoomScale,
+                    theme = theme,
                 )
                 drawPath(path = prototypeRiversFillPath, color = theme.beachColor, style = renderCache.riverBeachStroke)
+                drawPath(path = prototypeRiversFillPath, color = theme.borderColor, style = riverBorderStroke)
+                drawPictureTerrainZoneRivers(
+                    zones = pictureTerrainZones,
+                    viewportSvg = viewportSvg,
+                    worldScaleFactor = scaleFactor,
+                    zoomScale = zoomScale,
+                    theme = theme,
+                    drawBordersOnly = true,
+                )
             }
         }
 
@@ -1303,10 +1337,18 @@ private fun DrawScope.drawHokkaidoRealLandscape(
             drawPath(path = path, color = theme.borderColor, style = coastBorderStroke)
         }
 
+        // Merge river water cleanly across coastal sand & shoreline ink strokes at estuaries
+        drawPath(path = prototypeRiversFillPath, color = theme.lakeWaterColor)
+        drawPictureTerrainZoneRivers(
+            zones = pictureTerrainZones,
+            viewportSvg = viewportSvg,
+            worldScaleFactor = scaleFactor,
+            zoomScale = zoomScale,
+            theme = theme,
+            drawBordersOnly = false,
+        )
         paths.firstOrNull()?.let { mainland ->
             clipPath(mainland) {
-                drawPath(path = prototypeRiversFillPath, color = theme.lakeWaterColor)
-                drawPath(path = prototypeRiversFillPath, color = theme.borderColor, style = riverBorderStroke)
                 drawPath(
                     path = prototypeRiversFlowPath,
                     color = Color(0xFFE6FAFF).copy(alpha = 0.85f),
@@ -1319,49 +1361,6 @@ private fun DrawScope.drawHokkaidoRealLandscape(
         drawPath(path = lakesPath, color = theme.beachColor, style = renderCache.lakeBeachStroke)
         drawPath(path = lakesPath, color = theme.waveColor, style = renderCache.lakeWaveStroke)
         drawPath(path = lakesPath, color = theme.borderColor, style = renderCache.lakeBorderStroke)
-    }
-}
-
-/**
- * Paints soft watercolor woodland and pastoral washes plus hand-drawn brush-pen mountain ridges
- * across Hokkaido's real geographic zones so zoomed-out maps keep rich picture-book texture.
- */
-private fun DrawScope.drawRegionalTerrainWashes(
-    renderCache: SugorokuRenderCache,
-    zoomScale: Float,
-) {
-    // Woodland & mountain zones (cx, cy, rx, ry in Hokkaido SVG space 0..612 x 0..387)
-    val woodlandZones = listOf(
-        // Local corridor hills & parks
-        floatArrayOf(184.0f, 345.3f, 1.8f, 1.9f), // Mt. Hakodate
-        floatArrayOf(187.8f, 340.8f, 1.6f, 1.5f), // Goryokaku Park
-        floatArrayOf(180.5f, 323.5f, 8.0f, 6.8f), // Onuma / Komagatake woods
-        // Broad regional mountain & forest belts
-        floatArrayOf(155.0f, 322.0f, 20.0f, 27.0f), // Oshima Peninsula interior hills
-        floatArrayOf(161.0f, 266.0f, 14.0f, 16.0f), // Kuromatsunai beech forest
-        floatArrayOf(172.0f, 219.0f, 16.0f, 14.0f), // Shakotan Mountains
-        floatArrayOf(190.0f, 250.0f, 23.0f, 19.0f), // Niseko / Mt. Yotei range
-        floatArrayOf(212.0f, 240.0f, 18.0f, 16.0f), // Sapporo / Shikotsu massif
-        floatArrayOf(316.0f, 178.0f, 40.0f, 34.0f), // Daisetsuzan central highlands
-        floatArrayOf(318.0f, 266.0f, 23.0f, 42.0f), // Hidaka mountain spine
-        floatArrayOf(302.0f, 94.0f, 29.0f, 35.0f), // Kitami Mountains
-        floatArrayOf(412.0f, 186.0f, 27.0f, 23.0f), // Akan / Mashu highlands
-        floatArrayOf(465.0f, 141.0f, 20.0f, 16.0f), // Shiretoko range
-    )
-    for (z in woodlandZones) {
-        drawSoftWatercolorWash(cx = z[0], cy = z[1], rx = z[2], ry = z[3], unitBrush = WOODLAND_WASH_BRUSH)
-    }
-
-    // Pastoral & meadow plains
-    val pastureZones = listOf(
-        floatArrayOf(182.5f, 331.4f, 3.0f, 2.5f), // Nanae Dairy Ranch
-        floatArrayOf(251.0f, 217.0f, 23.0f, 25.0f), // Ishikari Plain
-        floatArrayOf(254.0f, 58.0f, 16.0f, 27.0f), // Teshio / Sarobetsu Plain
-        floatArrayOf(348.0f, 245.0f, 33.0f, 27.0f), // Tokachi Plain
-        floatArrayOf(440.0f, 214.0f, 33.0f, 25.0f), // Konsen Plateau
-    )
-    for (z in pastureZones) {
-        drawSoftWatercolorWash(cx = z[0], cy = z[1], rx = z[2], ry = z[3], unitBrush = PASTURE_WASH_BRUSH)
     }
 }
 
@@ -1450,7 +1449,7 @@ private fun DrawScope.drawHokkaidoRoadNetwork(
 
     // PASS 3: Optional dashed centerlines for auxiliary highways + warm trail stitching on walking route
     if (showAuxiliaryRoads) {
-        val dashColor = Color.White.copy(alpha = 0.85f)
+        val dashColor = Color.White.copy(alpha = 0.58f)
         for (seg in visibleByCategory[HighwayCategory.NATIONAL_HIGHWAY].orEmpty()) {
             drawPath(path = seg.path, color = dashColor, style = renderCache.highwayDashStroke)
         }
