@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import java.io.InputStream
@@ -163,9 +162,9 @@ private val CoastBreakwaterFill = Color(0xFFEDE8DC)
 private val MeadowWash60 = Color(0xFFEAF3CA).copy(alpha = 0.65f)
 private val MeadowWash175 = Color(0xFFDCEBC0).copy(alpha = 0.68f)
 
-private val MountainSunGreen = Color(0xFFC2E774)
-private val MountainShadeGreen = Color(0xFF97CD54)
-private val MountainRidgeInk = Color(0xFF233925).copy(alpha = 0.85f)
+private val MountainSunGreen = Color(0xFFBBE27A)
+private val MountainShadeGreen = Color(0xFF97C960)
+private val MountainRidgeInk = Color(0xFF28402A).copy(alpha = 0.80f)
 
 private val GroveSunGreen = Color(0xFF9AD864)
 private val GroveShadeGreen = Color(0xFF75BC4A)
@@ -181,12 +180,18 @@ private val TreeSunGreen = Color(0xFF8CD55D)
 private val TreeShadeGreen = Color(0xFF5FA746)
 private val TreeOutlineInk = Color(0xFF223523).copy(alpha = 0.84f)
 
-private val UrbanGroundCream = Color(0xFFF7EEDB)
+private val UrbanGroundCream = Color(0xFFEEF0CE)
 private val ParkLawnGreen = Color(0xFFC5EB8F)
 private val FarmlandGold = Color(0xFFF3F3C9)
 
 private val MiniWallCream = Color(0xFFFFFBF0)
 private val MiniWallShade = Color(0xFFE5DCC6)
+private val UrbanGlassFront = Color(0xFFEDF6FC)
+private val UrbanGlassShade = Color(0xFFC5DCEB)
+private val UrbanBrickFront = Color(0xFFF2C8B6)
+private val UrbanBrickShade = Color(0xFFD6A38E)
+private val UrbanFlatRoofLight = Color(0xFFD9E1E8)
+private val UrbanFlatRoofSlate = Color(0xFF9FB0BF)
 private val MiniRoofTerra = Color(0xFFE77E6C)
 private val MiniRoofSlate = Color(0xFF7AAECF)
 private val MiniRoofOchre = Color(0xFFE6BE5E)
@@ -196,8 +201,6 @@ private val MiniInkCharcoal = Color(0xFF1F252B).copy(alpha = 0.90f)
 
 private val RailSteelInk = Color(0xFF394047).copy(alpha = 0.72f)
 private val RailBedInk = Color(0xFFE7E2D4)
-private val TunnelShelterFill = Color(0xFFD8D1C4).copy(alpha = 0.72f)
-private val TunnelPortalInk = Color(0xFF283038)
 
 /**
  * Computes normalized SVG viewport bounds with margin so zone drawing uses crisp frustum culling.
@@ -312,7 +315,8 @@ internal fun DrawScope.drawPictureTerrainTownBlocksAndRails(
     val groveInkStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val cliffInkStroke = Stroke(width = (1.00.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val treeInkStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val miniInkStroke = Stroke(width = (1.05.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val miniInkStroke = Stroke(width = (0.90.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val miniWinInkStroke = Stroke(width = (0.42.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     val railBedStroke = Stroke(width = (2.6.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val railTrackStroke = Stroke(width = (1.15.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -346,15 +350,22 @@ internal fun DrawScope.drawPictureTerrainTownBlocksAndRails(
             zone.layers["tree_ink"]?.let { drawPath(path = it, color = TreeOutlineInk, style = treeInkStroke) }
         }
 
-        // 4. 2.5D storybook miniature cottages & town shopfronts (non-Google-Maps picture style)
+        // 4. 2.5D storybook miniature town buildings & urban commercial blocks
         if (zoomScale >= 0.30f) {
             zone.layers["mini_wall"]?.let { drawPath(path = it, color = MiniWallCream) }
             zone.layers["mini_shade"]?.let { drawPath(path = it, color = MiniWallShade) }
+            zone.layers["urban_glass_wall"]?.let { drawPath(path = it, color = UrbanGlassFront) }
+            zone.layers["urban_glass_shade"]?.let { drawPath(path = it, color = UrbanGlassShade) }
+            zone.layers["urban_brick_wall"]?.let { drawPath(path = it, color = UrbanBrickFront) }
+            zone.layers["urban_brick_shade"]?.let { drawPath(path = it, color = UrbanBrickShade) }
+            zone.layers["urban_roof_light"]?.let { drawPath(path = it, color = UrbanFlatRoofLight) }
+            zone.layers["urban_roof_slate"]?.let { drawPath(path = it, color = UrbanFlatRoofSlate) }
             zone.layers["mini_roof_terra"]?.let { drawPath(path = it, color = MiniRoofTerra) }
             zone.layers["mini_roof_slate"]?.let { drawPath(path = it, color = MiniRoofSlate) }
             zone.layers["mini_roof_ochre"]?.let { drawPath(path = it, color = MiniRoofOchre) }
             zone.layers["mini_roof_sage"]?.let { drawPath(path = it, color = MiniRoofSage) }
             zone.layers["mini_win"]?.let { drawPath(path = it, color = MiniWindowAqua) }
+            zone.layers["mini_win_ink"]?.let { drawPath(path = it, color = MiniInkCharcoal.copy(alpha = 0.62f), style = miniWinInkStroke) }
             zone.layers["mini_ink"]?.let { drawPath(path = it, color = MiniInkCharcoal, style = miniInkStroke) }
         }
 
@@ -372,37 +383,15 @@ internal fun DrawScope.drawPictureTerrainTownBlocksAndRails(
 }
 
 /**
- * Draws highway mountain tunnels, avalanche rock-shed galleries (Ofuyu),
- * and illustrated vermilion-railed timber bridges where the travel route crosses rivers.
+ * Draws illustrated vermilion-railed timber bridges where the travel route crosses rivers.
+ * Continuous coastal highways stay warm and unobstructed (no opaque grey tunnel overlays).
  */
 internal fun DrawScope.drawPictureTerrainRoadDetailsAndBridges(
-    zones: List<PictureTerrainZone>,
-    viewportSvg: Rect,
     worldScaleFactor: Float,
     viewportWorld: Rect,
     zoomScale: Float,
     scratchPath: Path,
 ) {
-    if (zoomScale >= 0.14f) {
-        val comp = (1.0f / zoomScale.coerceIn(0.20f, 1.4f)).pow(0.35f)
-        val shedBorder = Stroke(width = (9.8.dp.toPx() * comp) / worldScaleFactor, cap = StrokeCap.Butt, join = StrokeJoin.Round)
-        val shedInner = Stroke(width = (7.4.dp.toPx() * comp) / worldScaleFactor, cap = StrokeCap.Butt, join = StrokeJoin.Round)
-        val portalStroke = Stroke(width = (1.6.dp.toPx() * comp) / worldScaleFactor, cap = StrokeCap.Round)
-
-        scale(worldScaleFactor, worldScaleFactor, pivot = Offset.Zero) {
-            for (zone in zones) {
-                if (!zone.intersectsSvg(viewportSvg)) continue
-                zone.layers["tunnel_arcades"]?.let { ta ->
-                    drawPath(path = ta, color = TunnelPortalInk.copy(alpha = 0.55f), style = shedBorder)
-                    drawPath(path = ta, color = TunnelShelterFill, style = shedInner)
-                }
-                zone.layers["tunnel_portals"]?.let { tp ->
-                    drawPath(path = tp, color = TunnelPortalInk.copy(alpha = 0.72f), style = portalStroke)
-                }
-            }
-        }
-    }
-
     drawPrototypeRiverBridges(
         worldScaleFactor = worldScaleFactor,
         viewportWorld = viewportWorld,

@@ -755,8 +755,6 @@ fun SugorokuMapContent(
                             theme = theme,
                         )
                         drawPictureTerrainRoadDetailsAndBridges(
-                            zones = pictureTerrainZones,
-                            viewportSvg = viewportSvg,
                             worldScaleFactor = worldScaleFactor,
                             viewportWorld = viewportWorld,
                             zoomScale = zoomScale,
@@ -1201,14 +1199,14 @@ private class SugorokuRenderCache(
     val roadBorderStrokes: Map<HighwayCategory, Stroke> = mapOf(
         HighwayCategory.TRAVEL_ROUTE to Stroke(width = 17.4f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
         HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 4.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.SCENIC_ROAD to Stroke(width = 3.8f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.SCENIC_ROAD to Stroke(width = 3.7f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 2.9f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val roadSurfaceStrokes: Map<HighwayCategory, Stroke> = mapOf(
         HighwayCategory.TRAVEL_ROUTE to Stroke(width = 10.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.SCENIC_ROAD to Stroke(width = 2.6f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 2.1f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.NATIONAL_HIGHWAY to Stroke(width = 3.7f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.SCENIC_ROAD to Stroke(width = 3.0f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        HighwayCategory.PREFECTURAL_ROAD to Stroke(width = 2.3f * density, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     val highwayDashStroke = Stroke(
         width = 0.5f * density,

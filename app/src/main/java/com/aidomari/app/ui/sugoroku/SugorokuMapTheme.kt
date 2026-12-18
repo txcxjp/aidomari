@@ -21,8 +21,8 @@ data class SugorokuMapTheme(
     val nationalHighwayColor: Color = Color(0xFFD4A373), // Warm ochre highway
     val scenicRoadColor: Color = Color(0xFFA3B18A), // Soft sage scenic road
     val prefecturalRoadColor: Color = Color(0xFFD6C7B2), // Warm sand-taupe road
-    val standardRoadBedColor: Color = Color(0xFFFFF8E6), // Sunny warm picture-map street ivory
-    val standardRoadBorderColor: Color = Color(0xFF8E8274), // Warm hand-inked sepia street border
+    val standardRoadBedColor: Color = Color(0xFFFFFDF6), // Sunny bright picture-map street ivory
+    val standardRoadBorderColor: Color = Color(0xFFCBB692), // Warm sunlit sandstone hairline border
 ) {
     fun roadColor(category: HighwayCategory): Color = when (category) {
         HighwayCategory.TRAVEL_ROUTE -> travelRouteColor
