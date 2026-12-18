@@ -214,8 +214,8 @@ fun SugorokuMapContent(
         for (segment in highDensityRoadSegments) {
             val pts = segment.waypoints
             if (pts.isEmpty()) continue
+            var svgLen = 0f
             val segPath = Path()
-            val merged = mergedWide.getValue(segment.category)
             var minX = Float.POSITIVE_INFINITY
             var minY = Float.POSITIVE_INFINITY
             var maxX = Float.NEGATIVE_INFINITY
@@ -223,20 +223,28 @@ fun SugorokuMapContent(
             val firstX = pts[0].x * worldScaleFactor
             val firstY = pts[0].y * worldScaleFactor
             segPath.moveTo(firstX, firstY)
-            merged.moveTo(firstX, firstY)
             minX = minOf(minX, firstX)
             minY = minOf(minY, firstY)
             maxX = maxOf(maxX, firstX)
             maxY = maxOf(maxY, firstY)
             for (i in 1 until pts.size) {
+                svgLen += kotlin.math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
                 val px = pts[i].x * worldScaleFactor
                 val py = pts[i].y * worldScaleFactor
                 segPath.lineTo(px, py)
-                merged.lineTo(px, py)
                 if (px < minX) minX = px
                 if (py < minY) minY = py
                 if (px > maxX) maxX = px
                 if (py > maxY) maxY = py
+            }
+            val isPictureMainRoad = segment.category != HighwayCategory.PREFECTURAL_ROAD ||
+                !(segment.name == "ランプ路" && svgLen < 0.08f)
+            if (isPictureMainRoad) {
+                val merged = mergedWide.getValue(segment.category)
+                merged.moveTo(firstX, firstY)
+                for (i in 1 until pts.size) {
+                    merged.lineTo(pts[i].x * worldScaleFactor, pts[i].y * worldScaleFactor)
+                }
             }
             grouped.getValue(segment.category).add(
                 CachedHighwayPath(
@@ -246,6 +254,7 @@ fun SugorokuMapContent(
                     minY = minY,
                     maxX = maxX,
                     maxY = maxY,
+                    isPictureMainRoad = isPictureMainRoad,
                 ),
             )
         }
@@ -1163,6 +1172,7 @@ internal data class CachedHighwayPath(
     val minY: Float,
     val maxX: Float,
     val maxY: Float,
+    val isPictureMainRoad: Boolean = true,
 )
 
 internal fun CachedHighwayPath.intersects(rect: Rect): Boolean =
@@ -1419,7 +1429,7 @@ private fun DrawScope.drawHokkaidoRoadNetwork(
     val visibleByCategory = HashMap<HighwayCategory, List<CachedHighwayPath>>(4)
     for (targetCat in hierarchy) {
         val list = groupedHighwayPaths[targetCat].orEmpty()
-        visibleByCategory[targetCat] = list.filter { it.intersects(culledRect) }
+        visibleByCategory[targetCat] = list.filter { it.isPictureMainRoad && it.intersects(culledRect) }
     }
 
     // PASS 1: Roadbeds / fineliner borders

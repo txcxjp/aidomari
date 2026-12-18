@@ -155,44 +155,46 @@ private val PROTOTYPE_RIVER_BRIDGES = listOf(
 )
 
 // Clean soft manga-assistant daylight colors harmonized with Trial C landmarks
-private val SeaShallowAqua = Color(0xFFA2E6FF).copy(alpha = 0.55f)
+private val SeaShallowAqua = Color(0xFFA2E6FF).copy(alpha = 0.50f)
 private val SeaFoamWhite = Color(0xFFECFAFF)
 private val SeaWaveCyan = Color(0xFF39BEF5).copy(alpha = 0.72f)
 private val CoastBreakwaterFill = Color(0xFFEDE8DC)
 
-private val ElevFill18 = Color(0xFFF0F6DA)
-private val ElevFill55 = Color(0xFFE0EEBC)
-private val ElevFill115 = Color(0xFFCCE39B)
-private val ElevFill200 = Color(0xFFB5D57D)
-private val ElevFill320 = Color(0xFF9EC568)
-private val ElevFill460 = Color(0xFF8AB657)
-private val ContourLineInk = Color(0xFF365236).copy(alpha = 0.34f)
-private val CliffRockFill = Color(0xFFDCCCAE).copy(alpha = 0.72f)
-private val CliffRockInk = Color(0xFF5D5246).copy(alpha = 0.50f)
-private val SlopeHatchInk = Color(0xFF314432).copy(alpha = 0.46f)
+private val MeadowWash60 = Color(0xFFEAF3CA).copy(alpha = 0.65f)
+private val MeadowWash175 = Color(0xFFDCEBC0).copy(alpha = 0.68f)
 
-private val UrbanGroundCream = Color(0xFFF6EFE0)
+private val MountainSunGreen = Color(0xFFC2E774)
+private val MountainShadeGreen = Color(0xFF97CD54)
+private val MountainRidgeInk = Color(0xFF233925).copy(alpha = 0.85f)
+
+private val GroveSunGreen = Color(0xFF9AD864)
+private val GroveShadeGreen = Color(0xFF75BC4A)
+private val GroveOutlineInk = Color(0xFF233925).copy(alpha = 0.78f)
+
+private val CliffRockSun = Color(0xFFE6D1B0)
+private val CliffRockShade = Color(0xFFC9AC84)
+private val CliffGrassCap = Color(0xFFA0D862)
+private val CliffRockInk = Color(0xFF3E332A).copy(alpha = 0.82f)
+
+private val TreeTrunkBrown = Color(0xFF7D5A40)
+private val TreeSunGreen = Color(0xFF8CD55D)
+private val TreeShadeGreen = Color(0xFF5FA746)
+private val TreeOutlineInk = Color(0xFF223523).copy(alpha = 0.84f)
+
+private val UrbanGroundCream = Color(0xFFF7EEDB)
 private val ParkLawnGreen = Color(0xFFC5EB8F)
-private val ParkBorderInk = Color(0xFF476C42).copy(alpha = 0.42f)
-private val FarmlandGold = Color(0xFFF2F3C9)
-private val FarmlandFurrowInk = Color(0xFF8B9952).copy(alpha = 0.34f)
-private val ForestCanopyGreen = Color(0xFF84BE5B).copy(alpha = 0.38f)
-private val ForestCanopyInk = Color(0xFF2F5330).copy(alpha = 0.46f)
-private val ForestInnerArcInk = Color(0xFF284D28).copy(alpha = 0.56f)
-private val CreekStreamBlue = Color(0xFF73C0DB).copy(alpha = 0.85f)
-private val SandSpeckInk = Color(0xFF8D784E).copy(alpha = 0.42f)
+private val FarmlandGold = Color(0xFFF3F3C9)
 
-private val BldgWallShadow = Color(0xFFBAC3CA)
-private val BldgRoofColors = listOf(
-    Color(0xFFECD2C2), // muted terracotta
-    Color(0xFFCFDEE6), // muted slate blue
-    Color(0xFFEDE2C7), // warm pale ochre
-    Color(0xFFD6E1D0), // muted sage
-)
-private val BldgOutlineInk = Color(0xFF4E5860).copy(alpha = 0.42f)
-private val AuxStreetBorderInk = Color(0xFF6B757D).copy(alpha = 0.36f)
-private val AuxStreetFillCream = Color(0xFFFCF9EE)
-private val RailSteelInk = Color(0xFF394047).copy(alpha = 0.68f)
+private val MiniWallCream = Color(0xFFFFFBF0)
+private val MiniWallShade = Color(0xFFE5DCC6)
+private val MiniRoofTerra = Color(0xFFE77E6C)
+private val MiniRoofSlate = Color(0xFF7AAECF)
+private val MiniRoofOchre = Color(0xFFE6BE5E)
+private val MiniRoofSage = Color(0xFF7EB878)
+private val MiniWindowAqua = Color(0xFF8EDBFF)
+private val MiniInkCharcoal = Color(0xFF1F252B).copy(alpha = 0.90f)
+
+private val RailSteelInk = Color(0xFF394047).copy(alpha = 0.72f)
 private val RailBedInk = Color(0xFFE7E2D4)
 private val TunnelShelterFill = Color(0xFFD8D1C4).copy(alpha = 0.72f)
 private val TunnelPortalInk = Color(0xFF283038)
@@ -238,8 +240,8 @@ internal fun DrawScope.drawPictureTerrainSeaZones(
 }
 
 /**
- * Layer 1B (Inside Mainland Clip): real z=13 DEM elevation steps, mountain slope hatches & cliff crags,
- * urban ground, parks, farmlands, scalloped forests, sandy beaches, creeks.
+ * Layer 1B (Inside Mainland Clip): contour-free borderless soft meadow elevation washes,
+ * warm urban ground, pastoral farmlands, parks, and sandy beaches.
  */
 internal fun DrawScope.drawPictureTerrainLandZones(
     zones: List<PictureTerrainZone>,
@@ -249,92 +251,15 @@ internal fun DrawScope.drawPictureTerrainLandZones(
     theme: SugorokuMapTheme,
 ) {
     if (zones.isEmpty() || zoomScale < 0.08f) return
-    val comp = (1.0f / zoomScale.coerceIn(0.16f, 1.4f)).pow(0.42f)
-    val pxPerSvg = worldScaleFactor
-
-    val contourStroke = Stroke(width = (0.85.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val hatchStroke = Stroke(width = (0.90.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round)
-    val cliffStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val forestOutlineStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val parkOutlineStroke = Stroke(width = (0.85.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val furrowStroke = Stroke(width = (0.70.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round)
-    val creekStroke = Stroke(width = (1.55.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val sandDotStroke = Stroke(width = (1.2.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round)
-
-    val elevSteps = listOf(
-        "elev_18" to ElevFill18,
-        "elev_55" to ElevFill55,
-        "elev_115" to ElevFill115,
-        "elev_200" to ElevFill200,
-        "elev_320" to ElevFill320,
-        "elev_460" to ElevFill460,
-    )
 
     for (zone in zones) {
         if (!zone.intersectsSvg(viewportSvg)) continue
-
-        // 1. Progressive elevation terraces + delicate contour lines
-        for ((key, fillColor) in elevSteps) {
-            zone.layers[key]?.let { p ->
-                drawPath(path = p, color = fillColor)
-            }
-        }
-
-        // 1b. Translucent forest canopy shade underneath contours & ridges so mountain contours read cleanly
-        zone.layers["forest_fill"]?.let {
-            drawPath(path = it, color = ForestCanopyGreen)
-            drawPath(path = it, color = ForestCanopyInk, style = forestOutlineStroke)
-        }
-
-        for ((key, _) in elevSteps) {
-            zone.layers[key]?.let { p ->
-                drawPath(path = p, color = ContourLineInk, style = contourStroke)
-            }
-        }
-
-        // 2. Sunny town ground & pastoral farmlands
+        zone.layers["wash_60"]?.let { drawPath(path = it, color = MeadowWash60) }
+        zone.layers["wash_175"]?.let { drawPath(path = it, color = MeadowWash175) }
         zone.layers["urban_ground"]?.let { drawPath(path = it, color = UrbanGroundCream) }
         zone.layers["farmland_fill"]?.let { drawPath(path = it, color = FarmlandGold) }
-        zone.layers["farmland_furrows"]?.let {
-            if (zoomScale >= 0.25f) {
-                drawPath(path = it, color = FarmlandFurrowInk, style = furrowStroke)
-            }
-        }
-
-        // 3. Parks
-        zone.layers["park_fill"]?.let {
-            drawPath(path = it, color = ParkLawnGreen)
-            drawPath(path = it, color = ParkBorderInk, style = parkOutlineStroke)
-        }
-
-        // 4. Sandy beaches + stipple texture
+        zone.layers["park_fill"]?.let { drawPath(path = it, color = ParkLawnGreen) }
         zone.layers["sand_beach"]?.let { drawPath(path = it, color = theme.beachColor) }
-        zone.layers["sand_dots"]?.let {
-            if (zoomScale >= 0.30f) {
-                drawPath(path = it, color = SandSpeckInk, style = sandDotStroke)
-            }
-        }
-
-        // 5. Steep coastal/gorge crags & coherent manga-assistant hill comb-hatches
-        zone.layers["cliff_polys"]?.let {
-            drawPath(path = it, color = CliffRockFill)
-            drawPath(path = it, color = CliffRockInk, style = cliffStroke)
-        }
-        zone.layers["slope_hatches"]?.let {
-            if (zoomScale >= 0.22f) {
-                drawPath(path = it, color = SlopeHatchInk, style = hatchStroke)
-            }
-        }
-
-        // 6. Clustered hand-drawn forest tree crown arcs over wooded hillsides
-        zone.layers["forest_strokes"]?.let {
-            if (zoomScale >= 0.28f) {
-                drawPath(path = it, color = ForestInnerArcInk, style = forestOutlineStroke)
-            }
-        }
-
-        // 7. Tributary creeks
-        zone.layers["creek_lines"]?.let { drawPath(path = it, color = CreekStreamBlue, style = creekStroke) }
     }
 }
 
@@ -369,23 +294,25 @@ internal fun DrawScope.drawPictureTerrainZoneRivers(
 }
 
 /**
- * Draws urban neighborhood side-streets, quiet 2.5D OSM town building footprints,
- * and MLIT JR railway tracks inside the walkable corridor.
+ * Draws pre-occluded 2.5D upright picture-map mountains, sea cliffs, forest/park trees,
+ * miniature storybook town buildings, and MLIT JR/tramway railway lines inside the corridor.
  */
 internal fun DrawScope.drawPictureTerrainTownBlocksAndRails(
     zones: List<PictureTerrainZone>,
     viewportSvg: Rect,
     worldScaleFactor: Float,
     zoomScale: Float,
-    showAuxiliaryRoads: Boolean,
+    @Suppress("UNUSED_PARAMETER") showAuxiliaryRoads: Boolean,
 ) {
     if (zones.isEmpty() || zoomScale < 0.14f) return
     val comp = (1.0f / zoomScale.coerceIn(0.20f, 1.4f)).pow(0.35f)
     val pxPerSvg = worldScaleFactor
 
-    val auxBorderStroke = Stroke(width = (4.2.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val auxFillStroke = Stroke(width = (2.8.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val bldgStroke = Stroke(width = (0.70.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val mtnInkStroke = Stroke(width = (1.15.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val groveInkStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val cliffInkStroke = Stroke(width = (1.00.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val treeInkStroke = Stroke(width = (0.95.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val miniInkStroke = Stroke(width = (1.05.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     val railBedStroke = Stroke(width = (2.6.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val railTrackStroke = Stroke(width = (1.15.dp.toPx() * comp) / pxPerSvg, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -394,26 +321,44 @@ internal fun DrawScope.drawPictureTerrainTownBlocksAndRails(
     for (zone in zones) {
         if (!zone.intersectsSvg(viewportSvg)) continue
 
-        // 1. Neighborhood side streets in towns (shown cleanly when roads are enabled)
-        if (showAuxiliaryRoads) {
-            zone.layers["aux_streets"]?.let { st ->
-                drawPath(path = st, color = AuxStreetBorderInk, style = auxBorderStroke)
-                drawPath(path = st, color = AuxStreetFillCream, style = auxFillStroke)
-            }
+        // 1. Sculpted 2.5D Trial-C mountain ridge mounds (no contour lines, curved organic skirts)
+        zone.layers["mtn_sun"]?.let { drawPath(path = it, color = MountainSunGreen) }
+        zone.layers["mtn_shade"]?.let { drawPath(path = it, color = MountainShadeGreen) }
+        zone.layers["mtn_ink"]?.let { drawPath(path = it, color = MountainRidgeInk, style = mtnInkStroke) }
+
+        // 1b. Clustered forest groves (trunks + scalloped canopy masses + inner crowns)
+        zone.layers["grove_trunk"]?.let { drawPath(path = it, color = TreeTrunkBrown) }
+        zone.layers["grove_sun"]?.let { drawPath(path = it, color = GroveSunGreen) }
+        zone.layers["grove_shade"]?.let { drawPath(path = it, color = GroveShadeGreen) }
+        zone.layers["grove_ink"]?.let { drawPath(path = it, color = GroveOutlineInk, style = groveInkStroke) }
+
+        // 2. Continuous coastal rock bluff walls (Ofuyu & Kumanoyama sea slopes)
+        zone.layers["cliff_sun"]?.let { drawPath(path = it, color = CliffRockSun) }
+        zone.layers["cliff_shade"]?.let { drawPath(path = it, color = CliffRockShade) }
+        zone.layers["cliff_cap"]?.let { drawPath(path = it, color = CliffGrassCap) }
+        zone.layers["cliff_ink"]?.let { drawPath(path = it, color = CliffRockInk, style = cliffInkStroke) }
+
+        // 3. 2.5D procedural conifers, park trees & orchard trees
+        if (zoomScale >= 0.24f) {
+            zone.layers["tree_trunk"]?.let { drawPath(path = it, color = TreeTrunkBrown) }
+            zone.layers["tree_sun"]?.let { drawPath(path = it, color = TreeSunGreen) }
+            zone.layers["tree_shade"]?.let { drawPath(path = it, color = TreeShadeGreen) }
+            zone.layers["tree_ink"]?.let { drawPath(path = it, color = TreeOutlineInk, style = treeInkStroke) }
         }
 
-        // 2. Real OSM building footprints with subtle 2.5D south wall depth & quiet pastel roofs
+        // 4. 2.5D storybook miniature cottages & town shopfronts (non-Google-Maps picture style)
         if (zoomScale >= 0.30f) {
-            zone.layers["bldg_walls"]?.let { drawPath(path = it, color = BldgWallShadow) }
-            for (bi in 0..3) {
-                zone.layers["bldg_roof_$bi"]?.let { bp ->
-                    drawPath(path = bp, color = BldgRoofColors[bi])
-                    drawPath(path = bp, color = BldgOutlineInk, style = bldgStroke)
-                }
-            }
+            zone.layers["mini_wall"]?.let { drawPath(path = it, color = MiniWallCream) }
+            zone.layers["mini_shade"]?.let { drawPath(path = it, color = MiniWallShade) }
+            zone.layers["mini_roof_terra"]?.let { drawPath(path = it, color = MiniRoofTerra) }
+            zone.layers["mini_roof_slate"]?.let { drawPath(path = it, color = MiniRoofSlate) }
+            zone.layers["mini_roof_ochre"]?.let { drawPath(path = it, color = MiniRoofOchre) }
+            zone.layers["mini_roof_sage"]?.let { drawPath(path = it, color = MiniRoofSage) }
+            zone.layers["mini_win"]?.let { drawPath(path = it, color = MiniWindowAqua) }
+            zone.layers["mini_ink"]?.let { drawPath(path = it, color = MiniInkCharcoal, style = miniInkStroke) }
         }
 
-        // 3. MLIT Railways (JR Hokkaido main lines & tramways)
+        // 5. MLIT Surface Railways (JR Hokkaido main lines & tramways)
         zone.layers["rail_lines"]?.let { rl ->
             drawPath(path = rl, color = RailBedInk, style = railBedStroke)
             drawPath(path = rl, color = RailSteelInk, style = railTrackStroke)
