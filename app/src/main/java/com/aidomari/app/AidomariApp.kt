@@ -2,6 +2,8 @@ package com.aidomari.app
 
 import android.app.Application
 import com.aidomari.app.core.ai.AndroidCardGenerationNotificationController
+import com.aidomari.app.core.ai.CardGenerationDraftStore
+import com.aidomari.app.core.ai.FileCardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiPreferences
 import com.aidomari.app.core.database.AidomariDatabase
@@ -59,6 +61,10 @@ class AidomariApp : Application() {
         FileAppNoticeStore(storageFile = File(filesDir, "aidomari_notices.json"))
     }
 
+    val cardGenerationDraftStore: CardGenerationDraftStore by lazy {
+        FileCardGenerationDraftStore(storageFile = File(filesDir, "aidomari_generation_draft.json"))
+    }
+
     val browsingDigestViewModel: BrowsingDigestViewModel by lazy {
         BrowsingDigestViewModel(
             sourceArticleRepository = sourceArticleRepository,
@@ -67,6 +73,7 @@ class AidomariApp : Application() {
             geminiPreferences = geminiPreferences,
             notificationController = AndroidCardGenerationNotificationController(this),
             appNoticeStore = noticeStore,
+            draftStore = cardGenerationDraftStore,
         )
     }
 

@@ -168,6 +168,13 @@ class GeminiApiClientImpl(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: InterruptedIOException) {
+                // Do not retry long read timeouts: the server may have already accepted the request,
+                // and retrying wastes both wait time and daily free-tier quota.
+                throw IllegalStateException(
+                    "応答がタイムアウトしました（処理に時間がかかっているか、モデル側が混雑しています。時間をおくか別のモデルをお試しください）",
+                    e,
+                )
             } catch (e: Exception) {
                 if (attempt >= maxRetries) throw e
                 if (attempt < maxRetries) {

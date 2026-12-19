@@ -747,6 +747,102 @@ class BrowsingDigestViewModelTest {
         assertTrue(partialNotice.detailText?.contains("HTTP 503 Unavailable at chapter 2") == true)
         assertTrue(partialNotice.detailText?.contains("途中まで保持できたカード: 1枚") == true)
     }
+
+    @Test
+    fun persistedDraft_restoresPartialCardsAndResumesRemainingSectionsAfterProcessRestart() = runTest {
+        val subject = Subject(id = "sub-resume", name = "人文学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
+        geminiPreferences.updateConfig(
+            com.aidomari.app.core.ai.GeminiConfig(
+                apiKey = "test_key",
+                modelName = "gemini-3-flash-preview",
+            ),
+        )
+        val draftStore = com.aidomari.app.core.ai.FileCardGenerationDraftStore()
+        val chapterBody = "人文学の系譜に関する詳細な本文です。".repeat(280)
+        val content = """
+            ## 第01章 古代の教養
+            $chapterBody
+
+            ## 第02章 中世の学問
+            $chapterBody
+        """.trimIndent()
+        val article = SourceArticle(
+            id = "book-crash-recovery",
+            url = "https://example.com/book-crash",
+            domain = "example.com",
+            title = "人文学概論",
+            extractedText = content,
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+
+        // First session: ch1 succeeds and checkpoints to draftStore, then process dies mid-ch2
+        val firstVm = BrowsingDigestViewModel(
+            sourceArticleRepository = fakeArticleRepository,
+            wordsRepository = fakeWordsRepository,
+            geminiApiClient = fakeGeminiApiClient,
+            geminiPreferences = geminiPreferences,
+            notificationController = fakeNotificationController,
+            draftStore = draftStore,
+        )
+        val ch1Card = GeneratedCardProposal(term = "パイデイア", description = "古代ギリシャの教養理念")
+        fakeGeminiApiClient.customSectionHandler = { _, _, onProgress ->
+            onProgress(
+                com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards(
+                    currentThemeIndex = 2,
+                    totalThemes = 2,
+                    currentThemeName = "第02章 中世の学問",
+                    generatedCardsSoFar = 1,
+                    partialCards = listOf(ch1Card),
+                    completedSectionIndices = setOf(0),
+                ),
+            )
+            kotlinx.coroutines.awaitCancellation()
+        }
+        firstVm.onRequestGenerate(article)
+        firstVm.generateSelectedSections()
+        advanceUntilIdle()
+
+        // Verify checkpoint persisted before process death
+        val persisted = draftStore.loadDraft()
+        assertEquals("book-crash-recovery", persisted?.articleId)
+        assertEquals(setOf(0), persisted?.completedSectionIndices)
+        assertEquals(1, persisted?.cards?.size)
+
+        // Second session (after reboot): new ViewModel automatically restores recovery prompt
+        fakeGeminiApiClient.customSectionHandler = null
+        val rebootedVm = BrowsingDigestViewModel(
+            sourceArticleRepository = fakeArticleRepository,
+            wordsRepository = fakeWordsRepository,
+            geminiApiClient = fakeGeminiApiClient,
+            geminiPreferences = geminiPreferences,
+            notificationController = fakeNotificationController,
+            draftStore = draftStore,
+        )
+        advanceUntilIdle()
+
+        val restoredState = rebootedVm.uiState.value
+        assertEquals(article, restoredState.partialRecoveryArticle)
+        assertEquals(1, restoredState.partialRecoveredCards.size)
+        assertEquals("パイデイア", restoredState.partialRecoveredCards.single().term)
+        assertEquals(setOf(0), restoredState.partialRecoveredCompletedSectionIndices)
+
+        // Save restored cards -> chapter 0 marked completed, draft cleared, chapter 1 auto-selected next time
+        rebootedVm.openPartialRecoveredCards()
+        rebootedVm.selectSubject("sub-resume")
+        rebootedVm.saveSelectedCards()
+        advanceUntilIdle()
+
+        assertEquals(null, draftStore.loadDraft())
+        val updatedArticle = fakeArticleRepository.getAllArticles().first().single()
+        assertEquals(ArticleStatus.PENDING, updatedArticle.status)
+        assertEquals(setOf(0), updatedArticle.completedSectionIndices)
+
+        rebootedVm.onRequestGenerate(updatedArticle)
+        assertEquals(setOf(0), rebootedVm.uiState.value.completedSectionIndicesInPicker)
+        assertEquals(setOf(1), rebootedVm.uiState.value.selectedSectionIndices)
+    }
 }
 
 // === Fakes ===

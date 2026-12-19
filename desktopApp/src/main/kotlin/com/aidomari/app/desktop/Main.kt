@@ -12,6 +12,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.aidomari.app.AidomariVersion
+import com.aidomari.app.core.ai.FileCardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
@@ -39,6 +40,7 @@ fun main(args: Array<String>) {
     val themeConfigStore = DesktopThemeConfigStore()
     val geminiConfigStore = DesktopGeminiConfigStore()
     val noticeStore = FileAppNoticeStore(File(DesktopAppDirs.resolveAppDataDir(), "notices.json"))
+    val draftStore = FileCardGenerationDraftStore(File(DesktopAppDirs.resolveAppDataDir(), "generation_draft.json"))
     val ttsSpeaker = DesktopTtsSpeaker()
     val geminiApiClient = GeminiApiClientImpl()
     val localIngestServerManager = LocalIngestServerManager(sourceArticleRepository)
@@ -60,6 +62,7 @@ fun main(args: Array<String>) {
                 geminiApiClient = geminiApiClient,
                 geminiPreferences = geminiConfigStore,
                 appNoticeStore = noticeStore,
+                draftStore = draftStore,
             )
         }
 

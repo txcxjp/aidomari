@@ -9,7 +9,7 @@ import java.net.URL
 
 class DefaultHttpsUrlConnectionTransport(
     private val connectTimeoutMs: Int = 15_000,
-    private val readTimeoutMs: Int = 45_000,
+    private val readTimeoutMs: Int = 120_000,
 ) : HttpTransport {
 
     override suspend fun post(

@@ -1357,4 +1357,58 @@ class GeminiApiClientTest {
             .lastOrNull()
         assertEquals(setOf(0), secondProgress?.completedSectionIndices)
     }
+
+    @Test
+    fun generateCardsFromSections_timeoutDoesNotRetryAndPreservesCompletedSections() = runTest {
+        var callCount = 0
+        val fakeTransport = FakeHttpTransport { _, _ ->
+            callCount++
+            if (callCount == 1) {
+                HttpResponse(
+                    statusCode = 200,
+                    body = """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "parts": [
+                              { "text": "[{\"term\": \"認識論\", \"description\": \"知識の成立根拠を問う哲学分野\", \"userSupplement\": \"第1章\"}]" }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            } else {
+                throw SocketTimeoutException("timeout")
+            }
+        }
+
+        val client = GeminiApiClientImpl(
+            httpTransport = fakeTransport,
+            maxRetries = 3,
+            initialRetryDelayMs = 1L,
+            interSectionDelayMs = 0L,
+        )
+        val result = client.generateCardsFromSections(
+            title = "人文学概論",
+            url = "https://example.com",
+            sections = listOf(
+                ArticleSection(0, "第01章", "認識論の本文"),
+                ArticleSection(1, "第02章", "倫理学の本文"),
+            ),
+            apiKey = "valid_key",
+            mode = CardExtractionMode.KNOWLEDGE,
+        )
+
+        assertTrue(result.isFailure)
+        // Must not retry after long read timeout: 1 call for ch1 + 1 call for ch2 = 2 total
+        assertEquals(2, callCount)
+        val partialEx = result.exceptionOrNull() as? PartialCardGenerationException
+        assertTrue(partialEx != null)
+        assertEquals(setOf(0), partialEx?.completedSectionIndices)
+        assertEquals(1, partialEx?.partialCards?.size)
+        assertTrue(partialEx?.message?.contains("タイムアウト") == true)
+    }
 }

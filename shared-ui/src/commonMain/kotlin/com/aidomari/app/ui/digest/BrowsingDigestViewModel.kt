@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aidomari.app.core.ai.ArticleSection
 import com.aidomari.app.core.ai.ArticleSectionParser
+import com.aidomari.app.core.ai.CardGenerationDraft
+import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.core.ai.CardGenerationNotificationController
 import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiConfigStore
@@ -43,6 +45,7 @@ class BrowsingDigestViewModel(
     private val geminiPreferences: GeminiConfigStore,
     private val notificationController: CardGenerationNotificationController? = null,
     private val appNoticeStore: AppNoticeStore? = null,
+    private val draftStore: CardGenerationDraftStore? = null,
 ) : ViewModel() {
 
     private data class ActiveGenerationContext(
@@ -62,6 +65,7 @@ class BrowsingDigestViewModel(
     private var latestPartialCards: List<GeneratedCardProposal> = emptyList()
     private var latestCompletedSectionIndices: Set<Int> = emptySet()
     private var activeGenerationContext: ActiveGenerationContext? = null
+    private var hasAttemptedDraftRestore: Boolean = false
 
     init {
         // 記事一覧と科目を監視
@@ -82,7 +86,36 @@ class BrowsingDigestViewModel(
                         selectedSubjectId = current.selectedSubjectId ?: subjects.firstOrNull()?.id,
                     )
                 }
+                maybeRestoreDraftFromStorage(articles)
             }
+        }
+    }
+
+    private fun maybeRestoreDraftFromStorage(articles: List<SourceArticle>) {
+        if (hasAttemptedDraftRestore || articles.isEmpty()) return
+        val draft = draftStore?.loadDraft()
+        hasAttemptedDraftRestore = true
+        if (draft == null) return
+
+        val matchedArticle = articles.firstOrNull { it.id == draft.articleId }
+        if (matchedArticle == null) {
+            draftStore?.clearDraft()
+            return
+        }
+        val state = _uiState.value
+        val canRestore = !state.isGenerating &&
+            state.reviewArticle == null &&
+            state.partialRecoveryArticle == null
+        if (!canRestore) return
+
+        _uiState.update { current ->
+            current.copy(
+                isPartialSectionGeneration = draft.isPartial,
+                partialRecoveryArticle = matchedArticle,
+                partialRecoveredCards = draft.cards,
+                partialRecoveredCompletedSectionIndices = draft.completedSectionIndices,
+                partialRecoveryErrorMessage = "前回の作成が途中で終了しました（完了済みの ${draft.cards.size} 枚を復元できます）",
+            )
         }
     }
 
@@ -259,6 +292,7 @@ class BrowsingDigestViewModel(
 
         latestPartialCards = emptyList()
         latestCompletedSectionIndices = emptySet()
+        draftStore?.clearDraft()
         val generationContext = ActiveGenerationContext(
             articleTitle = article.title.ifBlank { "無題の記事" },
             modelName = config.modelName,
@@ -294,6 +328,17 @@ class BrowsingDigestViewModel(
                         }
                         if (progress.completedSectionIndices.isNotEmpty()) {
                             latestCompletedSectionIndices = progress.completedSectionIndices
+                        }
+                        if (latestPartialCards.isNotEmpty()) {
+                            draftStore?.saveDraft(
+                                CardGenerationDraft(
+                                    articleId = article.id,
+                                    articleTitle = generationContext.articleTitle,
+                                    cards = latestPartialCards,
+                                    completedSectionIndices = latestCompletedSectionIndices,
+                                    isPartial = true,
+                                ),
+                            )
                         }
                         generationContext.currentStepIndex = progress.currentThemeIndex
                         generationContext.totalSteps = progress.totalThemes
@@ -348,6 +393,20 @@ class BrowsingDigestViewModel(
                     latestCompletedSectionIndices = emptySet()
                     val completedSectionIndices = sections?.map { it.index }?.toSet().orEmpty()
                     val defaultDeckName = buildDefaultDeckName(article, sections, isPartialSubset)
+                    if (proposals.isNotEmpty()) {
+                        draftStore?.saveDraft(
+                            CardGenerationDraft(
+                                articleId = article.id,
+                                articleTitle = generationContext.articleTitle,
+                                cards = proposals,
+                                completedSectionIndices = completedSectionIndices,
+                                isPartial = isPartialSubset,
+                                defaultDeckName = defaultDeckName,
+                            ),
+                        )
+                    } else {
+                        draftStore?.clearDraft()
+                    }
                     presentReviewCandidates(
                         article = article,
                         proposals = proposals,
@@ -388,6 +447,15 @@ class BrowsingDigestViewModel(
                     latestPartialCards = emptyList()
                     latestCompletedSectionIndices = emptySet()
                     if (partialCards != null) {
+                        draftStore?.saveDraft(
+                            CardGenerationDraft(
+                                articleId = article.id,
+                                articleTitle = generationContext.articleTitle,
+                                cards = partialCards,
+                                completedSectionIndices = partialCompletedIndices,
+                                isPartial = true,
+                            ),
+                        )
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
@@ -455,6 +523,15 @@ class BrowsingDigestViewModel(
         val article = state.articles.firstOrNull { it.id == state.generatingArticleId }
         val displayTitle = generationContext?.articleTitle ?: article?.title?.ifBlank { "無題の記事" } ?: "無題の記事"
         if (recovered.isNotEmpty() && article != null) {
+            draftStore?.saveDraft(
+                CardGenerationDraft(
+                    articleId = article.id,
+                    articleTitle = displayTitle,
+                    cards = recovered,
+                    completedSectionIndices = recoveredSectionIndices,
+                    isPartial = true,
+                ),
+            )
             _uiState.update {
                 it.copy(
                     isGenerating = false,
@@ -479,6 +556,7 @@ class BrowsingDigestViewModel(
                 )
             }
         } else {
+            draftStore?.clearDraft()
             _uiState.update {
                 it.copy(
                     isGenerating = false,
@@ -585,6 +663,7 @@ class BrowsingDigestViewModel(
     }
 
     fun dismissPartialRecovery() {
+        draftStore?.clearDraft()
         _uiState.update {
             it.copy(
                 partialRecoveryArticle = null,
@@ -670,6 +749,7 @@ class BrowsingDigestViewModel(
 
     fun closeReview() {
         notificationController?.clearCompletionNotification()
+        draftStore?.clearDraft()
         _uiState.update {
             it.copy(
                 reviewArticle = null,
@@ -784,6 +864,7 @@ class BrowsingDigestViewModel(
                 }
 
                 // 5. 状態更新
+                draftStore?.clearDraft()
                 notificationController?.clearCompletionNotification()
                 _uiState.update {
                     it.copy(
