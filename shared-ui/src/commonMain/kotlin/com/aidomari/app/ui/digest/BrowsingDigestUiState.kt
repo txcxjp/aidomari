@@ -30,11 +30,15 @@ data class BrowsingDigestUiState(
     val availableSections: List<ArticleSection> = emptyList(),
     val selectedSectionIndices: Set<Int> = emptySet(),
     val completedSectionIndicesInPicker: Set<Int> = emptySet(),
+    val lockedTargetDeckId: String? = null,
+    val lockedTargetDeckName: String? = null,
+    val lockedTargetSubjectName: String? = null,
     val isPartialSectionGeneration: Boolean = false,
     val pendingCompletedSectionIndices: Set<Int> = emptySet(),
     val partialRecoveryArticle: SourceArticle? = null,
     val partialRecoveredCards: List<GeneratedCardProposal> = emptyList(),
     val partialRecoveredCompletedSectionIndices: Set<Int> = emptySet(),
+    val partialRecoveredDeckName: String = "",
     val partialRecoveryErrorMessage: String? = null,
     val reviewArticle: SourceArticle? = null,
     val candidateCards: List<CardCandidateItem> = emptyList(),
@@ -47,6 +51,9 @@ data class BrowsingDigestUiState(
 ) {
     val filteredArticles: List<SourceArticle>
         get() = articles.filter { it.status == ArticleStatus.PENDING }
+
+    val visibleSectionsInPicker: List<ArticleSection>
+        get() = availableSections.filter { it.index !in completedSectionIndicesInPicker }
 
     val selectedCandidateCount: Int
         get() = candidateCards.count { it.isSelected }

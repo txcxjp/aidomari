@@ -192,27 +192,31 @@ class SourceArticleRepositoryTest {
             completedSectionIndices = setOf(0, 2),
             status = ArticleStatus.PENDING,
             cardCount = 12,
+            targetDeckId = "deck-humanities-1",
         )
         val saved = repository.getArticleById(article.id)
         assertNotNull(saved)
         assertEquals(setOf(0, 2), saved?.completedSectionIndices)
         assertEquals(ArticleStatus.PENDING, saved?.status)
         assertEquals(12, saved?.generatedCardCount)
+        assertEquals("deck-humanities-1", saved?.targetDeckId)
 
-        // Re-ingesting identical PENDING content preserves completed section progress
+        // Re-ingesting identical PENDING content preserves completed section progress and targetDeckId
         val unchanged = repository.ingestArticle(
             url = "https://example.com/book-chapters",
             title = "人文学概論",
             content = "第1章本文\n\n第2章本文",
         ).getOrThrow()
         assertEquals(setOf(0, 2), unchanged.completedSectionIndices)
+        assertEquals("deck-humanities-1", unchanged.targetDeckId)
 
-        // Re-ingesting modified content resets completed section progress
+        // Re-ingesting modified content resets completed section progress and targetDeckId
         val updated = repository.ingestArticle(
             url = "https://example.com/book-chapters",
             title = "人文学概論（改訂）",
             content = "改訂版の本文",
         ).getOrThrow()
         assertEquals(emptySet<Int>(), updated.completedSectionIndices)
+        assertEquals(null, updated.targetDeckId)
     }
 }

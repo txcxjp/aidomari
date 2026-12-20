@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -141,6 +141,14 @@ abstract class AidomariDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE source_articles ADD COLUMN target_deck_id TEXT",
+                )
+            }
+        }
+
         @Volatile
         private var instance: AidomariDatabase? = null
 
@@ -166,6 +174,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

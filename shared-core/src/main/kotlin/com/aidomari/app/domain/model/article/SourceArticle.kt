@@ -10,6 +10,7 @@ data class SourceArticle(
     val createdAt: Long = System.currentTimeMillis(),
     val generatedCardCount: Int = 0,
     val completedSectionIndices: Set<Int> = emptySet(),
+    val targetDeckId: String? = null,
 ) {
     companion object {
         fun encodeCompletedSectionIndices(indices: Set<Int>): String =

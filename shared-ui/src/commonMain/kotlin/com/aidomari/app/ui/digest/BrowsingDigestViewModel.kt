@@ -53,6 +53,10 @@ class BrowsingDigestViewModel(
         val modelName: String,
         val mode: CardExtractionMode,
         val targetSectionsCount: Int,
+        val targetSubjectId: String? = null,
+        val targetDeckId: String? = null,
+        val targetDeckName: String = "",
+        val studyDirection: StudyDirection = StudyDirection.DESCRIPTION_TO_TERM,
         var currentStepIndex: Int = 0,
         var totalSteps: Int = 0,
         var currentStepName: String? = null,
@@ -78,20 +82,28 @@ class BrowsingDigestViewModel(
                 Triple(articles, subjects, geminiConfig.isConfigured)
             }.collect { (articles, subjects, isConfigured) ->
                 _uiState.update { current ->
+                    val currentSelectedId = current.selectedSubjectId
+                    val wasRemoved = currentSelectedId != null &&
+                        current.subjects.any { it.id == currentSelectedId } &&
+                        subjects.none { it.id == currentSelectedId }
+                    val validSelectedSubjectId = if (wasRemoved) null else currentSelectedId
                     current.copy(
                         articles = articles,
                         pendingCount = articles.count { it.status == ArticleStatus.PENDING },
                         subjects = subjects,
                         isGeminiConfigured = isConfigured,
-                        selectedSubjectId = current.selectedSubjectId ?: subjects.firstOrNull()?.id,
+                        selectedSubjectId = validSelectedSubjectId,
                     )
                 }
-                maybeRestoreDraftFromStorage(articles)
+                maybeRestoreDraftFromStorage(articles, subjects)
             }
         }
     }
 
-    private fun maybeRestoreDraftFromStorage(articles: List<SourceArticle>) {
+    private suspend fun maybeRestoreDraftFromStorage(
+        articles: List<SourceArticle>,
+        subjects: List<Subject>,
+    ) {
         if (hasAttemptedDraftRestore || articles.isEmpty()) return
         val draft = draftStore?.loadDraft()
         hasAttemptedDraftRestore = true
@@ -108,13 +120,36 @@ class BrowsingDigestViewModel(
             state.partialRecoveryArticle == null
         if (!canRestore) return
 
+        val candidateDeckId = draft.targetDeckId ?: matchedArticle.targetDeckId
+        val existingDeck = candidateDeckId?.let { wordsRepository.getDeckById(it) }
+        val existingSubjectName = existingDeck?.let { deck ->
+            subjects.firstOrNull { it.id == deck.subjectId }?.name
+                ?: wordsRepository.getSubjectById(deck.subjectId)?.name
+        }
+        val restoredStudyDirection = draft.studyDirectionName?.let { name ->
+            runCatching { StudyDirection.valueOf(name) }.getOrNull()
+        } ?: existingDeck?.studyDirection ?: StudyDirection.DESCRIPTION_TO_TERM
+        val restoredSubjectId = existingDeck?.subjectId
+            ?: draft.targetSubjectId?.takeIf { id -> subjects.any { it.id == id } }
+        val restoredDeckName = existingDeck?.name
+            ?: draft.defaultDeckName.ifBlank {
+                matchedArticle.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+            }
+
         _uiState.update { current ->
             current.copy(
                 isPartialSectionGeneration = draft.isPartial,
                 partialRecoveryArticle = matchedArticle,
                 partialRecoveredCards = draft.cards,
                 partialRecoveredCompletedSectionIndices = draft.completedSectionIndices,
+                partialRecoveredDeckName = restoredDeckName,
                 partialRecoveryErrorMessage = "前回の作成が途中で終了しました（完了済みの ${draft.cards.size} 枚を復元できます）",
+                lockedTargetDeckId = existingDeck?.id,
+                lockedTargetDeckName = existingDeck?.name,
+                lockedTargetSubjectName = existingSubjectName,
+                selectedSubjectId = restoredSubjectId,
+                newDeckName = restoredDeckName,
+                selectedStudyDirection = restoredStudyDirection,
             )
         }
     }
@@ -161,33 +196,80 @@ class BrowsingDigestViewModel(
             return
         }
 
-        val sections = ArticleSectionParser.parse(article.title, article.extractedText)
-        if (sections.size >= 2) {
-            val validIndices = sections.map { it.index }.toSet()
-            val completedIndices = article.completedSectionIndices.intersect(validIndices)
-            val remainingNonFootnote = sections.filter { !it.isReferenceOrFootnote && it.index !in completedIndices }
-            val remainingAny = sections.filter { it.index !in completedIndices }
-            val defaultSelection = when {
-                remainingNonFootnote.isNotEmpty() -> remainingNonFootnote.map { it.index }.toSet()
-                remainingAny.isNotEmpty() -> remainingAny.map { it.index }.toSet()
-                else -> emptySet()
-            }
-            _uiState.update {
-                it.copy(
-                    selectedMode = mode,
-                    sectionPickerArticle = article,
-                    availableSections = sections,
-                    selectedSectionIndices = defaultSelection,
-                    completedSectionIndicesInPicker = completedIndices,
+        val targetDeckId = article.targetDeckId?.takeIf { it.isNotBlank() }
+        if (targetDeckId == null) {
+            openGenerationSetupDialog(
+                article = article,
+                mode = mode,
+                lockedDeck = null,
+                lockedSubjectName = null,
+            )
+        } else {
+            viewModelScope.launch {
+                val existingDeck = wordsRepository.getDeckById(targetDeckId)
+                val subjectName = existingDeck?.let { deck ->
+                    _uiState.value.subjects.firstOrNull { it.id == deck.subjectId }?.name
+                        ?: wordsRepository.getSubjectById(deck.subjectId)?.name
+                }
+                openGenerationSetupDialog(
+                    article = article,
+                    mode = mode,
+                    lockedDeck = existingDeck,
+                    lockedSubjectName = subjectName,
                 )
             }
+        }
+    }
+
+    private fun openGenerationSetupDialog(
+        article: SourceArticle,
+        mode: CardExtractionMode,
+        lockedDeck: Deck?,
+        lockedSubjectName: String?,
+    ) {
+        val sections = ArticleSectionParser.parse(article.title, article.extractedText)
+        val hasMultipleSections = sections.size >= 2
+        val validIndices = if (hasMultipleSections) sections.map { it.index }.toSet() else emptySet()
+        val completedIndices = if (hasMultipleSections) {
+            article.completedSectionIndices.intersect(validIndices)
         } else {
-            generateCards(article, mode)
+            emptySet()
+        }
+        val remainingSections = if (hasMultipleSections) {
+            sections.filter { it.index !in completedIndices }
+        } else {
+            emptyList()
+        }
+        val remainingNonFootnote = remainingSections.filter { !it.isReferenceOrFootnote }
+        val defaultSelection = when {
+            !hasMultipleSections -> emptySet()
+            remainingNonFootnote.isNotEmpty() -> remainingNonFootnote.map { it.index }.toSet()
+            remainingSections.isNotEmpty() -> remainingSections.map { it.index }.toSet()
+            else -> emptySet()
+        }
+        val defaultDeckName = lockedDeck?.name ?: article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+
+        _uiState.update {
+            it.copy(
+                selectedMode = mode,
+                sectionPickerArticle = article,
+                availableSections = if (hasMultipleSections) sections else emptyList(),
+                selectedSectionIndices = defaultSelection,
+                completedSectionIndicesInPicker = completedIndices,
+                lockedTargetDeckId = lockedDeck?.id,
+                lockedTargetDeckName = lockedDeck?.name,
+                lockedTargetSubjectName = lockedSubjectName,
+                selectedSubjectId = lockedDeck?.subjectId,
+                newDeckName = defaultDeckName,
+                selectedStudyDirection = lockedDeck?.studyDirection ?: StudyDirection.DESCRIPTION_TO_TERM,
+                errorMessage = null,
+            )
         }
     }
 
     fun toggleSectionSelection(sectionIndex: Int) {
         _uiState.update { state ->
+            if (sectionIndex in state.completedSectionIndicesInPicker) return@update state
             val updated = if (sectionIndex in state.selectedSectionIndices) {
                 state.selectedSectionIndices - sectionIndex
             } else {
@@ -200,7 +282,7 @@ class BrowsingDigestViewModel(
     fun selectAllSections(select: Boolean) {
         _uiState.update { state ->
             val updated = if (select) {
-                state.availableSections.map { it.index }.toSet()
+                state.visibleSectionsInPicker.map { it.index }.toSet()
             } else {
                 emptySet()
             }
@@ -210,14 +292,11 @@ class BrowsingDigestViewModel(
 
     fun selectRemainingSections() {
         _uiState.update { state ->
-            val completed = state.completedSectionIndicesInPicker
-            val remainingNonFootnote = state.availableSections.filter {
-                !it.isReferenceOrFootnote && it.index !in completed
-            }
-            val remainingAny = state.availableSections.filter { it.index !in completed }
+            val remaining = state.visibleSectionsInPicker
+            val remainingNonFootnote = remaining.filter { !it.isReferenceOrFootnote }
             val updated = when {
                 remainingNonFootnote.isNotEmpty() -> remainingNonFootnote.map { it.index }.toSet()
-                remainingAny.isNotEmpty() -> remainingAny.map { it.index }.toSet()
+                remaining.isNotEmpty() -> remaining.map { it.index }.toSet()
                 else -> emptySet()
             }
             state.copy(selectedSectionIndices = updated)
@@ -231,6 +310,9 @@ class BrowsingDigestViewModel(
                 availableSections = emptyList(),
                 selectedSectionIndices = emptySet(),
                 completedSectionIndicesInPicker = emptySet(),
+                lockedTargetDeckId = null,
+                lockedTargetDeckName = null,
+                lockedTargetSubjectName = null,
             )
         }
     }
@@ -238,24 +320,51 @@ class BrowsingDigestViewModel(
     fun generateSelectedSections() {
         val state = _uiState.value
         val article = state.sectionPickerArticle ?: return
-        val selectedSections = state.availableSections.filter { it.index in state.selectedSectionIndices }
-        if (selectedSections.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "セクションが選択されていません") }
-            return
+
+        val hasLockedDestination = !state.lockedTargetDeckId.isNullOrBlank()
+        if (!hasLockedDestination) {
+            if (state.selectedSubjectId.isNullOrBlank()) {
+                _uiState.update { it.copy(errorMessage = "保存先の科目を選択してください") }
+                return
+            }
+            if (state.newDeckName.isBlank()) {
+                _uiState.update { it.copy(errorMessage = "デッキ名を入力してください") }
+                return
+            }
         }
-        val requiredIndices = state.availableSections
-            .filter { !it.isReferenceOrFootnote }
-            .map { it.index }
-            .toSet()
-            .ifEmpty { state.availableSections.map { it.index }.toSet() }
-        val projectedCompleted = state.completedSectionIndicesInPicker + selectedSections.map { it.index }
-        val isSubset = !requiredIndices.all { it in projectedCompleted }
+
+        val hasMultipleSections = state.availableSections.size >= 2
+        val selectedSections: List<ArticleSection>?
+        val isSubset: Boolean
+        if (hasMultipleSections) {
+            val filtered = state.visibleSectionsInPicker.filter { it.index in state.selectedSectionIndices }
+            if (filtered.isEmpty()) {
+                _uiState.update { it.copy(errorMessage = "セクションが選択されていません") }
+                return
+            }
+            val requiredIndices = state.availableSections
+                .filter { !it.isReferenceOrFootnote }
+                .map { it.index }
+                .toSet()
+                .ifEmpty { state.availableSections.map { it.index }.toSet() }
+            val projectedCompleted = state.completedSectionIndicesInPicker + filtered.map { it.index }
+            selectedSections = filtered
+            isSubset = !requiredIndices.all { it in projectedCompleted }
+        } else {
+            selectedSections = null
+            isSubset = false
+        }
+
+        val configuredDeckName = state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
+            ?: state.newDeckName.trim()
+
         _uiState.update {
             it.copy(
                 sectionPickerArticle = null,
                 availableSections = emptyList(),
                 selectedSectionIndices = emptySet(),
                 completedSectionIndicesInPicker = emptySet(),
+                newDeckName = configuredDeckName,
             )
         }
         launchCardGeneration(
@@ -263,15 +372,27 @@ class BrowsingDigestViewModel(
             mode = state.selectedMode,
             sections = selectedSections,
             isPartialSubset = isSubset,
+            targetSubjectId = state.selectedSubjectId,
+            targetDeckId = state.lockedTargetDeckId,
+            targetDeckName = configuredDeckName,
+            studyDirection = state.selectedStudyDirection,
         )
     }
 
     fun generateCards(article: SourceArticle, mode: CardExtractionMode = _uiState.value.selectedMode) {
+        val currentState = _uiState.value
+        val configuredDeckName = currentState.newDeckName.trim().ifBlank {
+            article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+        }
         launchCardGeneration(
             article = article,
             mode = mode,
             sections = null,
             isPartialSubset = false,
+            targetSubjectId = currentState.selectedSubjectId,
+            targetDeckId = article.targetDeckId,
+            targetDeckName = configuredDeckName,
+            studyDirection = currentState.selectedStudyDirection,
         )
     }
 
@@ -280,6 +401,10 @@ class BrowsingDigestViewModel(
         mode: CardExtractionMode,
         sections: List<ArticleSection>?,
         isPartialSubset: Boolean,
+        targetSubjectId: String? = _uiState.value.selectedSubjectId,
+        targetDeckId: String? = _uiState.value.lockedTargetDeckId,
+        targetDeckName: String = _uiState.value.newDeckName.trim(),
+        studyDirection: StudyDirection = _uiState.value.selectedStudyDirection,
     ) {
         if (_uiState.value.isGenerating) return
         val config = geminiPreferences.config.value
@@ -293,11 +418,18 @@ class BrowsingDigestViewModel(
         latestPartialCards = emptyList()
         latestCompletedSectionIndices = emptySet()
         draftStore?.clearDraft()
+        val resolvedDeckName = targetDeckName.ifBlank {
+            article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+        }
         val generationContext = ActiveGenerationContext(
             articleTitle = article.title.ifBlank { "無題の記事" },
             modelName = config.modelName,
             mode = mode,
             targetSectionsCount = sections?.size ?: 1,
+            targetSubjectId = targetSubjectId,
+            targetDeckId = targetDeckId,
+            targetDeckName = resolvedDeckName,
+            studyDirection = studyDirection,
         )
         activeGenerationContext = generationContext
         _uiState.update {
@@ -312,6 +444,7 @@ class BrowsingDigestViewModel(
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
                 partialRecoveredCompletedSectionIndices = emptySet(),
+                partialRecoveredDeckName = "",
                 partialRecoveryErrorMessage = null,
                 errorMessage = null,
             )
@@ -337,6 +470,10 @@ class BrowsingDigestViewModel(
                                     cards = latestPartialCards,
                                     completedSectionIndices = latestCompletedSectionIndices,
                                     isPartial = true,
+                                    defaultDeckName = generationContext.targetDeckName,
+                                    targetSubjectId = generationContext.targetSubjectId,
+                                    targetDeckId = generationContext.targetDeckId,
+                                    studyDirectionName = generationContext.studyDirection.name,
                                 ),
                             )
                         }
@@ -392,7 +529,9 @@ class BrowsingDigestViewModel(
                     latestPartialCards = emptyList()
                     latestCompletedSectionIndices = emptySet()
                     val completedSectionIndices = sections?.map { it.index }?.toSet().orEmpty()
-                    val defaultDeckName = buildDefaultDeckName(article, sections, isPartialSubset)
+                    val resolvedName = generationContext.targetDeckName.ifBlank {
+                        article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+                    }
                     if (proposals.isNotEmpty()) {
                         draftStore?.saveDraft(
                             CardGenerationDraft(
@@ -401,7 +540,10 @@ class BrowsingDigestViewModel(
                                 cards = proposals,
                                 completedSectionIndices = completedSectionIndices,
                                 isPartial = isPartialSubset,
-                                defaultDeckName = defaultDeckName,
+                                defaultDeckName = resolvedName,
+                                targetSubjectId = generationContext.targetSubjectId,
+                                targetDeckId = generationContext.targetDeckId,
+                                studyDirectionName = generationContext.studyDirection.name,
                             ),
                         )
                     } else {
@@ -410,8 +552,9 @@ class BrowsingDigestViewModel(
                     presentReviewCandidates(
                         article = article,
                         proposals = proposals,
-                        defaultDeckName = defaultDeckName,
+                        defaultDeckName = resolvedName,
                         completedSectionIndices = completedSectionIndices,
+                        studyDirection = generationContext.studyDirection,
                     )
                     if (proposals.isNotEmpty()) {
                         notificationController?.onGenerationCompleted(article.title, proposals.size)
@@ -454,6 +597,10 @@ class BrowsingDigestViewModel(
                                 cards = partialCards,
                                 completedSectionIndices = partialCompletedIndices,
                                 isPartial = true,
+                                defaultDeckName = generationContext.targetDeckName,
+                                targetSubjectId = generationContext.targetSubjectId,
+                                targetDeckId = generationContext.targetDeckId,
+                                studyDirectionName = generationContext.studyDirection.name,
                             ),
                         )
                         _uiState.update {
@@ -466,6 +613,7 @@ class BrowsingDigestViewModel(
                                 partialRecoveryArticle = article,
                                 partialRecoveredCards = partialCards,
                                 partialRecoveredCompletedSectionIndices = partialCompletedIndices,
+                                partialRecoveredDeckName = generationContext.targetDeckName,
                                 partialRecoveryErrorMessage = errorMsg,
                             )
                         }
@@ -523,6 +671,9 @@ class BrowsingDigestViewModel(
         val article = state.articles.firstOrNull { it.id == state.generatingArticleId }
         val displayTitle = generationContext?.articleTitle ?: article?.title?.ifBlank { "無題の記事" } ?: "無題の記事"
         if (recovered.isNotEmpty() && article != null) {
+            val savedDeckName = generationContext?.targetDeckName?.ifBlank { null }
+                ?: state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
+                ?: state.newDeckName.trim().ifBlank { article.title.trim().take(24).ifBlank { "閲覧記事デッキ" } }
             draftStore?.saveDraft(
                 CardGenerationDraft(
                     articleId = article.id,
@@ -530,6 +681,10 @@ class BrowsingDigestViewModel(
                     cards = recovered,
                     completedSectionIndices = recoveredSectionIndices,
                     isPartial = true,
+                    defaultDeckName = savedDeckName,
+                    targetSubjectId = generationContext?.targetSubjectId ?: state.selectedSubjectId,
+                    targetDeckId = generationContext?.targetDeckId ?: state.lockedTargetDeckId,
+                    studyDirectionName = (generationContext?.studyDirection ?: state.selectedStudyDirection).name,
                 ),
             )
             _uiState.update {
@@ -542,6 +697,7 @@ class BrowsingDigestViewModel(
                     partialRecoveryArticle = article,
                     partialRecoveredCards = recovered,
                     partialRecoveredCompletedSectionIndices = recoveredSectionIndices,
+                    partialRecoveredDeckName = savedDeckName,
                     partialRecoveryErrorMessage = "処理を中止しました（完了済みの ${recovered.size} 問を保持しています）",
                 )
             }
@@ -644,12 +800,16 @@ class BrowsingDigestViewModel(
             dismissPartialRecovery()
             return
         }
-        val defaultDeckName = article.title.take(20).trim().ifBlank { "閲覧記事デッキ" }
+        val resolvedDeckName = state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
+            ?: state.partialRecoveredDeckName.takeIf { it.isNotBlank() }
+            ?: state.newDeckName.trim().takeIf { it.isNotBlank() }
+            ?: article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
         _uiState.update {
             it.copy(
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
                 partialRecoveredCompletedSectionIndices = emptySet(),
+                partialRecoveredDeckName = "",
                 partialRecoveryErrorMessage = null,
                 isPartialSectionGeneration = true,
             )
@@ -657,8 +817,9 @@ class BrowsingDigestViewModel(
         presentReviewCandidates(
             article = article,
             proposals = recovered,
-            defaultDeckName = "$defaultDeckName (途中保存)",
+            defaultDeckName = resolvedDeckName,
             completedSectionIndices = recoveredSectionIndices,
+            studyDirection = state.selectedStudyDirection,
         )
     }
 
@@ -669,9 +830,13 @@ class BrowsingDigestViewModel(
                 partialRecoveryArticle = null,
                 partialRecoveredCards = emptyList(),
                 partialRecoveredCompletedSectionIndices = emptySet(),
+                partialRecoveredDeckName = "",
                 partialRecoveryErrorMessage = null,
                 isPartialSectionGeneration = false,
                 pendingCompletedSectionIndices = emptySet(),
+                lockedTargetDeckId = null,
+                lockedTargetDeckName = null,
+                lockedTargetSubjectName = null,
             )
         }
     }
@@ -681,6 +846,7 @@ class BrowsingDigestViewModel(
         proposals: List<GeneratedCardProposal>,
         defaultDeckName: String,
         completedSectionIndices: Set<Int> = emptySet(),
+        studyDirection: StudyDirection = _uiState.value.selectedStudyDirection,
     ) {
         val candidates = proposals.map { proposal ->
             CardCandidateItem(
@@ -702,23 +868,9 @@ class BrowsingDigestViewModel(
                 candidateCards = candidates,
                 pendingCompletedSectionIndices = completedSectionIndices,
                 newDeckName = defaultDeckName,
-                selectedStudyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+                selectedStudyDirection = studyDirection,
                 errorMessage = if (candidates.isEmpty()) "カード候補を作成できませんでした。本文が短すぎる可能性があります。" else null,
             )
-        }
-    }
-
-    private fun buildDefaultDeckName(
-        article: SourceArticle,
-        sections: List<ArticleSection>?,
-        isPartialSubset: Boolean,
-    ): String {
-        val baseTitle = article.title.trim().ifBlank { "閲覧記事デッキ" }
-        return if (isPartialSubset && sections != null && sections.size == 1) {
-            val sectionShort = sections.first().title.take(16).trim()
-            "${baseTitle.take(14)}・$sectionShort".take(28)
-        } else {
-            baseTitle.take(24)
         }
     }
 
@@ -756,6 +908,9 @@ class BrowsingDigestViewModel(
                 candidateCards = emptyList(),
                 isPartialSectionGeneration = false,
                 pendingCompletedSectionIndices = emptySet(),
+                lockedTargetDeckId = null,
+                lockedTargetDeckName = null,
+                lockedTargetSubjectName = null,
             )
         }
     }
@@ -772,39 +927,58 @@ class BrowsingDigestViewModel(
 
         viewModelScope.launch {
             try {
-                // 1. 対象の Subject を特定または新規作成
-                val todayStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
-                var targetSubjectId = state.selectedSubjectId
+                val latestArticle = sourceArticleRepository.getArticleById(article.id) ?: article
+                val lockedDeckId = state.lockedTargetDeckId ?: latestArticle.targetDeckId
+                val existingTargetDeck = lockedDeckId?.let { wordsRepository.getDeckById(it) }
 
-                if (targetSubjectId == null && createNewSubjectIfNone) {
-                    val newSubject = Subject(
-                        id = UUID.randomUUID().toString(),
-                        name = "Web閲覧学習 ($todayStr)",
-                        ttsLanguage = "ja",
+                val deckId: String
+                val deckName: String
+                val startOrderIndex: Int
+                val isAppending: Boolean
+
+                if (existingTargetDeck != null) {
+                    deckId = existingTargetDeck.id
+                    deckName = existingTargetDeck.name
+                    val existingCards = wordsRepository.getCardsByDeckSync(deckId)
+                    startOrderIndex = (existingCards.maxOfOrNull { it.orderIndex } ?: -1) + 1
+                    isAppending = true
+                } else {
+                    // 1. 対象の Subject を特定または新規作成
+                    val todayStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+                    var targetSubjectId = state.selectedSubjectId
+
+                    if (targetSubjectId == null && createNewSubjectIfNone) {
+                        val newSubject = Subject(
+                            id = UUID.randomUUID().toString(),
+                            name = "Web閲覧学習 ($todayStr)",
+                            ttsLanguage = "ja",
+                        )
+                        wordsRepository.saveSubject(newSubject)
+                        targetSubjectId = newSubject.id
+                    }
+
+                    if (targetSubjectId == null) {
+                        _uiState.update { it.copy(errorMessage = "登録先の科目がありません") }
+                        return@launch
+                    }
+
+                    // 2. Deck を新規作成
+                    deckName = state.newDeckName.trim().ifBlank {
+                        article.title.take(24).ifBlank { "閲覧デッキ ($todayStr)" }
+                    }
+                    deckId = UUID.randomUUID().toString()
+                    val deck = Deck(
+                        id = deckId,
+                        subjectId = targetSubjectId,
+                        name = deckName,
+                        splitSize = 50,
+                        autoContinue = true,
+                        studyDirection = state.selectedStudyDirection,
                     )
-                    wordsRepository.saveSubject(newSubject)
-                    targetSubjectId = newSubject.id
+                    wordsRepository.saveDeck(deck)
+                    startOrderIndex = 0
+                    isAppending = false
                 }
-
-                if (targetSubjectId == null) {
-                    _uiState.update { it.copy(errorMessage = "登録先の科目がありません") }
-                    return@launch
-                }
-
-                // 2. Deck を作成または特定
-                val deckName = state.newDeckName.ifBlank {
-                    article.title.take(24).ifBlank { "閲覧デッキ ($todayStr)" }
-                }
-                val deckId = UUID.randomUUID().toString()
-                val deck = Deck(
-                    id = deckId,
-                    subjectId = targetSubjectId,
-                    name = deckName,
-                    splitSize = 50,
-                    autoContinue = true,
-                    studyDirection = state.selectedStudyDirection,
-                )
-                wordsRepository.saveDeck(deck)
 
                 // 3. Card 群を作成して保存
                 val now = System.currentTimeMillis()
@@ -815,14 +989,14 @@ class BrowsingDigestViewModel(
                         term = candidate.term.trim(),
                         description = candidate.description.trim(),
                         userSupplement = candidate.supplement.trim(),
-                        orderIndex = index,
+                        orderIndex = startOrderIndex + index,
                         createdAt = now,
                     )
                 }
                 wordsRepository.saveCards(cards)
 
-                // 4. SourceArticle のステータスとセクション進捗を更新
-                val latestArticle = sourceArticleRepository.getArticleById(article.id) ?: article
+                // 4. SourceArticle のステータスとセクション進捗・保存先デッキIDを更新
+                val actionVerb = if (isAppending) "追加" else "登録"
                 val allSections = ArticleSectionParser.parse(latestArticle.title, latestArticle.extractedText)
                 val completionMsg = if (allSections.size >= 2 && state.pendingCompletedSectionIndices.isNotEmpty()) {
                     val validIndices = allSections.map { it.index }.toSet()
@@ -841,25 +1015,36 @@ class BrowsingDigestViewModel(
                         completedSectionIndices = mergedCompleted,
                         status = nextStatus,
                         cardCount = totalCardCount,
+                        targetDeckId = deckId,
                     )
                     if (allRequiredCompleted) {
-                        "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                        "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました！"
                     } else {
                         val completedRequiredCount = requiredIndices.count { it in mergedCompleted }
-                        "「$deckName」に ${cards.size} 枚のカードを登録しました（$completedRequiredCount/${requiredIndices.size}セクション作成済み・続きは一覧から再開できます）"
+                        "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました（$completedRequiredCount/${requiredIndices.size}セクション作成済み・続きは一覧から再開できます）"
                     }
                 } else {
                     if (!state.isPartialSectionGeneration) {
-                        sourceArticleRepository.updateArticleStatus(
+                        sourceArticleRepository.updateCompletedSectionIndices(
                             id = latestArticle.id,
+                            completedSectionIndices = latestArticle.completedSectionIndices,
                             status = ArticleStatus.GENERATED,
                             cardCount = latestArticle.generatedCardCount + cards.size,
+                            targetDeckId = deckId,
+                        )
+                    } else {
+                        sourceArticleRepository.updateCompletedSectionIndices(
+                            id = latestArticle.id,
+                            completedSectionIndices = latestArticle.completedSectionIndices,
+                            status = ArticleStatus.PENDING,
+                            cardCount = latestArticle.generatedCardCount + cards.size,
+                            targetDeckId = deckId,
                         )
                     }
                     if (state.isPartialSectionGeneration) {
-                        "「$deckName」に ${cards.size} 枚のカードを登録しました（残りのセクション向けに記事は一覧に残しています）"
+                        "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました（残りのセクション向けに記事は一覧に残しています）"
                     } else {
-                        "「$deckName」に ${cards.size} 枚のカードを登録しました！"
+                        "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました！"
                     }
                 }
 
@@ -872,6 +1057,9 @@ class BrowsingDigestViewModel(
                         candidateCards = emptyList(),
                         isPartialSectionGeneration = false,
                         pendingCompletedSectionIndices = emptySet(),
+                        lockedTargetDeckId = null,
+                        lockedTargetDeckName = null,
+                        lockedTargetSubjectName = null,
                         successMessage = completionMsg,
                     )
                 }

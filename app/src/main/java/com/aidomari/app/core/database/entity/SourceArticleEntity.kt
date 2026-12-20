@@ -30,6 +30,8 @@ data class SourceArticleEntity(
     val generatedCardCount: Int = 0,
     @ColumnInfo(name = "completed_section_indices", defaultValue = "")
     val completedSectionIndices: String = "",
+    @ColumnInfo(name = "target_deck_id")
+    val targetDeckId: String? = null,
 ) {
     fun toDomain(): SourceArticle = SourceArticle(
         id = id,
@@ -45,6 +47,7 @@ data class SourceArticleEntity(
         createdAt = createdAt,
         generatedCardCount = generatedCardCount,
         completedSectionIndices = SourceArticle.decodeCompletedSectionIndices(completedSectionIndices),
+        targetDeckId = targetDeckId,
     )
 
     companion object {
@@ -58,6 +61,7 @@ data class SourceArticleEntity(
             createdAt = domain.createdAt,
             generatedCardCount = domain.generatedCardCount,
             completedSectionIndices = SourceArticle.encodeCompletedSectionIndices(domain.completedSectionIndices),
+            targetDeckId = domain.targetDeckId,
         )
     }
 }

@@ -102,6 +102,7 @@ class DesktopSourceArticleRepository(
                     createdAt = now,
                     status = ArticleStatus.PENDING,
                     completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else emptySet(),
+                    targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
                 )
             } else {
                 SourceArticle(
@@ -114,15 +115,16 @@ class DesktopSourceArticleRepository(
                     createdAt = now,
                     generatedCardCount = 0,
                     completedSectionIndices = emptySet(),
+                    targetDeckId = null,
                 )
             }
 
             conn.prepareStatement(
                 """
                 INSERT INTO source_articles (
-                    id, url, title, domain, extracted_text, status, created_at, generated_card_count, completed_section_indices
+                    id, url, title, domain, extracted_text, status, created_at, generated_card_count, completed_section_indices, target_deck_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     url = excluded.url,
                     title = excluded.title,
@@ -131,7 +133,8 @@ class DesktopSourceArticleRepository(
                     status = excluded.status,
                     created_at = excluded.created_at,
                     generated_card_count = excluded.generated_card_count,
-                    completed_section_indices = excluded.completed_section_indices
+                    completed_section_indices = excluded.completed_section_indices,
+                    target_deck_id = excluded.target_deck_id
                 """.trimIndent(),
             ).use { ps ->
                 ps.setString(1, articleToSave.id)
@@ -143,6 +146,11 @@ class DesktopSourceArticleRepository(
                 ps.setLong(7, articleToSave.createdAt)
                 ps.setInt(8, articleToSave.generatedCardCount)
                 ps.setString(9, SourceArticle.encodeCompletedSectionIndices(articleToSave.completedSectionIndices))
+                if (articleToSave.targetDeckId != null) {
+                    ps.setString(10, articleToSave.targetDeckId)
+                } else {
+                    ps.setNull(10, java.sql.Types.VARCHAR)
+                }
                 ps.executeUpdate()
             }
 
@@ -168,15 +176,21 @@ class DesktopSourceArticleRepository(
         completedSectionIndices: Set<Int>,
         status: ArticleStatus,
         cardCount: Int,
+        targetDeckId: String?,
     ) {
         db.write { conn ->
             conn.prepareStatement(
-                "UPDATE source_articles SET completed_section_indices = ?, status = ?, generated_card_count = ? WHERE id = ?",
+                "UPDATE source_articles SET completed_section_indices = ?, status = ?, generated_card_count = ?, target_deck_id = ? WHERE id = ?",
             ).use { ps ->
                 ps.setString(1, SourceArticle.encodeCompletedSectionIndices(completedSectionIndices))
                 ps.setString(2, status.name)
                 ps.setInt(3, cardCount)
-                ps.setString(4, id)
+                if (targetDeckId != null) {
+                    ps.setString(4, targetDeckId)
+                } else {
+                    ps.setNull(4, java.sql.Types.VARCHAR)
+                }
+                ps.setString(5, id)
                 ps.executeUpdate()
             }
         }
@@ -260,5 +274,6 @@ class DesktopSourceArticleRepository(
         completedSectionIndices = SourceArticle.decodeCompletedSectionIndices(
             getString("completed_section_indices"),
         ),
+        targetDeckId = getString("target_deck_id")?.takeIf { it.isNotBlank() },
     )
 }

@@ -145,6 +145,9 @@ fun BrowsingDigestScreen(
             subjects = uiState.subjects,
             selectedSubjectId = uiState.selectedSubjectId,
             newDeckName = uiState.newDeckName,
+            lockedTargetDeckId = uiState.lockedTargetDeckId,
+            lockedTargetDeckName = uiState.lockedTargetDeckName,
+            lockedTargetSubjectName = uiState.lockedTargetSubjectName,
             onSubjectSelect = { viewModel.selectSubject(it) },
             onCreateSubject = { viewModel.createSubject(it) },
             onDeckNameChange = { viewModel.updateNewDeckName(it) },
@@ -274,13 +277,6 @@ fun BrowsingDigestScreen(
                 }
             }
 
-            // 抽出モードセレクター
-            ExtractionModeSelectorBar(
-                selectedMode = uiState.selectedMode,
-                onSelectMode = { viewModel.selectMode(it) },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-
             // 記事リスト
             val articles = uiState.filteredArticles
             if (articles.isEmpty()) {
@@ -350,17 +346,29 @@ fun BrowsingDigestScreen(
         )
     }
 
-    // 章・セクション選択ダイアログ
+    // カード作成の設定ダイアログ（抽出モード・保存先・未作成セクション選択）
     val pickerArticle = uiState.sectionPickerArticle
-    if (pickerArticle != null && uiState.availableSections.isNotEmpty()) {
+    if (pickerArticle != null) {
         SectionSelectionDialog(
             articleTitle = pickerArticle.title,
+            selectedMode = uiState.selectedMode,
+            onSelectMode = { viewModel.selectMode(it) },
+            subjects = uiState.subjects,
+            selectedSubjectId = uiState.selectedSubjectId,
+            newDeckName = uiState.newDeckName,
+            selectedStudyDirection = uiState.selectedStudyDirection,
+            lockedTargetDeckId = uiState.lockedTargetDeckId,
+            lockedTargetDeckName = uiState.lockedTargetDeckName,
+            lockedTargetSubjectName = uiState.lockedTargetSubjectName,
+            onSubjectSelect = { viewModel.selectSubject(it) },
+            onCreateSubject = { viewModel.createSubject(it) },
+            onDeckNameChange = { viewModel.updateNewDeckName(it) },
+            onStudyDirectionSelect = { viewModel.selectStudyDirection(it) },
             sections = uiState.availableSections,
             selectedIndices = uiState.selectedSectionIndices,
             completedIndices = uiState.completedSectionIndicesInPicker,
             onToggleSection = { viewModel.toggleSectionSelection(it) },
             onSelectAll = { viewModel.selectAllSections(it) },
-            onSelectRemaining = { viewModel.selectRemainingSections() },
             onConfirm = { viewModel.generateSelectedSections() },
             onDismiss = { viewModel.dismissSectionPicker() },
         )
@@ -760,6 +768,9 @@ fun CardReviewDialog(
     subjects: List<com.aidomari.app.domain.model.Subject>,
     selectedSubjectId: String?,
     newDeckName: String,
+    lockedTargetDeckId: String? = null,
+    lockedTargetDeckName: String? = null,
+    lockedTargetSubjectName: String? = null,
     onSubjectSelect: (String) -> Unit,
     onCreateSubject: (String) -> Unit = {},
     onDeckNameChange: (String) -> Unit,
@@ -774,6 +785,12 @@ fun CardReviewDialog(
     onStudyDirectionSelect: (StudyDirection) -> Unit = {},
 ) {
     val selectedCount = candidates.count { it.isSelected }
+    val isLockedAppend = !lockedTargetDeckId.isNullOrBlank()
+    val resolvedSubjectName = lockedTargetSubjectName
+        ?: subjects.firstOrNull { it.id == selectedSubjectId }?.name
+    val resolvedDeckName = lockedTargetDeckName?.takeIf { it.isNotBlank() } ?: newDeckName.trim()
+    val hasConfiguredDestination = isLockedAppend || (!resolvedSubjectName.isNullOrBlank() && resolvedDeckName.isNotBlank())
+    val canSave = selectedCount > 0 && hasConfiguredDestination
     var isSubjectDropdownExpanded by remember { mutableStateOf(false) }
     var showCreateSubjectDialog by remember { mutableStateOf(false) }
     var newSubjectNameInput by remember { mutableStateOf("") }
@@ -838,97 +855,135 @@ fun CardReviewDialog(
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                // 保存先設定セクション
-                Text("保存先設定", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // 科目選択ドロップダウン
-                    ExposedDropdownMenuBox(
-                        expanded = isSubjectDropdownExpanded,
-                        onExpandedChange = { isSubjectDropdownExpanded = it },
-                        modifier = Modifier.weight(1f),
+                if (hasConfiguredDestination) {
+                    val destinationLabel = if (isLockedAppend) "追加先のデッキ（固定）" else "登録先のデッキ"
+                    val destinationPath = listOfNotNull(
+                        resolvedSubjectName?.takeIf { it.isNotBlank() },
+                        resolvedDeckName.takeIf { it.isNotBlank() },
+                    ).joinToString(" / ")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        val currentSubjectName = subjects.firstOrNull { it.id == selectedSubjectId }?.name ?: "新規科目を作成"
-                        OutlinedTextField(
-                            value = currentSubjectName,
-                            onValueChange = {},
-                            readOnly = true,
-                            textStyle = TextStyle(fontSize = 13.sp),
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isSubjectDropdownExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                            label = { Text("科目", fontSize = 10.sp) },
-                            singleLine = true,
+                        Text(
+                            text = destinationLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        ExposedDropdownMenu(
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = destinationPath,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    // フォールバック: 旧ドラフト復元などで保存先が未確定な場合のみ選択欄を表示
+                    Text("保存先設定", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ExposedDropdownMenuBox(
                             expanded = isSubjectDropdownExpanded,
-                            onDismissRequest = { isSubjectDropdownExpanded = false },
+                            onExpandedChange = { isSubjectDropdownExpanded = it },
+                            modifier = Modifier.weight(1f),
                         ) {
-                            subjects.forEach { sub ->
+                            val currentSubjectName = subjects.firstOrNull { it.id == selectedSubjectId }?.name.orEmpty()
+                            OutlinedTextField(
+                                value = currentSubjectName,
+                                onValueChange = {},
+                                readOnly = true,
+                                placeholder = { Text("科目を選択", fontSize = 12.sp) },
+                                textStyle = TextStyle(fontSize = 13.sp),
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isSubjectDropdownExpanded) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                label = { Text("科目", fontSize = 10.sp) },
+                                singleLine = true,
+                            )
+                            ExposedDropdownMenu(
+                                expanded = isSubjectDropdownExpanded,
+                                onDismissRequest = { isSubjectDropdownExpanded = false },
+                            ) {
+                                subjects.forEach { sub ->
+                                    DropdownMenuItem(
+                                        text = { Text(sub.name) },
+                                        onClick = {
+                                            onSubjectSelect(sub.id)
+                                            isSubjectDropdownExpanded = false
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text(sub.name) },
+                                    text = {
+                                        Text(
+                                            text = "＋ 新規科目を作成...",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    },
                                     onClick = {
-                                        onSubjectSelect(sub.id)
                                         isSubjectDropdownExpanded = false
+                                        newSubjectNameInput = ""
+                                        showCreateSubjectDialog = true
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "＋ 新規科目を作成...",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                },
-                                onClick = {
-                                    isSubjectDropdownExpanded = false
-                                    newSubjectNameInput = ""
-                                    showCreateSubjectDialog = true
-                                },
-                            )
                         }
+
+                        OutlinedTextField(
+                            value = newDeckName,
+                            onValueChange = onDeckNameChange,
+                            textStyle = TextStyle(fontSize = 13.sp),
+                            label = { Text("デッキ名", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.2f),
+                        )
                     }
 
-                    // デッキ名
-                    OutlinedTextField(
-                        value = newDeckName,
-                        onValueChange = onDeckNameChange,
-                        textStyle = TextStyle(fontSize = 13.sp),
-                        label = { Text("デッキ名", fontSize = 10.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.2f),
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "出題の向き",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    StudyDirectionSelector(
+                        selected = selectedStudyDirection,
+                        onSelect = onStudyDirectionSelect,
+                    )
+
+                    Spacer(Modifier.height(10.dp))
                 }
-
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "出題の向き",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                StudyDirectionSelector(
-                    selected = selectedStudyDirection,
-                    onSelect = onStudyDirectionSelect,
-                )
-
-                Spacer(Modifier.height(10.dp))
 
                 // 承認・保存ボタン
                 Button(
                     onClick = onSave,
-                    enabled = selectedCount > 0,
+                    enabled = canSave,
                     modifier = Modifier.fillMaxWidth().height(44.dp),
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("${selectedCount}枚のカードをデッキに登録", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isLockedAppend) {
+                            "${selectedCount}枚のカードをデッキに追加"
+                        } else {
+                            "${selectedCount}枚のカードをデッキに登録"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         },
@@ -1215,22 +1270,45 @@ private fun CandidateCardEditDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SectionSelectionDialog(
     articleTitle: String,
+    selectedMode: CardExtractionMode,
+    onSelectMode: (CardExtractionMode) -> Unit,
+    subjects: List<com.aidomari.app.domain.model.Subject>,
+    selectedSubjectId: String?,
+    newDeckName: String,
+    selectedStudyDirection: StudyDirection,
+    lockedTargetDeckId: String? = null,
+    lockedTargetDeckName: String? = null,
+    lockedTargetSubjectName: String? = null,
+    onSubjectSelect: (String) -> Unit,
+    onCreateSubject: (String) -> Unit,
+    onDeckNameChange: (String) -> Unit,
+    onStudyDirectionSelect: (StudyDirection) -> Unit,
     sections: List<ArticleSection>,
     selectedIndices: Set<Int>,
     completedIndices: Set<Int> = emptySet(),
     onToggleSection: (Int) -> Unit,
     onSelectAll: (Boolean) -> Unit,
-    onSelectRemaining: () -> Unit = {},
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val selectedSections = sections.filter { it.index in selectedIndices }
+    val hasMultipleSections = sections.size >= 2
+    val visibleSections = sections.filter { it.index !in completedIndices }
+    val selectedSections = visibleSections.filter { it.index in selectedIndices }
     val totalSelectedChars = selectedSections.sumOf { it.charCount }
     val completedCount = sections.count { it.index in completedIndices }
-    val remainingCount = (sections.size - completedCount).coerceAtLeast(0)
+
+    val isLockedAppend = !lockedTargetDeckId.isNullOrBlank()
+    val hasValidDestination = isLockedAppend || (!selectedSubjectId.isNullOrBlank() && newDeckName.isNotBlank())
+    val hasValidSections = !hasMultipleSections || selectedSections.isNotEmpty()
+    val canConfirm = hasValidDestination && hasValidSections
+
+    var isSubjectDropdownExpanded by remember { mutableStateOf(false) }
+    var showCreateSubjectDialog by remember { mutableStateOf(false) }
+    var newSubjectNameInput by remember { mutableStateOf("") }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1239,14 +1317,15 @@ fun SectionSelectionDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .padding(vertical = 24.dp),
+                .heightIn(max = 680.dp)
+                .padding(vertical = 20.dp),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                    text = "セクションを選んで作成",
+                    text = if (isLockedAppend || completedCount > 0) "続きのカード作成設定" else "カード作成の設定",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1259,128 +1338,281 @@ fun SectionSelectionDialog(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (completedCount > 0) {
-                        "${sections.size}個のセクション（${completedCount}件作成済み・残り${remainingCount}件）。未作成のセクションを選択しています。"
-                    } else {
-                        "${sections.size}個のセクションに分かれています。作成した章ごとに順次デッキへ登録できます。"
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
 
                 Spacer(Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${selectedSections.size}/${sections.size}件・約${totalSelectedChars}文字",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row {
-                        if (completedCount > 0) {
-                            TextButton(
-                                onClick = onSelectRemaining,
-                                modifier = Modifier.height(32.dp),
-                            ) {
-                                Text("未作成のみ", fontSize = 11.sp)
-                            }
-                        }
-                        TextButton(
-                            onClick = { onSelectAll(true) },
-                            modifier = Modifier.height(32.dp),
-                        ) {
-                            Text(if (completedCount > 0) "すべて" else "すべて選択", fontSize = 11.sp)
-                        }
-                        TextButton(
-                            onClick = { onSelectAll(false) },
-                            modifier = Modifier.height(32.dp),
-                        ) {
-                            Text("解除", fontSize = 11.sp)
-                        }
-                    }
-                }
-
-                HorizontalDivider()
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 340.dp),
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(sections, key = { it.index }) { section ->
-                        val isSelected = section.index in selectedIndices
-                        val isCompleted = section.index in completedIndices
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onToggleSection(section.index) }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { onToggleSection(section.index) },
+                    // 1. 抽出モード
+                    item(key = "mode_selector") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "抽出モード",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            ExtractionModeSelectorBar(
+                                selectedMode = selectedMode,
+                                onSelectMode = onSelectMode,
+                            )
+                        }
+                    }
+
+                    // 2. 保存先設定（レジューム時は元デッキに固定、初回は科目未選択から明示選択）
+                    item(key = "destination_config") {
+                        if (isLockedAppend) {
+                            val destinationPath = listOfNotNull(
+                                lockedTargetSubjectName?.takeIf { it.isNotBlank() },
+                                lockedTargetDeckName?.takeIf { it.isNotBlank() },
+                            ).joinToString(" / ")
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
                                 Text(
-                                    text = section.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isCompleted && !isSelected) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
+                                    text = "追加先のデッキ（固定）",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = destinationPath,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "前回作成したデッキへそのまま追記されます。",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "保存先",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                ExposedDropdownMenuBox(
+                                    expanded = isSubjectDropdownExpanded,
+                                    onExpandedChange = { isSubjectDropdownExpanded = it },
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(
-                                        text = "${section.charCount}文字",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.outline,
+                                    val currentSubjectName = subjects.firstOrNull { it.id == selectedSubjectId }?.name.orEmpty()
+                                    OutlinedTextField(
+                                        value = currentSubjectName,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        placeholder = { Text("科目を選択してください", fontSize = 12.5.sp) },
+                                        textStyle = TextStyle(fontSize = 13.sp),
+                                        trailingIcon = {
+                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = isSubjectDropdownExpanded)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                        label = { Text("科目（必須）", fontSize = 10.5.sp) },
+                                        singleLine = true,
                                     )
-                                    if (isCompleted) {
-                                        Text(
-                                            text = "作成済み",
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                    if (section.isReferenceOrFootnote) {
-                                        Text(
-                                            text = "脚注・参考",
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    ExposedDropdownMenu(
+                                        expanded = isSubjectDropdownExpanded,
+                                        onDismissRequest = { isSubjectDropdownExpanded = false },
+                                    ) {
+                                        subjects.forEach { sub ->
+                                            DropdownMenuItem(
+                                                text = { Text(sub.name) },
+                                                onClick = {
+                                                    onSubjectSelect(sub.id)
+                                                    isSubjectDropdownExpanded = false
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "＋ 新規科目を作成...",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            },
+                                            onClick = {
+                                                isSubjectDropdownExpanded = false
+                                                newSubjectNameInput = ""
+                                                showCreateSubjectDialog = true
+                                            },
                                         )
                                     }
                                 }
+
+                                OutlinedTextField(
+                                    value = newDeckName,
+                                    onValueChange = onDeckNameChange,
+                                    textStyle = TextStyle(fontSize = 13.sp),
+                                    label = { Text("デッキ名（必須）", fontSize = 10.5.sp) },
+                                    placeholder = { Text("新しいデッキ名を入力", fontSize = 12.5.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "出題の向き",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    StudyDirectionSelector(
+                                        selected = selectedStudyDirection,
+                                        onSelect = onStudyDirectionSelect,
+                                    )
+                                }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+
+                    // 3. セクション一覧（複数セクション記事のみ・作成済みセクションは非表示）
+                    if (hasMultipleSections) {
+                        item(key = "section_header") {
+                            Column {
+                                HorizontalDivider()
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = if (completedCount > 0) {
+                                        "作成するセクション（作成済み ${completedCount}件は非表示・残り ${visibleSections.size}件）"
+                                    } else {
+                                        "作成するセクション（全${visibleSections.size}件）"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${selectedSections.size}/${visibleSections.size}件・約${totalSelectedChars}文字",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row {
+                                        TextButton(
+                                            onClick = { onSelectAll(true) },
+                                            modifier = Modifier.height(32.dp),
+                                        ) {
+                                            Text("すべて選択", fontSize = 11.sp)
+                                        }
+                                        TextButton(
+                                            onClick = { onSelectAll(false) },
+                                            modifier = Modifier.height(32.dp),
+                                        ) {
+                                            Text("解除", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+
+                        if (visibleSections.isEmpty()) {
+                            item(key = "section_empty") {
+                                Text(
+                                    text = "未作成のセクションはありません。",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        } else {
+                            items(visibleSections, key = { it.index }) { section ->
+                                val isSelected = section.index in selectedIndices
+                                Column {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onToggleSection(section.index) }
+                                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { onToggleSection(section.index) },
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = section.title,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "${section.charCount}文字",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.outline,
+                                                )
+                                                if (section.isReferenceOrFootnote) {
+                                                    Text(
+                                                        text = "脚注・参考",
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.tertiary,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                }
+                            }
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                if (!canConfirm) {
+                    Spacer(Modifier.height(6.dp))
+                    val hintText = when {
+                        !isLockedAppend && selectedSubjectId.isNullOrBlank() -> "保存先の科目を選択すると作成を開始できます。"
+                        !isLockedAppend && newDeckName.isBlank() -> "デッキ名を入力すると作成を開始できます。"
+                        hasMultipleSections && selectedSections.isEmpty() -> "作成するセクションを1件以上選択してください。"
+                        else -> ""
+                    }
+                    if (hintText.isNotEmpty()) {
+                        Text(
+                            text = hintText,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1393,13 +1625,49 @@ fun SectionSelectionDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = onConfirm,
-                        enabled = selectedSections.isNotEmpty(),
+                        enabled = canConfirm,
                     ) {
                         Text("作成開始", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+    }
+
+    if (showCreateSubjectDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateSubjectDialog = false },
+            title = { Text("新規科目を作成", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newSubjectNameInput,
+                    onValueChange = { newSubjectNameInput = it },
+                    label = { Text("科目名") },
+                    placeholder = { Text("例: 歴史、プログラミング") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newSubjectNameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onCreateSubject(trimmed)
+                            showCreateSubjectDialog = false
+                        }
+                    },
+                    enabled = newSubjectNameInput.isNotBlank(),
+                ) {
+                    Text("作成")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateSubjectDialog = false }) {
+                    Text("キャンセル")
+                }
+            },
+        )
     }
 }
 

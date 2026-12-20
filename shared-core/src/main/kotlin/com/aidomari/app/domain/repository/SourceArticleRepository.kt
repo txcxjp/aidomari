@@ -21,6 +21,7 @@ interface SourceArticleRepository {
         completedSectionIndices: Set<Int>,
         status: ArticleStatus,
         cardCount: Int = 0,
+        targetDeckId: String? = null,
     )
     suspend fun deleteArticle(id: String)
     suspend fun cleanupOldArticles(textRetentionDays: Int = 7, pendingRetentionDays: Int = 30): CleanupResult

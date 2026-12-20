@@ -14,7 +14,7 @@ import java.sql.DriverManager
 import java.util.UUID
 
 /**
- * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v11 schema.
+ * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v12 schema.
  */
 class DesktopDatabase(
     databaseFile: File = DesktopAppDirs.databaseFile(),
@@ -171,7 +171,8 @@ class DesktopDatabase(
                     status TEXT NOT NULL DEFAULT 'PENDING',
                     created_at INTEGER NOT NULL,
                     generated_card_count INTEGER NOT NULL DEFAULT 0,
-                    completed_section_indices TEXT NOT NULL DEFAULT ''
+                    completed_section_indices TEXT NOT NULL DEFAULT '',
+                    target_deck_id TEXT
                 )
                 """.trimIndent(),
             )
@@ -180,6 +181,12 @@ class DesktopDatabase(
                 tableName = "source_articles",
                 columnName = "completed_section_indices",
                 columnDefinition = "TEXT NOT NULL DEFAULT ''",
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "source_articles",
+                columnName = "target_deck_id",
+                columnDefinition = "TEXT",
             )
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_url ON source_articles(url)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_status ON source_articles(status)")

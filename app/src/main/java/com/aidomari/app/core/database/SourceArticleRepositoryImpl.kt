@@ -58,6 +58,7 @@ class SourceArticleRepositoryImpl(
                 createdAt = System.currentTimeMillis(),
                 status = ArticleStatus.PENDING.name,
                 completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else "",
+                targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
             )
         } else {
             SourceArticleEntity(
@@ -70,6 +71,7 @@ class SourceArticleRepositoryImpl(
                 createdAt = System.currentTimeMillis(),
                 generatedCardCount = 0,
                 completedSectionIndices = "",
+                targetDeckId = null,
             )
         }
 
@@ -86,12 +88,14 @@ class SourceArticleRepositoryImpl(
         completedSectionIndices: Set<Int>,
         status: ArticleStatus,
         cardCount: Int,
+        targetDeckId: String?,
     ) {
         dao.updateSectionProgress(
             id = id,
             completedSectionIndices = SourceArticle.encodeCompletedSectionIndices(completedSectionIndices),
             status = status.name,
             cardCount = cardCount,
+            targetDeckId = targetDeckId,
         )
     }
 

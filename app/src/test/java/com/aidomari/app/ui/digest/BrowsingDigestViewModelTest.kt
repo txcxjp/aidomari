@@ -417,9 +417,56 @@ class BrowsingDigestViewModelTest {
         assertFalse(state.isGenerating)
         assertEquals(article, state.sectionPickerArticle)
         assertEquals(4, state.availableSections.size)
-        // Brand-new article: all non-footnote sections are selected by default
+        // Brand-new article: all non-footnote sections are selected by default, subject is NOT pre-selected
         assertEquals(setOf(0, 1, 2, 3), state.selectedSectionIndices)
         assertEquals(emptySet<Int>(), state.completedSectionIndicesInPicker)
+        assertEquals(null, state.selectedSubjectId)
+    }
+
+    @Test
+    fun onRequestGenerate_singleSectionArticle_opensSetupDialogAndRequiresSubjectSelection() = runTest {
+        val subject = Subject(id = "sub-single", name = "哲学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
+        geminiPreferences.setApiKey("valid_api_key")
+        fakeGeminiApiClient.stubbedProposals = listOf(
+            GeneratedCardProposal(term = "現象学", description = "意識経験を直接記述する哲学手法"),
+        )
+        val shortArticle = SourceArticle(
+            id = "short-1",
+            url = "https://example.com/short",
+            domain = "example.com",
+            title = "短い記事",
+            extractedText = "フッサールの現象学についての解説本文。",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(shortArticle))
+        advanceUntilIdle()
+
+        // Existing subject must NOT be auto-selected by default
+        assertEquals(null, viewModel.uiState.value.selectedSubjectId)
+
+        viewModel.onRequestGenerate(shortArticle)
+        val setupState = viewModel.uiState.value
+        assertEquals(shortArticle, setupState.sectionPickerArticle)
+        assertTrue(setupState.availableSections.isEmpty())
+        assertEquals(null, setupState.selectedSubjectId)
+        assertEquals("短い記事", setupState.newDeckName)
+
+        // Cannot start without selecting a subject
+        viewModel.generateSelectedSections()
+        assertFalse(viewModel.uiState.value.isGenerating)
+        assertEquals(shortArticle, viewModel.uiState.value.sectionPickerArticle)
+        assertTrue(viewModel.uiState.value.errorMessage?.contains("科目") == true)
+
+        // Select mode and subject in the dialog, then start
+        viewModel.selectMode(CardExtractionMode.KNOWLEDGE)
+        viewModel.selectSubject("sub-single")
+        viewModel.generateSelectedSections()
+        advanceUntilIdle()
+
+        assertEquals(CardExtractionMode.KNOWLEDGE, fakeGeminiApiClient.lastMode)
+        assertEquals(1, viewModel.uiState.value.candidateCards.size)
+        assertEquals("sub-single", viewModel.uiState.value.selectedSubjectId)
     }
 
     @Test
@@ -449,6 +496,9 @@ class BrowsingDigestViewModelTest {
         fakeArticleRepository.setArticles(listOf(article))
 
         viewModel.onRequestGenerate(article)
+        // Must explicitly choose subject before generating
+        assertEquals(null, viewModel.uiState.value.selectedSubjectId)
+        viewModel.selectSubject("sub1")
         // Deselect chapter 2 so only chapter 1 is generated
         viewModel.toggleSectionSelection(1)
         assertEquals(setOf(0), viewModel.uiState.value.selectedSectionIndices)
@@ -460,22 +510,38 @@ class BrowsingDigestViewModelTest {
         assertEquals("第01章 古代の教養", fakeGeminiApiClient.lastGeneratedSections?.first()?.title)
         assertEquals(1, viewModel.uiState.value.candidateCards.size)
 
-        viewModel.selectSubject("sub1")
         viewModel.saveSelectedCards()
         advanceUntilIdle()
 
-        // Article remains PENDING with chapter 0 marked completed because only a subset was converted
+        // Article remains PENDING with chapter 0 marked completed and targetDeckId saved
         val updatedArticle = fakeArticleRepository.getAllArticles().first().single()
         assertEquals(ArticleStatus.PENDING, updatedArticle.status)
         assertEquals(setOf(0), updatedArticle.completedSectionIndices)
+        val firstDeck = fakeWordsRepository.decksList.single()
+        assertEquals(firstDeck.id, updatedArticle.targetDeckId)
+        assertEquals(1, fakeWordsRepository.cardsList.size)
+        assertEquals(0, fakeWordsRepository.cardsList.single().orderIndex)
 
-        // Re-opening section picker leaves completed chapter 0 unchecked and checks remaining chapter 1
+        // Re-opening setup dialog hides completed chapter 0, selects remaining chapter 1, and locks destination deck
         viewModel.onRequestGenerate(updatedArticle)
+        advanceUntilIdle()
         val reopenedState = viewModel.uiState.value
         assertEquals(setOf(0), reopenedState.completedSectionIndicesInPicker)
+        assertEquals(listOf(1), reopenedState.visibleSectionsInPicker.map { it.index })
         assertEquals(setOf(1), reopenedState.selectedSectionIndices)
+        assertEquals(firstDeck.id, reopenedState.lockedTargetDeckId)
+        assertEquals(firstDeck.name, reopenedState.lockedTargetDeckName)
+        assertEquals("人文学", reopenedState.lockedTargetSubjectName)
 
-        // Completing remaining chapter 1 transitions article to GENERATED
+        // Selecting all or toggling completed chapter 0 never re-selects completed sections
+        viewModel.selectAllSections(true)
+        viewModel.toggleSectionSelection(0)
+        assertEquals(setOf(1), viewModel.uiState.value.selectedSectionIndices)
+
+        // Completing remaining chapter 1 appends to the original deck and transitions article to GENERATED
+        fakeGeminiApiClient.stubbedProposals = listOf(
+            GeneratedCardProposal(term = "スコラ学", description = "中世の神学・哲学体系"),
+        )
         viewModel.generateSelectedSections()
         advanceUntilIdle()
         viewModel.saveSelectedCards()
@@ -484,6 +550,11 @@ class BrowsingDigestViewModelTest {
         val finishedArticle = fakeArticleRepository.getAllArticles().first().single()
         assertEquals(ArticleStatus.GENERATED, finishedArticle.status)
         assertEquals(setOf(0, 1), finishedArticle.completedSectionIndices)
+        // Still only 1 deck; second card appended to original deck with incremented orderIndex
+        assertEquals(1, fakeWordsRepository.decksList.size)
+        assertEquals(2, fakeWordsRepository.cardsList.size)
+        assertTrue(fakeWordsRepository.cardsList.all { it.deckId == firstDeck.id })
+        assertEquals(listOf(0, 1), fakeWordsRepository.cardsList.map { it.orderIndex })
     }
 
     @Test
@@ -519,6 +590,7 @@ class BrowsingDigestViewModelTest {
         viewModel.onRequestGenerate(article)
         // All chapters are selected by default
         assertEquals(setOf(0, 1), viewModel.uiState.value.selectedSectionIndices)
+        viewModel.selectSubject("sub-partial")
         viewModel.generateSelectedSections()
         advanceUntilIdle()
 
@@ -535,24 +607,31 @@ class BrowsingDigestViewModelTest {
         assertEquals(1, stateInReview.candidateCards.size)
         assertEquals("スコラ学", stateInReview.candidateCards.single().term)
         assertEquals(setOf(0), stateInReview.pendingCompletedSectionIndices)
+        // Deck name must not have "(途中保存)" suffix
+        assertEquals("人文学概論", stateInReview.newDeckName)
 
-        // Saving partial recovery cards keeps article PENDING and records completed chapter 0
-        viewModel.selectSubject("sub-partial")
+        // Saving partial recovery cards keeps article PENDING and records completed chapter 0 + targetDeckId
         viewModel.saveSelectedCards()
         advanceUntilIdle()
 
         val savedArticle = fakeArticleRepository.getAllArticles().first().single()
         assertEquals(ArticleStatus.PENDING, savedArticle.status)
         assertEquals(setOf(0), savedArticle.completedSectionIndices)
+        assertEquals(fakeWordsRepository.decksList.single().id, savedArticle.targetDeckId)
 
-        // Next time user opens section picker, chapter 0 is unchecked and chapter 1 is checked
+        // Next time user opens setup dialog, chapter 0 is hidden and chapter 1 is checked with locked deck
         viewModel.onRequestGenerate(savedArticle)
+        advanceUntilIdle()
         assertEquals(setOf(0), viewModel.uiState.value.completedSectionIndicesInPicker)
+        assertEquals(listOf(1), viewModel.uiState.value.visibleSectionsInPicker.map { it.index })
         assertEquals(setOf(1), viewModel.uiState.value.selectedSectionIndices)
+        assertEquals(savedArticle.targetDeckId, viewModel.uiState.value.lockedTargetDeckId)
     }
 
     @Test
     fun cancelGeneration_withPartialCardsCompleted_offersPartialRecovery() = runTest {
+        val subject = Subject(id = "sub-cancel", name = "人文学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
         geminiPreferences.setApiKey("valid_api_key")
         val completedCard = GeneratedCardProposal(term = "自由七科", description = "中世大学の基本教養科目")
         fakeGeminiApiClient.customSectionHandler = { _, _, onProgress ->
@@ -586,6 +665,7 @@ class BrowsingDigestViewModelTest {
         fakeArticleRepository.setArticles(listOf(article))
 
         viewModel.onRequestGenerate(article)
+        viewModel.selectSubject("sub-cancel")
         viewModel.generateSelectedSections()
         testScheduler.runCurrent()
 
@@ -801,16 +881,20 @@ class BrowsingDigestViewModelTest {
             kotlinx.coroutines.awaitCancellation()
         }
         firstVm.onRequestGenerate(article)
+        firstVm.selectSubject("sub-resume")
+        firstVm.updateNewDeckName("人文学概論マスター")
         firstVm.generateSelectedSections()
         advanceUntilIdle()
 
-        // Verify checkpoint persisted before process death
+        // Verify checkpoint persisted before process death including chosen destination
         val persisted = draftStore.loadDraft()
         assertEquals("book-crash-recovery", persisted?.articleId)
         assertEquals(setOf(0), persisted?.completedSectionIndices)
         assertEquals(1, persisted?.cards?.size)
+        assertEquals("sub-resume", persisted?.targetSubjectId)
+        assertEquals("人文学概論マスター", persisted?.defaultDeckName)
 
-        // Second session (after reboot): new ViewModel automatically restores recovery prompt
+        // Second session (after reboot): new ViewModel automatically restores recovery prompt and destination
         fakeGeminiApiClient.customSectionHandler = null
         val rebootedVm = BrowsingDigestViewModel(
             sourceArticleRepository = fakeArticleRepository,
@@ -827,10 +911,12 @@ class BrowsingDigestViewModelTest {
         assertEquals(1, restoredState.partialRecoveredCards.size)
         assertEquals("パイデイア", restoredState.partialRecoveredCards.single().term)
         assertEquals(setOf(0), restoredState.partialRecoveredCompletedSectionIndices)
+        assertEquals("sub-resume", restoredState.selectedSubjectId)
+        assertEquals("人文学概論マスター", restoredState.newDeckName)
 
-        // Save restored cards -> chapter 0 marked completed, draft cleared, chapter 1 auto-selected next time
+        // Save restored cards without re-selecting subject -> chapter 0 marked completed, draft cleared, deck locked next time
         rebootedVm.openPartialRecoveredCards()
-        rebootedVm.selectSubject("sub-resume")
+        assertEquals("人文学概論マスター", rebootedVm.uiState.value.newDeckName)
         rebootedVm.saveSelectedCards()
         advanceUntilIdle()
 
@@ -838,10 +924,47 @@ class BrowsingDigestViewModelTest {
         val updatedArticle = fakeArticleRepository.getAllArticles().first().single()
         assertEquals(ArticleStatus.PENDING, updatedArticle.status)
         assertEquals(setOf(0), updatedArticle.completedSectionIndices)
+        val savedDeck = fakeWordsRepository.decksList.single()
+        assertEquals("人文学概論マスター", savedDeck.name)
+        assertEquals(savedDeck.id, updatedArticle.targetDeckId)
 
         rebootedVm.onRequestGenerate(updatedArticle)
+        advanceUntilIdle()
         assertEquals(setOf(0), rebootedVm.uiState.value.completedSectionIndicesInPicker)
+        assertEquals(listOf(1), rebootedVm.uiState.value.visibleSectionsInPicker.map { it.index })
         assertEquals(setOf(1), rebootedVm.uiState.value.selectedSectionIndices)
+        assertEquals(savedDeck.id, rebootedVm.uiState.value.lockedTargetDeckId)
+    }
+
+    @Test
+    fun resumeWhenOriginalDeckDeleted_fallsBackToNewDestinationSelection() = runTest {
+        val subject = Subject(id = "sub-fallback", name = "歴史", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
+        geminiPreferences.setApiKey("valid_api_key")
+        val chapterBody = "歴史的経緯と時代背景を詳述する本文です。".repeat(280)
+        val article = SourceArticle(
+            id = "book-deleted-deck",
+            url = "https://example.com/history",
+            domain = "example.com",
+            title = "日本史概論",
+            extractedText = "## 第01章\n$chapterBody\n\n## 第02章\n$chapterBody",
+            status = ArticleStatus.PENDING,
+            completedSectionIndices = setOf(0),
+            targetDeckId = "deleted-deck-id",
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+        advanceUntilIdle()
+
+        viewModel.onRequestGenerate(article)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        // Original deck does not exist -> falls back to unlocked selection with subject unselected
+        assertEquals(null, state.lockedTargetDeckId)
+        assertEquals(null, state.selectedSubjectId)
+        // Completed chapter 0 is still hidden
+        assertEquals(listOf(1), state.visibleSectionsInPicker.map { it.index })
+        assertEquals(setOf(1), state.selectedSectionIndices)
     }
 }
 
@@ -889,6 +1012,7 @@ private class FakeSourceArticleRepository : SourceArticleRepository {
         completedSectionIndices: Set<Int>,
         status: ArticleStatus,
         cardCount: Int,
+        targetDeckId: String?,
     ) {
         val index = articlesList.indexOfFirst { it.id == id }
         if (index != -1) {
@@ -897,6 +1021,7 @@ private class FakeSourceArticleRepository : SourceArticleRepository {
                 completedSectionIndices = completedSectionIndices,
                 status = status,
                 generatedCardCount = cardCount,
+                targetDeckId = targetDeckId ?: old.targetDeckId,
             )
             articlesFlow.value = articlesList.toList()
         }

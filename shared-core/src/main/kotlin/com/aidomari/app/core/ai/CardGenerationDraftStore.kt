@@ -17,6 +17,9 @@ data class CardGenerationDraft(
     val completedSectionIndices: Set<Int> = emptySet(),
     val isPartial: Boolean = true,
     val defaultDeckName: String = "",
+    val targetSubjectId: String? = null,
+    val targetDeckId: String? = null,
+    val studyDirectionName: String? = null,
     val savedAt: Long = System.currentTimeMillis(),
 )
 
