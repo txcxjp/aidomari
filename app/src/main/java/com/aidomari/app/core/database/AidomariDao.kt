@@ -342,4 +342,65 @@ interface AidomariDao {
 
     @Upsert
     suspend fun saveSugorokuProgress(progress: SugorokuProgressEntity)
+
+    // --- Full DB Snapshot Export / Restore Operations ---
+    @Query("SELECT * FROM subjects ORDER BY sort_order ASC, created_at ASC")
+    suspend fun getAllSubjectsSync(): List<SubjectEntity>
+
+    @Query("SELECT * FROM decks ORDER BY sort_order ASC, created_at ASC")
+    suspend fun getAllDecksSync(): List<DeckEntity>
+
+    @Query("SELECT * FROM cards ORDER BY deck_id ASC, order_index ASC, created_at ASC")
+    suspend fun getAllCardsSync(): List<CardEntity>
+
+    @Query("SELECT * FROM study_sessions ORDER BY last_studied_at DESC")
+    suspend fun getAllSessionsSync(): List<StudySessionEntity>
+
+    @Upsert
+    suspend fun insertSessions(sessions: List<StudySessionEntity>)
+
+    @Upsert
+    suspend fun insertStudyLogs(logs: List<CardStudyLogEntity>)
+
+    @Query("DELETE FROM card_study_logs")
+    suspend fun deleteAllStudyLogs()
+
+    @Query("DELETE FROM study_sessions")
+    suspend fun deleteAllSessions()
+
+    @Query("DELETE FROM cards")
+    suspend fun deleteAllCards()
+
+    @Query("DELETE FROM decks")
+    suspend fun deleteAllDecks()
+
+    @Query("DELETE FROM subjects")
+    suspend fun deleteAllSubjects()
+
+    @Query("DELETE FROM sugoroku_progress")
+    suspend fun deleteAllSugorokuProgress()
+
+    @Transaction
+    suspend fun replaceFullSnapshot(
+        subjects: List<SubjectEntity>,
+        decks: List<DeckEntity>,
+        cards: List<CardEntity>,
+        sessions: List<StudySessionEntity>,
+        logs: List<CardStudyLogEntity>,
+        sugorokuProgress: SugorokuProgressEntity?,
+    ) {
+        deleteAllStudyLogs()
+        deleteAllSessions()
+        deleteAllCards()
+        deleteAllDecks()
+        deleteAllSubjects()
+        deleteAllSugorokuProgress()
+
+        if (subjects.isNotEmpty()) insertSubjects(subjects)
+        if (decks.isNotEmpty()) insertDecks(decks)
+        if (cards.isNotEmpty()) insertCards(cards)
+        if (sessions.isNotEmpty()) insertSessions(sessions)
+        if (logs.isNotEmpty()) insertStudyLogs(logs)
+        if (sugorokuProgress != null) saveSugorokuProgress(sugorokuProgress)
+    }
 }

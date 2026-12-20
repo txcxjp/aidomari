@@ -1,14 +1,24 @@
 package com.aidomari.app.core.importer
 
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.CardStudyLog
+import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
+import com.aidomari.app.domain.model.SugorokuProgress
+import com.aidomari.app.domain.model.ai.CardExtractionMode
+import com.aidomari.app.domain.model.article.ArticleStatus
+import com.aidomari.app.domain.model.article.SourceArticle
+import com.aidomari.app.domain.repository.CleanupResult
+import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,60 +26,253 @@ import org.junit.Test
 class WordsDataExporterTest {
 
     private lateinit var fakeRepository: FakeExportRepository
+    private lateinit var fakeArticleRepository: FakeExportArticleRepository
     private lateinit var exporter: WordsDataExporter
     private lateinit var importer: WordsDataImporter
 
     @Before
     fun setup() {
         fakeRepository = FakeExportRepository()
-        exporter = WordsDataExporter(fakeRepository)
-        importer = WordsDataImporter(fakeRepository)
+        fakeArticleRepository = FakeExportArticleRepository()
+        exporter = WordsDataExporter(fakeRepository, fakeArticleRepository)
+        importer = WordsDataImporter(fakeRepository, fakeArticleRepository)
     }
 
     @Test
-    fun exportAll_generatesValidJsonAndCanBeReimported() = runBlocking {
-        // Setup initial data
-        val sub = Subject(id = "s1", name = "英語", ttsLanguage = "en-US")
-        val deck = Deck(id = "d1", subjectId = "s1", name = "英単語", splitSize = 50)
-        val card = Card(id = "c1", deckId = "d1", term = "apple", description = "りんご", isBookmarked = true)
+    fun exportAll_v2FullBackup_roundTripsAllTablesAndPreservesIdsAndHistory() = runBlocking {
+        val sub = Subject(
+            id = "sub-1",
+            name = "人文学",
+            ttsLanguage = "ja",
+            sortOrder = 2,
+            createdAt = 1000L,
+            isArchived = false,
+            colorTheme = "FOREST",
+        )
+        val deck = Deck(
+            id = "deck-1",
+            subjectId = "sub-1",
+            name = "人文学概論",
+            splitSize = 30,
+            autoContinue = true,
+            shuffleMode = true,
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+            autoSpeak = true,
+            speechRate = 1.25f,
+            sortOrder = 1,
+            createdAt = 2000L,
+        )
+        val card1 = Card(
+            id = "card-1",
+            deckId = "deck-1",
+            term = "ヴィーコ",
+            description = "トピカの重要性を説いた哲学者",
+            userQuestion = "デカルトを批判した思想家は？",
+            userSupplement = "第14章で登場",
+            isBookmarked = true,
+            orderIndex = 0,
+            createdAt = 3000L,
+            snoozedUntil = 9999999L,
+            snoozeLevel = 2,
+        )
+        val card2 = Card(
+            id = "card-2",
+            deckId = "deck-1",
+            term = "クリティカ",
+            description = "分析的思考で真理性を判断する技術",
+            orderIndex = 1,
+            createdAt = 3100L,
+        )
+        val session = StudySession(
+            deckId = "deck-1",
+            partIndex = 1,
+            currentCardIndex = 4,
+            queueCardIds = listOf("card-1", "card-2"),
+            retryCardIds = listOf("card-2"),
+            isCompleted = false,
+            lastStudiedAt = 5000L,
+            completedPartIndices = setOf(0),
+        )
+        val log1 = CardStudyLog(id = "log-1", cardId = "card-1", isCorrect = false, studiedAt = 4000L)
+        val log2 = CardStudyLog(id = "log-2", cardId = "card-1", isCorrect = true, studiedAt = 4500L)
+        val progress = SugorokuProgress(
+            id = "default_progress",
+            currentStepIndex = 7,
+            currentProgressInStep = 1,
+            targetQuestionsPerStep = 2,
+            totalQuestionsAnswered = 42,
+            totalDistanceMeters = 3500.5f,
+            visitedNodeIds = setOf("hakodateyama", "goryokaku"),
+            updatedAt = 6000L,
+        )
+        val article = SourceArticle(
+            id = "art-1",
+            url = "file://import/hum.html",
+            title = "人文学概論",
+            domain = "ローカルファイル",
+            extractedText = "本文サンプル",
+            status = ArticleStatus.PENDING,
+            createdAt = 7000L,
+            generatedCardCount = 2,
+            completedSectionIndices = setOf(0, 1),
+            targetDeckId = "deck-1",
+            extractionMode = CardExtractionMode.KNOWLEDGE,
+        )
 
         fakeRepository.subjects.add(sub)
         fakeRepository.decks.add(deck)
-        fakeRepository.cards.add(card)
+        fakeRepository.cards.addAll(listOf(card1, card2))
+        fakeRepository.sessions["deck-1"] = session
+        fakeRepository.studyLogs.addAll(listOf(log1, log2))
+        fakeRepository.sugorokuProgress = progress
+        fakeArticleRepository.articles.add(article)
 
-        // Export
         val jsonOutput = exporter.exportAll()
-        assertTrue(jsonOutput.contains("英語"))
-        assertTrue(jsonOutput.contains("英単語"))
-        assertTrue(jsonOutput.contains("apple"))
-        assertTrue(jsonOutput.contains("りんご"))
+        assertEquals(2, WordsDataImporter.detectSchemaVersion(jsonOutput))
+        assertTrue(WordsDataImporter.isFullBackupJson(jsonOutput))
 
-        // Clear and re-import (round-trip)
+        // Wipe everything and add unrelated stale data to verify full replacement
         fakeRepository.subjects.clear()
+        fakeRepository.subjects.add(Subject(id = "stale-sub", name = "消えるべき教科"))
         fakeRepository.decks.clear()
         fakeRepository.cards.clear()
+        fakeRepository.sessions.clear()
+        fakeRepository.studyLogs.clear()
+        fakeRepository.sugorokuProgress = SugorokuProgress()
+        fakeArticleRepository.articles.clear()
 
-        val importResult = importer.importJson(jsonOutput)
-        assertTrue(importResult.isSuccess)
+        val result = importer.importJson(jsonOutput)
+        assertTrue(result.isSuccess)
+        val summary = result.getOrThrow()
+        assertTrue(summary.isFullRestore)
+        assertEquals(1, summary.subjectsCount)
+        assertEquals(1, summary.decksCount)
+        assertEquals(2, summary.cardsCount)
+        assertEquals(1, summary.studySessionsCount)
+        assertEquals(2, summary.studyLogsCount)
+        assertEquals(1, summary.sourceArticlesCount)
 
-        val summary = importResult.getOrThrow()
+        // Verify exact IDs, snooze, logs, sessions, sugoroku, and articles restored
+        assertEquals(listOf("sub-1"), fakeRepository.subjects.map { it.id })
+        assertEquals("FOREST", fakeRepository.subjects.single().colorTheme)
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, fakeRepository.decks.single().studyDirection)
+        val restoredCard1 = fakeRepository.cards.first { it.id == "card-1" }
+        assertEquals(9999999L, restoredCard1.snoozedUntil)
+        assertEquals(2, restoredCard1.snoozeLevel)
+        assertEquals("第14章で登場", restoredCard1.userSupplement)
+        assertEquals(setOf(0), fakeRepository.sessions["deck-1"]?.completedPartIndices)
+        assertEquals(listOf("card-2"), fakeRepository.sessions["deck-1"]?.retryCardIds)
+        assertEquals(2, fakeRepository.studyLogs.size)
+        assertEquals(4000L, fakeRepository.studyLogs.first { it.id == "log-1" }.studiedAt)
+        assertEquals(false, fakeRepository.studyLogs.first { it.id == "log-1" }.isCorrect)
+        assertEquals(7, fakeRepository.sugorokuProgress.currentStepIndex)
+        assertEquals(3500.5f, fakeRepository.sugorokuProgress.totalDistanceMeters, 0.01f)
+        assertEquals(setOf("hakodateyama", "goryokaku"), fakeRepository.sugorokuProgress.visitedNodeIds)
+        val restoredArticle = fakeArticleRepository.articles.single()
+        assertEquals(setOf(0, 1), restoredArticle.completedSectionIndices)
+        assertEquals("deck-1", restoredArticle.targetDeckId)
+        assertEquals(CardExtractionMode.KNOWLEDGE, restoredArticle.extractionMode)
+    }
+
+    @Test
+    fun importJson_v1Format_stillPerformsAdditiveImportWithoutWipingExistingData() = runBlocking {
+        fakeRepository.subjects.add(Subject(id = "existing-sub", name = "既存教科"))
+        val v1Json = """
+            {
+              "version": 1,
+              "exportedAt": 1700000000000,
+              "subjects": [
+                {
+                  "name": "追加教科",
+                  "ttsLanguage": "en-US",
+                  "decks": [
+                    {
+                      "name": "基礎単語",
+                      "cards": [
+                        { "term": "apple", "description": "りんご" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(1, WordsDataImporter.detectSchemaVersion(v1Json))
+        assertFalse(WordsDataImporter.isFullBackupJson(v1Json))
+
+        val summary = importer.importJson(v1Json).getOrThrow()
+        assertFalse(summary.isFullRestore)
         assertEquals(1, summary.subjectsCount)
         assertEquals(1, summary.decksCount)
         assertEquals(1, summary.cardsCount)
+        // Existing subject is preserved
+        assertEquals(2, fakeRepository.subjects.size)
+        assertTrue(fakeRepository.subjects.any { it.id == "existing-sub" })
+    }
 
-        assertEquals("英語", fakeRepository.subjects.first().name)
-        assertEquals("英単語", fakeRepository.decks.first().name)
-        assertEquals("apple", fakeRepository.cards.first().term)
+    @Test
+    fun importJson_v2EditedToMergeDecks_preservesCardLogsAndFiltersOrphanSessions() = runBlocking {
+        // Simulate user merging cards from deleted deck-2 into deck-1 while leaving deck-2's session in JSON
+        val mergedJson = """
+            {
+              "version": 2,
+              "exportedAt": 1700000000000,
+              "subjects": [
+                {
+                  "id": "sub-1",
+                  "name": "人文学",
+                  "decks": [
+                    {
+                      "id": "deck-1",
+                      "name": "人文学概論（統合）",
+                      "cards": [
+                        { "id": "c1", "term": "A", "description": "意味A", "orderIndex": 0 },
+                        { "id": "c2", "term": "B", "description": "意味B", "orderIndex": 0 }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "studySessions": [
+                { "deckId": "deck-1", "partIndex": 0, "queueCardIds": ["c1", "deleted-card"] },
+                { "deckId": "deck-2-deleted", "partIndex": 0, "queueCardIds": ["c2"] }
+              ],
+              "cardStudyLogs": [
+                { "id": "l1", "cardId": "c1", "isCorrect": true, "studiedAt": 1000 },
+                { "id": "l2", "cardId": "c2", "isCorrect": false, "studiedAt": 2000 },
+                { "id": "l-orphan", "cardId": "deleted-card", "isCorrect": true, "studiedAt": 3000 }
+              ]
+            }
+        """.trimIndent()
+
+        val summary = importer.importJson(mergedJson).getOrThrow()
+        assertTrue(summary.isFullRestore)
+        assertEquals(1, summary.decksCount)
+        assertEquals(2, summary.cardsCount)
+        assertEquals(1, summary.studySessionsCount)
+        assertEquals(2, summary.studyLogsCount)
+
+        // Duplicate orderIndex 0,0 from merged decks is normalized cleanly to 0,1
+        assertEquals(listOf(0, 1), fakeRepository.cards.map { it.orderIndex })
+        // Study logs for c2 (moved from deck-2) are preserved; orphan log & deleted deck session are dropped
+        assertEquals(setOf("l1", "l2"), fakeRepository.studyLogs.map { it.id }.toSet())
+        assertEquals(listOf("c1"), fakeRepository.sessions["deck-1"]?.queueCardIds)
+        assertFalse(fakeRepository.sessions.containsKey("deck-2-deleted"))
     }
 
     private class FakeExportRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
         val cards = mutableListOf<Card>()
+        val sessions = mutableMapOf<String, StudySession>()
+        val studyLogs = mutableListOf<CardStudyLog>()
+        var sugorokuProgress: SugorokuProgress = SugorokuProgress()
 
         override fun getAllSubjects(): Flow<List<Subject>> = flowOf(subjects)
         override suspend fun getSubjectById(id: String): Subject? = subjects.find { it.id == id }
         override suspend fun saveSubject(subject: Subject) {
+            subjects.removeIf { it.id == subject.id }
             subjects.add(subject)
         }
         override suspend fun deleteSubject(id: String) {
@@ -80,6 +283,7 @@ class WordsDataExporterTest {
             flowOf(decks.filter { it.subjectId == subjectId })
         override suspend fun getDeckById(deckId: String): Deck? = decks.find { it.id == deckId }
         override suspend fun saveDeck(deck: Deck) {
+            decks.removeIf { it.id == deck.id }
             decks.add(deck)
         }
         override suspend fun deleteDeck(deckId: String) {
@@ -92,6 +296,7 @@ class WordsDataExporterTest {
             cards.filter { it.deckId == deckId }
         override suspend fun getCardById(cardId: String): Card? = cards.find { it.id == cardId }
         override suspend fun saveCard(card: Card) {
+            cards.removeIf { it.id == card.id }
             cards.add(card)
         }
         override suspend fun saveCards(newCards: List<Card>) {
@@ -110,11 +315,65 @@ class WordsDataExporterTest {
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cards
 
-        override suspend fun getSession(deckId: String): StudySession? = null
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(null)
+        override suspend fun getSession(deckId: String): StudySession? = sessions[deckId]
+        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(sessions[deckId])
         override suspend fun saveSession(session: StudySession) {
+            sessions[session.deckId] = session
         }
         override suspend fun deleteSession(deckId: String) {
+            sessions.remove(deckId)
+        }
+
+        override suspend fun getAllStudyLogsSync(): List<CardStudyLog> = studyLogs.toList()
+        override suspend fun getSugorokuProgressSync(): SugorokuProgress = sugorokuProgress
+        override suspend fun saveSugorokuProgress(progress: SugorokuProgress) {
+            sugorokuProgress = progress
+        }
+
+        override suspend fun restoreSnapshot(snapshot: DatabaseBackupSnapshot) {
+            subjects.clear()
+            subjects.addAll(snapshot.subjects)
+            decks.clear()
+            decks.addAll(snapshot.decks)
+            cards.clear()
+            cards.addAll(snapshot.cards)
+            sessions.clear()
+            snapshot.studySessions.forEach { sessions[it.deckId] = it }
+            studyLogs.clear()
+            studyLogs.addAll(snapshot.cardStudyLogs)
+            snapshot.sugorokuProgress?.let { sugorokuProgress = it }
+        }
+    }
+
+    private class FakeExportArticleRepository : SourceArticleRepository {
+        val articles = mutableListOf<SourceArticle>()
+
+        override fun getPendingArticles(): Flow<List<SourceArticle>> =
+            flowOf(articles.filter { it.status == ArticleStatus.PENDING })
+        override fun getAllArticles(): Flow<List<SourceArticle>> = flowOf(articles.toList())
+        override suspend fun getPendingArticlesSync(): List<SourceArticle> =
+            articles.filter { it.status == ArticleStatus.PENDING }
+        override suspend fun getArticleById(id: String): SourceArticle? = articles.find { it.id == id }
+        override suspend fun ingestArticle(url: String, title: String, content: String): Result<SourceArticle> =
+            Result.success(SourceArticle(id = "new", url = url, title = title, domain = "example.com", extractedText = content))
+        override suspend fun updateArticleStatus(id: String, status: ArticleStatus, cardCount: Int) {}
+        override suspend fun updateCompletedSectionIndices(
+            id: String,
+            completedSectionIndices: Set<Int>,
+            status: ArticleStatus,
+            cardCount: Int,
+            targetDeckId: String?,
+            extractionMode: CardExtractionMode?,
+        ) {}
+        override suspend fun deleteArticle(id: String) {
+            articles.removeIf { it.id == id }
+        }
+        override suspend fun cleanupOldArticles(textRetentionDays: Int, pendingRetentionDays: Int): CleanupResult =
+            CleanupResult()
+        override suspend fun getAllArticlesSync(): List<SourceArticle> = articles.toList()
+        override suspend fun replaceAllArticles(articles: List<SourceArticle>) {
+            this.articles.clear()
+            this.articles.addAll(articles)
         }
     }
 }

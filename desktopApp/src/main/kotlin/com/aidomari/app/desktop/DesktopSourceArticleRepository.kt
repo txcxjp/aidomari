@@ -220,6 +220,58 @@ class DesktopSourceArticleRepository(
         }
     }
 
+    override suspend fun getAllArticlesSync(): List<SourceArticle> = db.read { conn ->
+        conn.prepareStatement("SELECT * FROM source_articles ORDER BY created_at DESC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(rs.toSourceArticle())
+                }
+            }
+        }
+    }
+
+    override suspend fun replaceAllArticles(articles: List<SourceArticle>) {
+        db.write { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("DELETE FROM source_articles")
+            }
+            if (articles.isNotEmpty()) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO source_articles (
+                        id, url, title, domain, extracted_text, status, created_at,
+                        generated_card_count, completed_section_indices, target_deck_id, extraction_mode
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { ps ->
+                    for (article in articles) {
+                        ps.setString(1, article.id)
+                        ps.setString(2, article.url)
+                        ps.setString(3, article.title)
+                        ps.setString(4, article.domain)
+                        ps.setString(5, article.extractedText)
+                        ps.setString(6, article.status.name)
+                        ps.setLong(7, article.createdAt)
+                        ps.setInt(8, article.generatedCardCount)
+                        ps.setString(9, SourceArticle.encodeCompletedSectionIndices(article.completedSectionIndices))
+                        if (article.targetDeckId != null) {
+                            ps.setString(10, article.targetDeckId)
+                        } else {
+                            ps.setNull(10, java.sql.Types.VARCHAR)
+                        }
+                        if (article.extractionMode != null) {
+                            ps.setString(11, article.extractionMode!!.name)
+                        } else {
+                            ps.setNull(11, java.sql.Types.VARCHAR)
+                        }
+                        ps.executeUpdate()
+                    }
+                }
+            }
+        }
+    }
+
     override suspend fun cleanupOldArticles(
         textRetentionDays: Int,
         pendingRetentionDays: Int,

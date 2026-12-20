@@ -2,6 +2,7 @@ package com.aidomari.app.domain.repository
 
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
+import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
@@ -10,6 +11,7 @@ import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.SugorokuProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import java.util.UUID
 
@@ -121,4 +123,44 @@ interface WordsRepository {
     suspend fun recordSugorokuDistance(distanceMetersDelta: Float): SugorokuProgress = SugorokuProgress()
     suspend fun advanceToNextAnchor(): SugorokuProgress = SugorokuProgress()
     suspend fun resetSugorokuProgress(): SugorokuProgress = SugorokuProgress()
+
+    // Full DB Backup / Restore (v2)
+    suspend fun exportSnapshot(): DatabaseBackupSnapshot {
+        val subjects = getAllSubjects().first()
+        val decks = mutableListOf<Deck>()
+        val cards = mutableListOf<Card>()
+        val sessions = mutableListOf<StudySession>()
+        for (subject in subjects) {
+            val subjectDecks = getDecksBySubject(subject.id).first()
+            decks.addAll(subjectDecks)
+            for (deck in subjectDecks) {
+                cards.addAll(getCardsByDeckSync(deck.id))
+                getSession(deck.id)?.let { sessions.add(it) }
+            }
+        }
+        val logs = getAllStudyLogsSync()
+        val progress = getSugorokuProgressSync()
+        return DatabaseBackupSnapshot(
+            subjects = subjects,
+            decks = decks,
+            cards = cards,
+            studySessions = sessions,
+            cardStudyLogs = logs,
+            sugorokuProgress = progress,
+        )
+    }
+
+    suspend fun restoreSnapshot(snapshot: DatabaseBackupSnapshot) {
+        val existingSubjects = getAllSubjects().first()
+        for (subject in existingSubjects) {
+            deleteSubject(subject.id)
+        }
+        snapshot.subjects.forEach { saveSubject(it) }
+        snapshot.decks.forEach { saveDeck(it) }
+        if (snapshot.cards.isNotEmpty()) {
+            saveCards(snapshot.cards)
+        }
+        snapshot.studySessions.forEach { saveSession(it) }
+        snapshot.sugorokuProgress?.let { saveSugorokuProgress(it) }
+    }
 }

@@ -162,6 +162,20 @@ class DesktopDatabase(
             stmt.execute("CREATE INDEX IF NOT EXISTS index_card_study_logs_studied_at ON card_study_logs(studied_at)")
             stmt.execute(
                 """
+                CREATE TABLE IF NOT EXISTS sugoroku_progress (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    current_step_index INTEGER NOT NULL DEFAULT 0,
+                    current_progress_in_step INTEGER NOT NULL DEFAULT 0,
+                    target_questions_per_step INTEGER NOT NULL DEFAULT 1,
+                    total_questions_answered INTEGER NOT NULL DEFAULT 0,
+                    total_distance_meters REAL NOT NULL DEFAULT 0.0,
+                    visited_node_ids_json TEXT NOT NULL DEFAULT '["hakodateyama"]',
+                    updated_at INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            stmt.execute(
+                """
                 CREATE TABLE IF NOT EXISTS source_articles (
                     id TEXT NOT NULL PRIMARY KEY,
                     url TEXT NOT NULL,

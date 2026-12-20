@@ -108,6 +108,13 @@ class SourceArticleRepositoryImpl(
         dao.deleteArticleById(id)
     }
 
+    override suspend fun getAllArticlesSync(): List<SourceArticle> =
+        dao.getAllArticlesSync().map { it.toDomain() }
+
+    override suspend fun replaceAllArticles(articles: List<SourceArticle>) {
+        dao.replaceAllArticles(articles.map { SourceArticleEntity.fromDomain(it) })
+    }
+
     override suspend fun cleanupOldArticles(textRetentionDays: Int, pendingRetentionDays: Int): CleanupResult {
         val now = System.currentTimeMillis()
         val textCutoff = now - (textRetentionDays.toLong() * 24 * 60 * 60 * 1000)

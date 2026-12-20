@@ -3,6 +3,7 @@ package com.aidomari.app.core.database.dao
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import com.aidomari.app.core.database.entity.SourceArticleEntity
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +13,9 @@ interface SourceArticleDao {
 
     @Query("SELECT * FROM source_articles ORDER BY created_at DESC")
     fun getAllArticles(): Flow<List<SourceArticleEntity>>
+
+    @Query("SELECT * FROM source_articles ORDER BY created_at DESC")
+    suspend fun getAllArticlesSync(): List<SourceArticleEntity>
 
     @Query("SELECT * FROM source_articles WHERE status = :status ORDER BY created_at DESC")
     fun getArticlesByStatus(status: String): Flow<List<SourceArticleEntity>>
@@ -57,4 +61,18 @@ interface SourceArticleDao {
 
     @Query("DELETE FROM source_articles WHERE created_at < :cutoffTimestamp AND status = :status")
     suspend fun deleteArticlesOlderThanAndStatus(cutoffTimestamp: Long, status: String): Int
+
+    @Upsert
+    suspend fun insertOrUpdateArticles(articles: List<SourceArticleEntity>)
+
+    @Query("DELETE FROM source_articles")
+    suspend fun deleteAllArticles()
+
+    @Transaction
+    suspend fun replaceAllArticles(articles: List<SourceArticleEntity>) {
+        deleteAllArticles()
+        if (articles.isNotEmpty()) {
+            insertOrUpdateArticles(articles)
+        }
+    }
 }

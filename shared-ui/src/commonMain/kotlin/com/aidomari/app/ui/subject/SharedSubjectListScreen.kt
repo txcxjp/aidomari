@@ -78,6 +78,8 @@ import com.aidomari.app.AidomariVersion
 import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiConfigStore
+import com.aidomari.app.core.importer.ImportSummary
+import com.aidomari.app.core.importer.WordsDataImporter
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.platform.rememberPlatformJsonFileHandler
@@ -123,6 +125,26 @@ fun SharedSubjectListScreen(
     var subjectToEdit by remember { mutableStateOf<Subject?>(null) }
     var subjectToDelete by remember { mutableStateOf<Subject?>(null) }
     var importTargetSubjectId by remember { mutableStateOf<String?>(null) }
+    var pendingFullRestoreJson by remember { mutableStateOf<String?>(null) }
+
+    fun formatImportSuccessMessage(summary: ImportSummary): String = if (summary.isFullRestore) {
+        "復元完了: ${summary.decksCount} デッキ / ${summary.cardsCount} 単語（履歴 ${summary.studyLogsCount} 件）"
+    } else {
+        "インポート完了: ${summary.decksCount} デッキ / ${summary.cardsCount} 単語"
+    }
+
+    fun executeImport(jsonString: String, targetSubjectId: String?) {
+        viewModel.importData(jsonString, targetSubjectId = targetSubjectId) { result ->
+            coroutineScope.launch {
+                result.onSuccess { summary ->
+                    snackbarHostState.showSnackbar(formatImportSuccessMessage(summary))
+                    showImportDialog = false
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar("インポート失敗: ${err.message}")
+                }
+            }
+        }
+    }
 
     PlatformBackHandler(enabled = isArchivedView) {
         isArchivedView = false
@@ -130,17 +152,10 @@ fun SharedSubjectListScreen(
 
     val jsonFileHandler = rememberPlatformJsonFileHandler(
         onJsonLoaded = { jsonString ->
-            viewModel.importData(jsonString, targetSubjectId = importTargetSubjectId) { result ->
-                coroutineScope.launch {
-                    result.onSuccess { summary ->
-                        snackbarHostState.showSnackbar(
-                            "インポート完了: ${summary.decksCount} デッキ / ${summary.cardsCount} 単語",
-                        )
-                        showImportDialog = false
-                    }.onFailure { err ->
-                        snackbarHostState.showSnackbar("インポート失敗: ${err.message}")
-                    }
-                }
+            if (WordsDataImporter.isFullBackupJson(jsonString)) {
+                pendingFullRestoreJson = jsonString
+            } else {
+                executeImport(jsonString, importTargetSubjectId)
             }
         },
         onExportContent = { viewModel.exportData() },
@@ -464,17 +479,10 @@ fun SharedSubjectListScreen(
                 Button(
                     onClick = {
                         if (jsonText.isNotBlank()) {
-                            viewModel.importData(jsonText, targetSubjectId = selectedTargetSubjectId) { result ->
-                                coroutineScope.launch {
-                                    result.onSuccess { summary ->
-                                        snackbarHostState.showSnackbar(
-                                            "インポート完了: ${summary.decksCount} デッキ / ${summary.cardsCount} 単語",
-                                        )
-                                        showImportDialog = false
-                                    }.onFailure { err ->
-                                        snackbarHostState.showSnackbar("インポート失敗: ${err.message}")
-                                    }
-                                }
+                            if (WordsDataImporter.isFullBackupJson(jsonText)) {
+                                pendingFullRestoreJson = jsonText
+                            } else {
+                                executeImport(jsonText, selectedTargetSubjectId)
                             }
                         }
                     },
@@ -486,6 +494,35 @@ fun SharedSubjectListScreen(
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
                     Text(text = "閉じる")
+                }
+            },
+        )
+    }
+
+    // Full backup (v2) restore confirmation dialog
+    val restoreJson = pendingFullRestoreJson
+    if (restoreJson != null) {
+        AlertDialog(
+            onDismissRequest = { pendingFullRestoreJson = null },
+            title = { Text(text = "バックアップから復元しますか？") },
+            text = {
+                Text(
+                    text = "フルバックアップ（v2）ファイルが選択されました。復元を実行すると、現在の教科・デッキ・カード・学習履歴・すごろく進捗・取り込み記事がバックアップの内容で置き換わります。",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingFullRestoreJson = null
+                        executeImport(restoreJson, targetSubjectId = null)
+                    },
+                ) {
+                    Text(text = "復元する")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFullRestoreJson = null }) {
+                    Text(text = "キャンセル")
                 }
             },
         )

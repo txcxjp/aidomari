@@ -247,4 +247,78 @@ class DesktopPersistenceTest {
         assertEquals("ja-JP", DesktopTtsSpeaker.resolveLanguage("auto", "相泊テスト"))
         assertEquals("en-US", DesktopTtsSpeaker.resolveLanguage("auto", "Hello world"))
     }
+
+    @Test
+    fun fullBackupV2_roundTripOnDesktopSqlite_preservesHistorySugorokuAndArticles() = runTest {
+        val sourceDbFile = File(tempFolder.root, "source.db")
+        val targetDbFile = File(tempFolder.root, "target.db")
+
+        val jsonBackup = DesktopDatabase(sourceDbFile, seedSampleDataIfEmpty = false).use { srcDb ->
+            val wordsRepo = DesktopWordsRepository(srcDb)
+            val articleRepo = DesktopSourceArticleRepository(srcDb)
+            val exporter = com.aidomari.app.core.importer.WordsDataExporter(wordsRepo, articleRepo)
+
+            val sub = Subject(id = "sub-desk", name = "哲学", ttsLanguage = "ja")
+            val deck = Deck(id = "deck-desk", subjectId = sub.id, name = "哲学入門")
+            val card = Card(
+                id = "card-desk-1",
+                deckId = deck.id,
+                term = "エポケー",
+                description = "判断停止",
+                snoozedUntil = 987654321L,
+                snoozeLevel = 2,
+            )
+            wordsRepo.saveSubject(sub)
+            wordsRepo.saveDeck(deck)
+            wordsRepo.saveCards(listOf(card))
+            wordsRepo.recordStudyLog(card.id, isCorrect = false)
+            wordsRepo.saveSession(
+                StudySession(
+                    deckId = deck.id,
+                    partIndex = 0,
+                    queueCardIds = listOf(card.id),
+                    completedPartIndices = setOf(0),
+                ),
+            )
+            wordsRepo.saveSugorokuProgress(
+                com.aidomari.app.domain.model.SugorokuProgress(
+                    currentStepIndex = 5,
+                    totalQuestionsAnswered = 20,
+                    totalDistanceMeters = 1234.5f,
+                    visitedNodeIds = setOf("hakodateyama", "goryokaku"),
+                ),
+            )
+            val art = articleRepo.ingestArticle("https://example.com/phil", "哲学記事", "本文").getOrThrow()
+            articleRepo.updateCompletedSectionIndices(
+                id = art.id,
+                completedSectionIndices = setOf(0),
+                status = ArticleStatus.PENDING,
+                cardCount = 1,
+                targetDeckId = deck.id,
+            )
+            exporter.exportAll()
+        }
+
+        DesktopDatabase(targetDbFile, seedSampleDataIfEmpty = false).use { dstDb ->
+            val wordsRepo = DesktopWordsRepository(dstDb)
+            val articleRepo = DesktopSourceArticleRepository(dstDb)
+            val importer = com.aidomari.app.core.importer.WordsDataImporter(wordsRepo, articleRepo)
+
+            val summary = importer.importJson(jsonBackup).getOrThrow()
+            assertTrue(summary.isFullRestore)
+            assertEquals(1, summary.decksCount)
+            assertEquals(1, summary.cardsCount)
+            assertEquals(1, summary.studyLogsCount)
+            assertEquals(1, summary.studySessionsCount)
+            assertEquals(1, summary.sourceArticlesCount)
+
+            val restoredCard = wordsRepo.getCardById("card-desk-1")
+            assertEquals(987654321L, restoredCard?.snoozedUntil)
+            assertEquals(2, restoredCard?.snoozeLevel)
+            assertEquals(1, wordsRepo.getAllStudyLogsSync().size)
+            assertEquals(5, wordsRepo.getSugorokuProgressSync().currentStepIndex)
+            assertEquals(1234.5f, wordsRepo.getSugorokuProgressSync().totalDistanceMeters, 0.01f)
+            assertEquals("deck-desk", articleRepo.getAllArticlesSync().single().targetDeckId)
+        }
+    }
 }

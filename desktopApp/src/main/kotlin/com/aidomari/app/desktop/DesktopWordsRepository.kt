@@ -2,12 +2,14 @@ package com.aidomari.app.desktop
 
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
+import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
+import com.aidomari.app.domain.model.SugorokuProgress
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
@@ -817,4 +819,226 @@ class DesktopWordsRepository(
         isCorrect = getInt("is_correct") != 0,
         studiedAt = getLong("studied_at"),
     )
+
+    override fun getSugorokuProgress(): Flow<SugorokuProgress> = reactiveQuery { conn ->
+        querySugorokuProgress(conn) ?: SugorokuProgress()
+    }
+
+    override suspend fun getSugorokuProgressSync(): SugorokuProgress = db.read { conn ->
+        querySugorokuProgress(conn) ?: SugorokuProgress()
+    }
+
+    override suspend fun saveSugorokuProgress(progress: SugorokuProgress) {
+        db.write { conn ->
+            upsertSugorokuProgress(conn, progress)
+        }
+    }
+
+    override suspend fun exportSnapshot(): DatabaseBackupSnapshot = db.read { conn ->
+        val subjects = conn.prepareStatement("SELECT * FROM subjects ORDER BY sort_order ASC, created_at ASC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.toSubject()) }
+            }
+        }
+        val decks = conn.prepareStatement("SELECT * FROM decks ORDER BY sort_order ASC, created_at ASC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.toDeck()) }
+            }
+        }
+        val cards = conn.prepareStatement("SELECT * FROM cards ORDER BY deck_id ASC, order_index ASC, created_at ASC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.toCard()) }
+            }
+        }
+        val sessions = conn.prepareStatement("SELECT * FROM study_sessions ORDER BY last_studied_at DESC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.toStudySession()) }
+            }
+        }
+        val logs = conn.prepareStatement("SELECT * FROM card_study_logs ORDER BY studied_at ASC").use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.toStudyLog()) }
+            }
+        }
+        val progress = querySugorokuProgress(conn)
+        DatabaseBackupSnapshot(
+            subjects = subjects,
+            decks = decks,
+            cards = cards,
+            studySessions = sessions,
+            cardStudyLogs = logs,
+            sugorokuProgress = progress,
+        )
+    }
+
+    override suspend fun restoreSnapshot(snapshot: DatabaseBackupSnapshot) {
+        db.write { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("DELETE FROM card_study_logs")
+                stmt.execute("DELETE FROM study_sessions")
+                stmt.execute("DELETE FROM cards")
+                stmt.execute("DELETE FROM decks")
+                stmt.execute("DELETE FROM subjects")
+                stmt.execute("DELETE FROM sugoroku_progress")
+            }
+
+            if (snapshot.subjects.isNotEmpty()) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO subjects (id, name, tts_language, sort_order, created_at, is_archived, color_theme)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { ps ->
+                    for (subject in snapshot.subjects) {
+                        ps.setString(1, subject.id)
+                        ps.setString(2, subject.name)
+                        ps.setString(3, subject.ttsLanguage)
+                        ps.setInt(4, subject.sortOrder)
+                        ps.setLong(5, subject.createdAt)
+                        ps.setInt(6, if (subject.isArchived) 1 else 0)
+                        if (subject.colorTheme != null) {
+                            ps.setString(7, subject.colorTheme)
+                        } else {
+                            ps.setNull(7, Types.VARCHAR)
+                        }
+                        ps.executeUpdate()
+                    }
+                }
+            }
+
+            if (snapshot.decks.isNotEmpty()) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO decks (
+                        id, subject_id, name, split_size, auto_continue, shuffle_mode,
+                        reverse_mode, auto_speak, speech_rate, sort_order, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { ps ->
+                    for (deck in snapshot.decks) {
+                        ps.setString(1, deck.id)
+                        ps.setString(2, deck.subjectId)
+                        ps.setString(3, deck.name)
+                        ps.setInt(4, deck.splitSize)
+                        ps.setInt(5, if (deck.autoContinue) 1 else 0)
+                        ps.setInt(6, if (deck.shuffleMode) 1 else 0)
+                        ps.setInt(7, if (deck.studyDirection == StudyDirection.DESCRIPTION_TO_TERM) 1 else 0)
+                        ps.setInt(8, if (deck.autoSpeak) 1 else 0)
+                        ps.setFloat(9, deck.speechRate)
+                        ps.setInt(10, deck.sortOrder)
+                        ps.setLong(11, deck.createdAt)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+
+            for (card in snapshot.cards) {
+                upsertCard(conn, card)
+            }
+
+            if (snapshot.studySessions.isNotEmpty()) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO study_sessions (
+                        deck_id, part_index, current_card_index, queue_card_ids_json,
+                        retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { ps ->
+                    for (session in snapshot.studySessions) {
+                        ps.setString(1, session.deckId)
+                        ps.setInt(2, session.partIndex)
+                        ps.setInt(3, session.currentCardIndex)
+                        ps.setString(4, session.queueCardIdsJson())
+                        ps.setString(5, session.retryCardIdsJson())
+                        ps.setInt(6, if (session.isCompleted) 1 else 0)
+                        ps.setLong(7, session.lastStudiedAt)
+                        ps.setString(8, session.completedPartIndicesJson())
+                        ps.executeUpdate()
+                    }
+                }
+            }
+
+            if (snapshot.cardStudyLogs.isNotEmpty()) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO card_study_logs (id, card_id, is_correct, studied_at)
+                    VALUES (?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { ps ->
+                    for (log in snapshot.cardStudyLogs) {
+                        ps.setString(1, log.id)
+                        ps.setString(2, log.cardId)
+                        ps.setInt(3, if (log.isCorrect) 1 else 0)
+                        ps.setLong(4, log.studiedAt)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+
+            snapshot.sugorokuProgress?.let { progress ->
+                upsertSugorokuProgress(conn, progress)
+            }
+        }
+    }
+
+    private fun querySugorokuProgress(conn: Connection): SugorokuProgress? =
+        conn.prepareStatement("SELECT * FROM sugoroku_progress WHERE id = ? LIMIT 1").use { ps ->
+            ps.setString(1, "default_progress")
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) return@use null
+                val visitedRaw = rs.getString("visited_node_ids_json").orEmpty()
+                val visitedIds = runCatching {
+                    val trimmed = visitedRaw.trim().removePrefix("[").removeSuffix("]")
+                    if (trimmed.isBlank()) {
+                        emptySet()
+                    } else {
+                        trimmed.split(",").map { it.trim().removeSurrounding("\"") }.filter { it.isNotBlank() }.toSet()
+                    }
+                }.getOrDefault(emptySet())
+                SugorokuProgress(
+                    id = rs.getString("id"),
+                    currentStepIndex = rs.getInt("current_step_index"),
+                    currentProgressInStep = rs.getInt("current_progress_in_step"),
+                    targetQuestionsPerStep = rs.getInt("target_questions_per_step"),
+                    totalQuestionsAnswered = rs.getInt("total_questions_answered"),
+                    totalDistanceMeters = rs.getFloat("total_distance_meters"),
+                    visitedNodeIds = visitedIds.ifEmpty { setOf("hakodateyama") },
+                    updatedAt = rs.getLong("updated_at"),
+                )
+            }
+        }
+
+    private fun upsertSugorokuProgress(conn: Connection, progress: SugorokuProgress) {
+        val visitedJson = progress.visitedNodeIds.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+        conn.prepareStatement(
+            """
+            INSERT INTO sugoroku_progress (
+                id, current_step_index, current_progress_in_step, target_questions_per_step,
+                total_questions_answered, total_distance_meters, visited_node_ids_json, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                current_step_index = excluded.current_step_index,
+                current_progress_in_step = excluded.current_progress_in_step,
+                target_questions_per_step = excluded.target_questions_per_step,
+                total_questions_answered = excluded.total_questions_answered,
+                total_distance_meters = excluded.total_distance_meters,
+                visited_node_ids_json = excluded.visited_node_ids_json,
+                updated_at = excluded.updated_at
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, progress.id)
+            ps.setInt(2, progress.currentStepIndex)
+            ps.setInt(3, progress.currentProgressInStep)
+            ps.setInt(4, progress.targetQuestionsPerStep)
+            ps.setInt(5, progress.totalQuestionsAnswered)
+            ps.setFloat(6, progress.totalDistanceMeters)
+            ps.setString(7, visitedJson)
+            ps.setLong(8, progress.updatedAt)
+            ps.executeUpdate()
+        }
+    }
 }

@@ -18,10 +18,15 @@ import java.util.UUID
 
 class SubjectViewModel(
     private val repository: WordsRepository,
-    private val importer: WordsDataImporter = WordsDataImporter(repository),
-    private val exporter: WordsDataExporter = WordsDataExporter(repository),
+    importer: WordsDataImporter? = null,
+    exporter: WordsDataExporter? = null,
     private val sourceArticleRepository: SourceArticleRepository? = null,
 ) : ViewModel() {
+
+    private val resolvedImporter: WordsDataImporter =
+        importer ?: WordsDataImporter(repository, sourceArticleRepository)
+    private val resolvedExporter: WordsDataExporter =
+        exporter ?: WordsDataExporter(repository, sourceArticleRepository)
 
     val pendingArticlesCount: StateFlow<Int> = (sourceArticleRepository?.getPendingArticles() ?: emptyFlow())
         .map { it.size }
@@ -101,10 +106,10 @@ class SubjectViewModel(
         onComplete: (Result<ImportSummary>) -> Unit,
     ) {
         viewModelScope.launch {
-            val result = importer.importJson(jsonString, targetSubjectId)
+            val result = resolvedImporter.importJson(jsonString, targetSubjectId)
             onComplete(result)
         }
     }
 
-    suspend fun exportData(): String = exporter.exportAll()
+    suspend fun exportData(): String = resolvedExporter.exportAll()
 }

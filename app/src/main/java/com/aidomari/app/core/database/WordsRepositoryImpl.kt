@@ -10,6 +10,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
 import com.aidomari.app.domain.model.Act1TravelRoute
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
+import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.HokkaidoAct1Route
 import com.aidomari.app.domain.model.PastDayDeckType
@@ -448,4 +449,24 @@ class WordsRepositoryImpl(
         isCorrect = isCorrect,
         studiedAt = studiedAt,
     )
+
+    override suspend fun exportSnapshot(): DatabaseBackupSnapshot = DatabaseBackupSnapshot(
+        subjects = dao.getAllSubjectsSync().map { it.toDomain() },
+        decks = dao.getAllDecksSync().map { it.toDomain() },
+        cards = dao.getAllCardsSync().map { it.toDomain() },
+        studySessions = dao.getAllSessionsSync().map { it.toDomain() },
+        cardStudyLogs = dao.getAllStudyLogsSync().map { it.toDomain() },
+        sugorokuProgress = dao.getSugorokuProgressSync()?.toDomain(),
+    )
+
+    override suspend fun restoreSnapshot(snapshot: DatabaseBackupSnapshot) {
+        dao.replaceFullSnapshot(
+            subjects = snapshot.subjects.map { it.toEntity() },
+            decks = snapshot.decks.map { it.toEntity() },
+            cards = snapshot.cards.map { it.toEntity() },
+            sessions = snapshot.studySessions.map { it.toEntity() },
+            logs = snapshot.cardStudyLogs.map { it.toEntity() },
+            sugorokuProgress = snapshot.sugorokuProgress?.let { SugorokuProgressEntity.fromDomain(it) },
+        )
+    }
 }

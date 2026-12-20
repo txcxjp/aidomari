@@ -93,4 +93,75 @@ class WordsRepositoryImplTest {
         assertEquals(0, pReset.currentStepIndex)
         assertEquals(setOf("hakodateyama"), pReset.visitedNodeIds)
     }
+
+    @Test
+    fun fullDatabaseBackupV2_exportAndRestorePreservesLogsSessionsSugorokuAndArticles() = runBlocking {
+        val articleRepo = SourceArticleRepositoryImpl(db.sourceArticleDao())
+        val exporter = com.aidomari.app.core.importer.WordsDataExporter(repository, articleRepo)
+        val importer = com.aidomari.app.core.importer.WordsDataImporter(repository, articleRepo)
+
+        val subject = com.aidomari.app.domain.model.Subject(id = "sub-room", name = "人文学", ttsLanguage = "ja")
+        val deck = com.aidomari.app.domain.model.Deck(
+            id = "deck-room",
+            subjectId = subject.id,
+            name = "人文学概論",
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val card = com.aidomari.app.domain.model.Card(
+            id = "card-room-1",
+            deckId = deck.id,
+            term = "トピカ",
+            description = "問題の所在を見抜く技術",
+            snoozedUntil = 1234567890L,
+            snoozeLevel = 1,
+        )
+        repository.saveSubject(subject)
+        repository.saveDeck(deck)
+        repository.saveCards(listOf(card))
+        repository.recordStudyLog(card.id, isCorrect = false)
+        repository.recordStudyLog(card.id, isCorrect = true)
+        repository.saveSession(
+            com.aidomari.app.domain.model.StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                currentCardIndex = 1,
+                queueCardIds = listOf(card.id),
+                completedPartIndices = setOf(0),
+            ),
+        )
+        repository.recordSugorokuDistance(600f)
+        val ingested = articleRepo.ingestArticle("https://example.com/hum", "人文学", "本文").getOrThrow()
+        articleRepo.updateCompletedSectionIndices(
+            id = ingested.id,
+            completedSectionIndices = setOf(0, 1),
+            status = com.aidomari.app.domain.model.article.ArticleStatus.PENDING,
+            cardCount = 1,
+            targetDeckId = deck.id,
+        )
+
+        val backupJson = exporter.exportAll()
+
+        // Overwrite DB with empty/different data then restore from v2 backup
+        repository.deleteSubject(subject.id)
+        repository.resetSugorokuProgress()
+        articleRepo.deleteArticle(ingested.id)
+
+        val summary = importer.importJson(backupJson).getOrThrow()
+        assertTrue(summary.isFullRestore)
+        assertEquals(1, summary.decksCount)
+        assertEquals(1, summary.cardsCount)
+        assertEquals(2, summary.studyLogsCount)
+        assertEquals(1, summary.studySessionsCount)
+        assertEquals(1, summary.sourceArticlesCount)
+
+        val restoredCard = repository.getCardById(card.id)
+        assertEquals(1234567890L, restoredCard?.snoozedUntil)
+        assertEquals(1, restoredCard?.snoozeLevel)
+        assertEquals(2, repository.getAllStudyLogsSync().size)
+        assertEquals(setOf(0), repository.getSession(deck.id)?.completedPartIndices)
+        assertTrue(repository.getSugorokuProgressSync().totalDistanceMeters >= 600f)
+        val restoredArticle = articleRepo.getArticleById(ingested.id)
+        assertEquals(setOf(0, 1), restoredArticle?.completedSectionIndices)
+        assertEquals(deck.id, restoredArticle?.targetDeckId)
+    }
 }
