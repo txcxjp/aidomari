@@ -3,11 +3,13 @@ package com.aidomari.app.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.intl.LocaleList
 import com.aidomari.app.ui.platform.PlatformSystemBarsEffect
 
 val LocalThemeConfig = staticCompositionLocalOf { ThemeConfig() }
@@ -118,6 +120,28 @@ fun getDarkColorScheme(colorTheme: AppColorTheme): ColorScheme = when (colorThem
     )
 }
 
+private val JapaneseLocaleList = LocaleList("ja")
+
+private val AidomariTypography: Typography = Typography().run {
+    copy(
+        displayLarge = displayLarge.copy(localeList = JapaneseLocaleList),
+        displayMedium = displayMedium.copy(localeList = JapaneseLocaleList),
+        displaySmall = displaySmall.copy(localeList = JapaneseLocaleList),
+        headlineLarge = headlineLarge.copy(localeList = JapaneseLocaleList),
+        headlineMedium = headlineMedium.copy(localeList = JapaneseLocaleList),
+        headlineSmall = headlineSmall.copy(localeList = JapaneseLocaleList),
+        titleLarge = titleLarge.copy(localeList = JapaneseLocaleList),
+        titleMedium = titleMedium.copy(localeList = JapaneseLocaleList),
+        titleSmall = titleSmall.copy(localeList = JapaneseLocaleList),
+        bodyLarge = bodyLarge.copy(localeList = JapaneseLocaleList),
+        bodyMedium = bodyMedium.copy(localeList = JapaneseLocaleList),
+        bodySmall = bodySmall.copy(localeList = JapaneseLocaleList),
+        labelLarge = labelLarge.copy(localeList = JapaneseLocaleList),
+        labelMedium = labelMedium.copy(localeList = JapaneseLocaleList),
+        labelSmall = labelSmall.copy(localeList = JapaneseLocaleList),
+    )
+}
+
 @Composable
 fun AidomariTheme(
     themeConfig: ThemeConfig = ThemeConfig(),
@@ -140,6 +164,7 @@ fun AidomariTheme(
     CompositionLocalProvider(LocalThemeConfig provides themeConfig) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = AidomariTypography,
             content = content,
         )
     }

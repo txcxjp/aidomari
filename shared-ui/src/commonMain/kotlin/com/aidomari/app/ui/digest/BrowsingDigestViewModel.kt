@@ -66,6 +66,7 @@ class BrowsingDigestViewModel(
     val uiState: StateFlow<BrowsingDigestUiState> = _uiState.asStateFlow()
 
     private var activeGenerationJob: Job? = null
+    private var subjectDecksJob: Job? = null
     private var latestPartialCards: List<GeneratedCardProposal> = emptyList()
     private var latestCompletedSectionIndices: Set<Int> = emptySet()
     private var activeGenerationContext: ActiveGenerationContext? = null
@@ -155,7 +156,42 @@ class BrowsingDigestViewModel(
     }
 
     fun selectSubject(subjectId: String) {
-        _uiState.update { it.copy(selectedSubjectId = subjectId) }
+        val changed = _uiState.value.selectedSubjectId != subjectId
+        _uiState.update { current ->
+            if (changed) {
+                current.copy(
+                    selectedSubjectId = subjectId,
+                    decksForSelectedSubject = emptyList(),
+                    selectedExistingDeckId = null,
+                    newDeckName = "",
+                )
+            } else {
+                current.copy(selectedSubjectId = subjectId)
+            }
+        }
+        observeDecksForSubject(subjectId)
+    }
+
+    private fun observeDecksForSubject(subjectId: String?) {
+        subjectDecksJob?.cancel()
+        if (subjectId.isNullOrBlank()) {
+            _uiState.update { it.copy(decksForSelectedSubject = emptyList()) }
+            return
+        }
+        subjectDecksJob = viewModelScope.launch {
+            wordsRepository.getDecksBySubject(subjectId).collect { decks ->
+                _uiState.update { current ->
+                    if (current.selectedSubjectId != subjectId) return@update current
+                    val existingStillPresent = current.selectedExistingDeckId?.takeIf { id ->
+                        decks.any { it.id == id }
+                    }
+                    current.copy(
+                        decksForSelectedSubject = decks,
+                        selectedExistingDeckId = existingStillPresent,
+                    )
+                }
+            }
+        }
     }
 
     fun createSubject(name: String) {
@@ -169,8 +205,25 @@ class BrowsingDigestViewModel(
             )
             wordsRepository.saveSubject(newSubject)
             _uiState.update {
-                it.copy(selectedSubjectId = newSubject.id)
+                it.copy(
+                    selectedSubjectId = newSubject.id,
+                    decksForSelectedSubject = emptyList(),
+                    selectedExistingDeckId = null,
+                    newDeckName = "",
+                )
             }
+            observeDecksForSubject(newSubject.id)
+        }
+    }
+
+    fun selectExistingDeck(deckId: String) {
+        val deck = _uiState.value.decksForSelectedSubject.firstOrNull { it.id == deckId } ?: return
+        _uiState.update {
+            it.copy(
+                selectedExistingDeckId = deck.id,
+                newDeckName = deck.name,
+                selectedStudyDirection = deck.studyDirection,
+            )
         }
     }
 
@@ -183,7 +236,12 @@ class BrowsingDigestViewModel(
     }
 
     fun updateNewDeckName(name: String) {
-        _uiState.update { it.copy(newDeckName = name) }
+        _uiState.update {
+            it.copy(
+                selectedExistingDeckId = null,
+                newDeckName = name,
+            )
+        }
     }
 
     fun onRequestGenerate(article: SourceArticle, mode: CardExtractionMode = _uiState.value.selectedMode) {
@@ -247,7 +305,8 @@ class BrowsingDigestViewModel(
             remainingSections.isNotEmpty() -> remainingSections.map { it.index }.toSet()
             else -> emptySet()
         }
-        val defaultDeckName = lockedDeck?.name ?: article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+        val defaultDeckName = lockedDeck?.name.orEmpty()
+        subjectDecksJob?.cancel()
 
         _uiState.update {
             it.copy(
@@ -260,6 +319,8 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckName = lockedDeck?.name,
                 lockedTargetSubjectName = lockedSubjectName,
                 selectedSubjectId = lockedDeck?.subjectId,
+                decksForSelectedSubject = emptyList(),
+                selectedExistingDeckId = lockedDeck?.id,
                 newDeckName = defaultDeckName,
                 selectedStudyDirection = lockedDeck?.studyDirection ?: StudyDirection.DESCRIPTION_TO_TERM,
                 errorMessage = null,
@@ -304,6 +365,7 @@ class BrowsingDigestViewModel(
     }
 
     fun dismissSectionPicker() {
+        subjectDecksJob?.cancel()
         _uiState.update {
             it.copy(
                 sectionPickerArticle = null,
@@ -313,6 +375,8 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = null,
                 lockedTargetDeckName = null,
                 lockedTargetSubjectName = null,
+                decksForSelectedSubject = emptyList(),
+                selectedExistingDeckId = null,
             )
         }
     }
@@ -322,13 +386,21 @@ class BrowsingDigestViewModel(
         val article = state.sectionPickerArticle ?: return
 
         val hasLockedDestination = !state.lockedTargetDeckId.isNullOrBlank()
+        val chosenExistingDeck = state.selectedExistingDeckId?.let { id ->
+            state.decksForSelectedSubject.firstOrNull { it.id == id }
+        }
+        val effectiveTargetDeckId = state.lockedTargetDeckId ?: chosenExistingDeck?.id
+        val effectiveDeckName = state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
+            ?: chosenExistingDeck?.name
+            ?: state.newDeckName.trim()
+
         if (!hasLockedDestination) {
             if (state.selectedSubjectId.isNullOrBlank()) {
                 _uiState.update { it.copy(errorMessage = "保存先の科目を選択してください") }
                 return
             }
-            if (state.newDeckName.isBlank()) {
-                _uiState.update { it.copy(errorMessage = "デッキ名を入力してください") }
+            if (effectiveTargetDeckId.isNullOrBlank() && effectiveDeckName.isBlank()) {
+                _uiState.update { it.copy(errorMessage = "保存先のデッキを選択してください") }
                 return
             }
         }
@@ -355,16 +427,20 @@ class BrowsingDigestViewModel(
             isSubset = false
         }
 
-        val configuredDeckName = state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
-            ?: state.newDeckName.trim()
+        val resolvedSubjectName = state.lockedTargetSubjectName
+            ?: state.subjects.firstOrNull { it.id == state.selectedSubjectId }?.name
 
+        subjectDecksJob?.cancel()
         _uiState.update {
             it.copy(
                 sectionPickerArticle = null,
                 availableSections = emptyList(),
                 selectedSectionIndices = emptySet(),
                 completedSectionIndicesInPicker = emptySet(),
-                newDeckName = configuredDeckName,
+                lockedTargetDeckId = effectiveTargetDeckId,
+                lockedTargetDeckName = if (effectiveTargetDeckId != null) effectiveDeckName else null,
+                lockedTargetSubjectName = if (effectiveTargetDeckId != null) resolvedSubjectName else null,
+                newDeckName = effectiveDeckName,
             )
         }
         launchCardGeneration(
@@ -373,9 +449,9 @@ class BrowsingDigestViewModel(
             sections = selectedSections,
             isPartialSubset = isSubset,
             targetSubjectId = state.selectedSubjectId,
-            targetDeckId = state.lockedTargetDeckId,
-            targetDeckName = configuredDeckName,
-            studyDirection = state.selectedStudyDirection,
+            targetDeckId = effectiveTargetDeckId,
+            targetDeckName = effectiveDeckName,
+            studyDirection = chosenExistingDeck?.studyDirection ?: state.selectedStudyDirection,
         )
     }
 

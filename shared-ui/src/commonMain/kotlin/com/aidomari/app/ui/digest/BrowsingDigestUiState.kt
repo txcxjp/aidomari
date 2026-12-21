@@ -1,6 +1,7 @@
 package com.aidomari.app.ui.digest
 
 import com.aidomari.app.core.ai.ArticleSection
+import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.ai.CardExtractionMode
@@ -44,6 +45,8 @@ data class BrowsingDigestUiState(
     val candidateCards: List<CardCandidateItem> = emptyList(),
     val subjects: List<Subject> = emptyList(),
     val selectedSubjectId: String? = null,
+    val decksForSelectedSubject: List<Deck> = emptyList(),
+    val selectedExistingDeckId: String? = null,
     val newDeckName: String = "",
     val isGeminiConfigured: Boolean = false,
     val errorMessage: String? = null,

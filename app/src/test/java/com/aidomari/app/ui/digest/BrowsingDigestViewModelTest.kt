@@ -450,7 +450,8 @@ class BrowsingDigestViewModelTest {
         assertEquals(shortArticle, setupState.sectionPickerArticle)
         assertTrue(setupState.availableSections.isEmpty())
         assertEquals(null, setupState.selectedSubjectId)
-        assertEquals("短い記事", setupState.newDeckName)
+        assertEquals(null, setupState.selectedExistingDeckId)
+        assertEquals("", setupState.newDeckName)
 
         // Cannot start without selecting a subject
         viewModel.generateSelectedSections()
@@ -458,15 +459,69 @@ class BrowsingDigestViewModelTest {
         assertEquals(shortArticle, viewModel.uiState.value.sectionPickerArticle)
         assertTrue(viewModel.uiState.value.errorMessage?.contains("科目") == true)
 
-        // Select mode and subject in the dialog, then start
-        viewModel.selectMode(CardExtractionMode.KNOWLEDGE)
+        // Selecting subject alone is still not enough without choosing or creating a deck
         viewModel.selectSubject("sub-single")
+        viewModel.generateSelectedSections()
+        assertFalse(viewModel.uiState.value.isGenerating)
+        assertTrue(viewModel.uiState.value.errorMessage?.contains("デッキ") == true)
+
+        // Select mode and create a new deck name in the dialog, then start
+        viewModel.selectMode(CardExtractionMode.KNOWLEDGE)
+        viewModel.updateNewDeckName("現象学入門")
         viewModel.generateSelectedSections()
         advanceUntilIdle()
 
         assertEquals(CardExtractionMode.KNOWLEDGE, fakeGeminiApiClient.lastMode)
         assertEquals(1, viewModel.uiState.value.candidateCards.size)
         assertEquals("sub-single", viewModel.uiState.value.selectedSubjectId)
+        assertEquals("現象学入門", viewModel.uiState.value.newDeckName)
+    }
+
+    @Test
+    fun onRequestGenerate_selectingExistingDeck_appendsCardsToChosenDeck() = runTest {
+        val subject = Subject(id = "sub-exist", name = "哲学", ttsLanguage = "ja")
+        val existingDeck = Deck(
+            id = "deck-exist",
+            subjectId = subject.id,
+            name = "哲学まとめ",
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        fakeWordsRepository.saveSubject(subject)
+        fakeWordsRepository.saveDeck(existingDeck)
+        fakeWordsRepository.saveCards(
+            listOf(Card(id = "c-old", deckId = existingDeck.id, term = "既存語", description = "既存説明", orderIndex = 0)),
+        )
+        geminiPreferences.setApiKey("valid_api_key")
+        fakeGeminiApiClient.stubbedProposals = listOf(
+            GeneratedCardProposal(term = "志向性", description = "意識が常に対象へ向かう性質"),
+        )
+        val shortArticle = SourceArticle(
+            id = "short-append",
+            url = "https://example.com/phenom",
+            domain = "example.com",
+            title = "現象学メモ",
+            extractedText = "フッサールの志向性についての解説本文。",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(shortArticle))
+        advanceUntilIdle()
+
+        viewModel.onRequestGenerate(shortArticle)
+        viewModel.selectSubject(subject.id)
+        advanceUntilIdle()
+        assertEquals(listOf(existingDeck.id), viewModel.uiState.value.decksForSelectedSubject.map { it.id })
+        assertEquals(null, viewModel.uiState.value.selectedExistingDeckId)
+
+        viewModel.selectExistingDeck(existingDeck.id)
+        viewModel.generateSelectedSections()
+        advanceUntilIdle()
+        viewModel.saveSelectedCards()
+        advanceUntilIdle()
+
+        assertEquals(1, fakeWordsRepository.decksList.size)
+        assertEquals(2, fakeWordsRepository.cardsList.size)
+        assertEquals(listOf(0, 1), fakeWordsRepository.cardsList.map { it.orderIndex })
+        assertTrue(fakeWordsRepository.cardsList.all { it.deckId == existingDeck.id })
     }
 
     @Test
@@ -496,9 +551,11 @@ class BrowsingDigestViewModelTest {
         fakeArticleRepository.setArticles(listOf(article))
 
         viewModel.onRequestGenerate(article)
-        // Must explicitly choose subject before generating
+        // Must explicitly choose subject and deck before generating
         assertEquals(null, viewModel.uiState.value.selectedSubjectId)
+        assertEquals("", viewModel.uiState.value.newDeckName)
         viewModel.selectSubject("sub1")
+        viewModel.updateNewDeckName("人文学概論")
         // Deselect chapter 2 so only chapter 1 is generated
         viewModel.toggleSectionSelection(1)
         assertEquals(setOf(0), viewModel.uiState.value.selectedSectionIndices)
@@ -591,6 +648,7 @@ class BrowsingDigestViewModelTest {
         // All chapters are selected by default
         assertEquals(setOf(0, 1), viewModel.uiState.value.selectedSectionIndices)
         viewModel.selectSubject("sub-partial")
+        viewModel.updateNewDeckName("人文学概論")
         viewModel.generateSelectedSections()
         advanceUntilIdle()
 
@@ -666,6 +724,7 @@ class BrowsingDigestViewModelTest {
 
         viewModel.onRequestGenerate(article)
         viewModel.selectSubject("sub-cancel")
+        viewModel.updateNewDeckName("人文学概論")
         viewModel.generateSelectedSections()
         testScheduler.runCurrent()
 

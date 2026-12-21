@@ -355,6 +355,8 @@ fun BrowsingDigestScreen(
             onSelectMode = { viewModel.selectMode(it) },
             subjects = uiState.subjects,
             selectedSubjectId = uiState.selectedSubjectId,
+            decksForSelectedSubject = uiState.decksForSelectedSubject,
+            selectedExistingDeckId = uiState.selectedExistingDeckId,
             newDeckName = uiState.newDeckName,
             selectedStudyDirection = uiState.selectedStudyDirection,
             lockedTargetDeckId = uiState.lockedTargetDeckId,
@@ -362,6 +364,7 @@ fun BrowsingDigestScreen(
             lockedTargetSubjectName = uiState.lockedTargetSubjectName,
             onSubjectSelect = { viewModel.selectSubject(it) },
             onCreateSubject = { viewModel.createSubject(it) },
+            onExistingDeckSelect = { viewModel.selectExistingDeck(it) },
             onDeckNameChange = { viewModel.updateNewDeckName(it) },
             onStudyDirectionSelect = { viewModel.selectStudyDirection(it) },
             sections = uiState.availableSections,
@@ -856,7 +859,7 @@ fun CardReviewDialog(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 if (hasConfiguredDestination) {
-                    val destinationLabel = if (isLockedAppend) "追加先のデッキ（固定）" else "登録先のデッキ"
+                    val destinationLabel = if (isLockedAppend) "追加先のデッキ" else "保存先のデッキ"
                     val destinationPath = listOfNotNull(
                         resolvedSubjectName?.takeIf { it.isNotBlank() },
                         resolvedDeckName.takeIf { it.isNotBlank() },
@@ -1278,6 +1281,8 @@ fun SectionSelectionDialog(
     onSelectMode: (CardExtractionMode) -> Unit,
     subjects: List<com.aidomari.app.domain.model.Subject>,
     selectedSubjectId: String?,
+    decksForSelectedSubject: List<com.aidomari.app.domain.model.Deck> = emptyList(),
+    selectedExistingDeckId: String? = null,
     newDeckName: String,
     selectedStudyDirection: StudyDirection,
     lockedTargetDeckId: String? = null,
@@ -1285,6 +1290,7 @@ fun SectionSelectionDialog(
     lockedTargetSubjectName: String? = null,
     onSubjectSelect: (String) -> Unit,
     onCreateSubject: (String) -> Unit,
+    onExistingDeckSelect: (String) -> Unit = {},
     onDeckNameChange: (String) -> Unit,
     onStudyDirectionSelect: (StudyDirection) -> Unit,
     sections: List<ArticleSection>,
@@ -1302,13 +1308,20 @@ fun SectionSelectionDialog(
     val completedCount = sections.count { it.index in completedIndices }
 
     val isLockedAppend = !lockedTargetDeckId.isNullOrBlank()
-    val hasValidDestination = isLockedAppend || (!selectedSubjectId.isNullOrBlank() && newDeckName.isNotBlank())
+    val hasSubject = !selectedSubjectId.isNullOrBlank()
+    val selectedExistingDeck = decksForSelectedSubject.firstOrNull { it.id == selectedExistingDeckId }
+    val isCreatingNewDeck = selectedExistingDeck == null && newDeckName.isNotBlank()
+    val hasDeckSelection = selectedExistingDeck != null || newDeckName.isNotBlank()
+    val hasValidDestination = isLockedAppend || (hasSubject && hasDeckSelection)
     val hasValidSections = !hasMultipleSections || selectedSections.isNotEmpty()
     val canConfirm = hasValidDestination && hasValidSections
 
     var isSubjectDropdownExpanded by remember { mutableStateOf(false) }
+    var isDeckDropdownExpanded by remember { mutableStateOf(false) }
     var showCreateSubjectDialog by remember { mutableStateOf(false) }
     var newSubjectNameInput by remember { mutableStateOf("") }
+    var showCreateDeckDialog by remember { mutableStateOf(false) }
+    var newDeckNameInput by remember { mutableStateOf("") }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1317,8 +1330,8 @@ fun SectionSelectionDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 680.dp)
-                .padding(vertical = 20.dp),
+                .heightIn(max = 760.dp)
+                .padding(vertical = 16.dp),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
@@ -1363,7 +1376,7 @@ fun SectionSelectionDialog(
                         }
                     }
 
-                    // 2. 保存先設定（レジューム時は元デッキに固定、初回は科目未選択から明示選択）
+                    // 2. 保存先設定
                     item(key = "destination_config") {
                         if (isLockedAppend) {
                             val destinationPath = listOfNotNull(
@@ -1378,7 +1391,7 @@ fun SectionSelectionDialog(
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Text(
-                                    text = "追加先のデッキ（固定）",
+                                    text = "追加先のデッキ",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1391,12 +1404,6 @@ fun SectionSelectionDialog(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "前回作成したデッキへそのまま追記されます。",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         } else {
@@ -1418,7 +1425,7 @@ fun SectionSelectionDialog(
                                         value = currentSubjectName,
                                         onValueChange = {},
                                         readOnly = true,
-                                        placeholder = { Text("科目を選択してください", fontSize = 12.5.sp) },
+                                        placeholder = { Text("科目を選択", fontSize = 12.5.sp) },
                                         textStyle = TextStyle(fontSize = 13.sp),
                                         trailingIcon = {
                                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = isSubjectDropdownExpanded)
@@ -1426,7 +1433,7 @@ fun SectionSelectionDialog(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                                        label = { Text("科目（必須）", fontSize = 10.5.sp) },
+                                        label = { Text("科目", fontSize = 10.5.sp) },
                                         singleLine = true,
                                     )
                                     ExposedDropdownMenu(
@@ -1459,32 +1466,93 @@ fun SectionSelectionDialog(
                                     }
                                 }
 
-                                OutlinedTextField(
-                                    value = newDeckName,
-                                    onValueChange = onDeckNameChange,
-                                    textStyle = TextStyle(fontSize = 13.sp),
-                                    label = { Text("デッキ名（必須）", fontSize = 10.5.sp) },
-                                    placeholder = { Text("新しいデッキ名を入力", fontSize = 12.5.sp) },
-                                    singleLine = true,
+                                ExposedDropdownMenuBox(
+                                    expanded = isDeckDropdownExpanded && hasSubject,
+                                    onExpandedChange = { expanded ->
+                                        if (hasSubject) {
+                                            isDeckDropdownExpanded = expanded
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
-                                )
+                                ) {
+                                    val currentDeckDisplay = when {
+                                        selectedExistingDeck != null -> selectedExistingDeck.name
+                                        newDeckName.isNotBlank() -> "$newDeckName（新規）"
+                                        else -> ""
+                                    }
+                                    OutlinedTextField(
+                                        value = currentDeckDisplay,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        enabled = hasSubject,
+                                        placeholder = {
+                                            Text(
+                                                text = if (hasSubject) "デッキを選択" else "先に科目を選択",
+                                                fontSize = 12.5.sp,
+                                            )
+                                        },
+                                        textStyle = TextStyle(fontSize = 13.sp),
+                                        trailingIcon = {
+                                            ExposedDropdownMenuDefaults.TrailingIcon(
+                                                expanded = isDeckDropdownExpanded && hasSubject,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                                        label = { Text("デッキ", fontSize = 10.5.sp) },
+                                        singleLine = true,
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = isDeckDropdownExpanded && hasSubject,
+                                        onDismissRequest = { isDeckDropdownExpanded = false },
+                                    ) {
+                                        decksForSelectedSubject.forEach { deck ->
+                                            DropdownMenuItem(
+                                                text = { Text(deck.name) },
+                                                onClick = {
+                                                    onExistingDeckSelect(deck.id)
+                                                    isDeckDropdownExpanded = false
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "＋ 新規デッキを作成...",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            },
+                                            onClick = {
+                                                isDeckDropdownExpanded = false
+                                                newDeckNameInput = newDeckName.ifBlank {
+                                                    articleTitle.trim().take(24)
+                                                }
+                                                showCreateDeckDialog = true
+                                            },
+                                        )
+                                    }
+                                }
 
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "出題の向き",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    StudyDirectionSelector(
-                                        selected = selectedStudyDirection,
-                                        onSelect = onStudyDirectionSelect,
-                                    )
+                                if (isCreatingNewDeck) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "出題の向き",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        StudyDirectionSelector(
+                                            selected = selectedStudyDirection,
+                                            onSelect = onStudyDirectionSelect,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 3. セクション一覧（複数セクション記事のみ・作成済みセクションは非表示）
+                    // 3. セクション一覧（複数セクション記事のみ・未作成のみ表示）
                     if (hasMultipleSections) {
                         item(key = "section_header") {
                             Column {
@@ -1492,7 +1560,7 @@ fun SectionSelectionDialog(
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = if (completedCount > 0) {
-                                        "作成するセクション（作成済み ${completedCount}件は非表示・残り ${visibleSections.size}件）"
+                                        "作成するセクション（残り ${visibleSections.size}件）"
                                     } else {
                                         "作成するセクション（全${visibleSections.size}件）"
                                     },
@@ -1595,23 +1663,6 @@ fun SectionSelectionDialog(
                     }
                 }
 
-                if (!canConfirm) {
-                    Spacer(Modifier.height(6.dp))
-                    val hintText = when {
-                        !isLockedAppend && selectedSubjectId.isNullOrBlank() -> "保存先の科目を選択すると作成を開始できます。"
-                        !isLockedAppend && newDeckName.isBlank() -> "デッキ名を入力すると作成を開始できます。"
-                        hasMultipleSections && selectedSections.isEmpty() -> "作成するセクションを1件以上選択してください。"
-                        else -> ""
-                    }
-                    if (hintText.isNotEmpty()) {
-                        Text(
-                            text = hintText,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-
                 Spacer(Modifier.height(10.dp))
 
                 Row(
@@ -1664,6 +1715,42 @@ fun SectionSelectionDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateSubjectDialog = false }) {
+                    Text("キャンセル")
+                }
+            },
+        )
+    }
+
+    if (showCreateDeckDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDeckDialog = false },
+            title = { Text("新規デッキを作成", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newDeckNameInput,
+                    onValueChange = { newDeckNameInput = it },
+                    label = { Text("デッキ名") },
+                    placeholder = { Text("新しいデッキ名を入力") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newDeckNameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onDeckNameChange(trimmed)
+                            showCreateDeckDialog = false
+                        }
+                    },
+                    enabled = newDeckNameInput.isNotBlank(),
+                ) {
+                    Text("決定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDeckDialog = false }) {
                     Text("キャンセル")
                 }
             },
