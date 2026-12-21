@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.lang.reflect.Modifier
 
 class WordsDataExporterTest {
 
@@ -46,7 +47,7 @@ class WordsDataExporterTest {
             ttsLanguage = "ja",
             sortOrder = 2,
             createdAt = 1000L,
-            isArchived = false,
+            isArchived = true,
             colorTheme = "FOREST",
         )
         val deck = Deck(
@@ -89,7 +90,7 @@ class WordsDataExporterTest {
             currentCardIndex = 4,
             queueCardIds = listOf("card-1", "card-2"),
             retryCardIds = listOf("card-2"),
-            isCompleted = false,
+            isCompleted = true,
             lastStudiedAt = 5000L,
             completedPartIndices = setOf(0),
         )
@@ -111,7 +112,7 @@ class WordsDataExporterTest {
             title = "人文学概論",
             domain = "ローカルファイル",
             extractedText = "本文サンプル",
-            status = ArticleStatus.PENDING,
+            status = ArticleStatus.GENERATED,
             createdAt = 7000L,
             generatedCardCount = 2,
             completedSectionIndices = setOf(0, 1),
@@ -152,26 +153,59 @@ class WordsDataExporterTest {
         assertEquals(2, summary.studyLogsCount)
         assertEquals(1, summary.sourceArticlesCount)
 
-        // Verify exact IDs, snooze, logs, sessions, sugoroku, and articles restored
-        assertEquals(listOf("sub-1"), fakeRepository.subjects.map { it.id })
-        assertEquals("FOREST", fakeRepository.subjects.single().colorTheme)
-        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, fakeRepository.decks.single().studyDirection)
-        val restoredCard1 = fakeRepository.cards.first { it.id == "card-1" }
-        assertEquals(9999999L, restoredCard1.snoozedUntil)
-        assertEquals(2, restoredCard1.snoozeLevel)
-        assertEquals("第14章で登場", restoredCard1.userSupplement)
-        assertEquals(setOf(0), fakeRepository.sessions["deck-1"]?.completedPartIndices)
-        assertEquals(listOf("card-2"), fakeRepository.sessions["deck-1"]?.retryCardIds)
-        assertEquals(2, fakeRepository.studyLogs.size)
-        assertEquals(4000L, fakeRepository.studyLogs.first { it.id == "log-1" }.studiedAt)
-        assertEquals(false, fakeRepository.studyLogs.first { it.id == "log-1" }.isCorrect)
-        assertEquals(7, fakeRepository.sugorokuProgress.currentStepIndex)
-        assertEquals(3500.5f, fakeRepository.sugorokuProgress.totalDistanceMeters, 0.01f)
-        assertEquals(setOf("hakodateyama", "goryokaku"), fakeRepository.sugorokuProgress.visitedNodeIds)
-        val restoredArticle = fakeArticleRepository.articles.single()
-        assertEquals(setOf(0, 1), restoredArticle.completedSectionIndices)
-        assertEquals("deck-1", restoredArticle.targetDeckId)
-        assertEquals(CardExtractionMode.KNOWLEDGE, restoredArticle.extractionMode)
+        // Verify exact full-object equality across all 7 tables
+        assertEquals(listOf(sub), fakeRepository.subjects)
+        assertEquals(listOf(deck), fakeRepository.decks)
+        assertEquals(listOf(card1, card2), fakeRepository.cards)
+        assertEquals(session, fakeRepository.sessions["deck-1"])
+        assertEquals(listOf(log1, log2), fakeRepository.studyLogs)
+        assertEquals(progress, fakeRepository.sugorokuProgress)
+        assertEquals(listOf(article), fakeArticleRepository.articles)
+    }
+
+    @Test
+    fun exportDtos_coverAllDomainModelAndSnapshotFields() {
+        fun instanceFieldNames(clazz: Class<*>): Set<String> =
+            clazz.declaredFields
+                .filterNot { Modifier.isStatic(it.modifiers) || it.isSynthetic }
+                .map { it.name }
+                .toSet()
+
+        fun assertAllFieldsExported(
+            domainClass: Class<*>,
+            exportClass: Class<*>,
+            representedByNesting: Set<String> = emptySet(),
+        ) {
+            val domainFields = instanceFieldNames(domainClass)
+            val exportFields = instanceFieldNames(exportClass)
+            val missing = domainFields - exportFields - representedByNesting
+            assertTrue(
+                "${domainClass.simpleName} has fields missing from ${exportClass.simpleName}: $missing. " +
+                    "Update WordsDataExporter, WordsDataImporter, and the v2 round-trip test.",
+                missing.isEmpty(),
+            )
+        }
+
+        assertAllFieldsExported(
+            domainClass = DatabaseBackupSnapshot::class.java,
+            exportClass = ExportRoot::class.java,
+            representedByNesting = setOf("decks", "cards"),
+        )
+        assertAllFieldsExported(Subject::class.java, ExportSubject::class.java)
+        assertAllFieldsExported(
+            domainClass = Deck::class.java,
+            exportClass = ExportDeck::class.java,
+            representedByNesting = setOf("subjectId"),
+        )
+        assertAllFieldsExported(
+            domainClass = Card::class.java,
+            exportClass = ExportCard::class.java,
+            representedByNesting = setOf("deckId"),
+        )
+        assertAllFieldsExported(StudySession::class.java, ExportStudySession::class.java)
+        assertAllFieldsExported(CardStudyLog::class.java, ExportCardStudyLog::class.java)
+        assertAllFieldsExported(SugorokuProgress::class.java, ExportSugorokuProgress::class.java)
+        assertAllFieldsExported(SourceArticle::class.java, ExportSourceArticle::class.java)
     }
 
     @Test
