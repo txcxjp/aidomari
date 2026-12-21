@@ -20,6 +20,7 @@ data class CardGenerationDraft(
     val targetSubjectId: String? = null,
     val targetDeckId: String? = null,
     val studyDirectionName: String? = null,
+    val extractionModeName: String? = null,
     val savedAt: Long = System.currentTimeMillis(),
 )
 

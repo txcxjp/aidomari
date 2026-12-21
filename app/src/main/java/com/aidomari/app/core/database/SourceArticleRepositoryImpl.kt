@@ -3,6 +3,7 @@ package com.aidomari.app.core.database
 import com.aidomari.app.core.database.dao.SourceArticleDao
 import com.aidomari.app.core.database.entity.SourceArticleEntity
 import com.aidomari.app.core.privacy.PrivacyFilter
+import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import com.aidomari.app.domain.repository.CleanupResult
@@ -59,6 +60,7 @@ class SourceArticleRepositoryImpl(
                 status = ArticleStatus.PENDING.name,
                 completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else "",
                 targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
+                extractionMode = if (isUnchangedPending) existing.extractionMode else null,
             )
         } else {
             SourceArticleEntity(
@@ -72,6 +74,7 @@ class SourceArticleRepositoryImpl(
                 generatedCardCount = 0,
                 completedSectionIndices = "",
                 targetDeckId = null,
+                extractionMode = null,
             )
         }
 
@@ -89,6 +92,7 @@ class SourceArticleRepositoryImpl(
         status: ArticleStatus,
         cardCount: Int,
         targetDeckId: String?,
+        extractionMode: CardExtractionMode?,
     ) {
         dao.updateSectionProgress(
             id = id,
@@ -96,6 +100,7 @@ class SourceArticleRepositoryImpl(
             status = status.name,
             cardCount = cardCount,
             targetDeckId = targetDeckId,
+            extractionMode = extractionMode?.name,
         )
     }
 

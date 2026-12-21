@@ -1,5 +1,7 @@
 package com.aidomari.app.domain.model.article
 
+import com.aidomari.app.domain.model.ai.CardExtractionMode
+
 data class SourceArticle(
     val id: String,
     val url: String,
@@ -11,6 +13,7 @@ data class SourceArticle(
     val generatedCardCount: Int = 0,
     val completedSectionIndices: Set<Int> = emptySet(),
     val targetDeckId: String? = null,
+    val extractionMode: CardExtractionMode? = null,
 ) {
     companion object {
         fun encodeCompletedSectionIndices(indices: Set<Int>): String =

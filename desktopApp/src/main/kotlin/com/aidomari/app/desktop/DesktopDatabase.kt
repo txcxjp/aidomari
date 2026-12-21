@@ -172,7 +172,8 @@ class DesktopDatabase(
                     created_at INTEGER NOT NULL,
                     generated_card_count INTEGER NOT NULL DEFAULT 0,
                     completed_section_indices TEXT NOT NULL DEFAULT '',
-                    target_deck_id TEXT
+                    target_deck_id TEXT,
+                    extraction_mode TEXT
                 )
                 """.trimIndent(),
             )
@@ -186,6 +187,12 @@ class DesktopDatabase(
                 stmt = stmt,
                 tableName = "source_articles",
                 columnName = "target_deck_id",
+                columnDefinition = "TEXT",
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "source_articles",
+                columnName = "extraction_mode",
                 columnDefinition = "TEXT",
             )
             stmt.execute("CREATE INDEX IF NOT EXISTS index_source_articles_url ON source_articles(url)")

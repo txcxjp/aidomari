@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 
@@ -32,6 +33,8 @@ data class SourceArticleEntity(
     val completedSectionIndices: String = "",
     @ColumnInfo(name = "target_deck_id")
     val targetDeckId: String? = null,
+    @ColumnInfo(name = "extraction_mode")
+    val extractionMode: String? = null,
 ) {
     fun toDomain(): SourceArticle = SourceArticle(
         id = id,
@@ -48,6 +51,9 @@ data class SourceArticleEntity(
         generatedCardCount = generatedCardCount,
         completedSectionIndices = SourceArticle.decodeCompletedSectionIndices(completedSectionIndices),
         targetDeckId = targetDeckId,
+        extractionMode = extractionMode?.let { raw ->
+            runCatching { CardExtractionMode.valueOf(raw) }.getOrNull()
+        },
     )
 
     companion object {
@@ -62,6 +68,7 @@ data class SourceArticleEntity(
             generatedCardCount = domain.generatedCardCount,
             completedSectionIndices = SourceArticle.encodeCompletedSectionIndices(domain.completedSectionIndices),
             targetDeckId = domain.targetDeckId,
+            extractionMode = domain.extractionMode?.name,
         )
     }
 }

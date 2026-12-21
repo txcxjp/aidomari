@@ -148,6 +148,7 @@ fun BrowsingDigestScreen(
             lockedTargetDeckId = uiState.lockedTargetDeckId,
             lockedTargetDeckName = uiState.lockedTargetDeckName,
             lockedTargetSubjectName = uiState.lockedTargetSubjectName,
+            lockedExtractionMode = uiState.lockedExtractionMode,
             onSubjectSelect = { viewModel.selectSubject(it) },
             onCreateSubject = { viewModel.createSubject(it) },
             onDeckNameChange = { viewModel.updateNewDeckName(it) },
@@ -362,6 +363,7 @@ fun BrowsingDigestScreen(
             lockedTargetDeckId = uiState.lockedTargetDeckId,
             lockedTargetDeckName = uiState.lockedTargetDeckName,
             lockedTargetSubjectName = uiState.lockedTargetSubjectName,
+            lockedExtractionMode = uiState.lockedExtractionMode,
             onSubjectSelect = { viewModel.selectSubject(it) },
             onCreateSubject = { viewModel.createSubject(it) },
             onExistingDeckSelect = { viewModel.selectExistingDeck(it) },
@@ -774,6 +776,7 @@ fun CardReviewDialog(
     lockedTargetDeckId: String? = null,
     lockedTargetDeckName: String? = null,
     lockedTargetSubjectName: String? = null,
+    lockedExtractionMode: CardExtractionMode? = null,
     onSubjectSelect: (String) -> Unit,
     onCreateSubject: (String) -> Unit = {},
     onDeckNameChange: (String) -> Unit,
@@ -1288,6 +1291,7 @@ fun SectionSelectionDialog(
     lockedTargetDeckId: String? = null,
     lockedTargetDeckName: String? = null,
     lockedTargetSubjectName: String? = null,
+    lockedExtractionMode: CardExtractionMode? = null,
     onSubjectSelect: (String) -> Unit,
     onCreateSubject: (String) -> Unit,
     onExistingDeckSelect: (String) -> Unit = {},
@@ -1360,19 +1364,21 @@ fun SectionSelectionDialog(
                         .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // 1. 抽出モード
-                    item(key = "mode_selector") {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "抽出モード",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            ExtractionModeSelectorBar(
-                                selectedMode = selectedMode,
-                                onSelectMode = onSelectMode,
-                            )
+                    // 1. 抽出モード（レジューム時は再選択させない）
+                    if (lockedExtractionMode == null) {
+                        item(key = "mode_selector") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "抽出モード",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                ExtractionModeSelectorBar(
+                                    selectedMode = selectedMode,
+                                    onSelectMode = onSelectMode,
+                                )
+                            }
                         }
                     }
 
@@ -1389,6 +1395,7 @@ fun SectionSelectionDialog(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     text = "追加先のデッキ",
@@ -1396,7 +1403,6 @@ fun SectionSelectionDialog(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = destinationPath,
                                     fontSize = 13.5.sp,
@@ -1405,6 +1411,13 @@ fun SectionSelectionDialog(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (lockedExtractionMode != null) {
+                                    Text(
+                                        text = "抽出モード: ${lockedExtractionMode.label}",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

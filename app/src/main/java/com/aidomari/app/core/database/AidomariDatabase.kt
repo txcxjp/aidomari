@@ -146,6 +146,9 @@ abstract class AidomariDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE source_articles ADD COLUMN target_deck_id TEXT",
                 )
+                db.execSQL(
+                    "ALTER TABLE source_articles ADD COLUMN extraction_mode TEXT",
+                )
             }
         }
 

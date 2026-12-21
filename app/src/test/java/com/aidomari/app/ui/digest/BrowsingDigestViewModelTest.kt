@@ -554,6 +554,7 @@ class BrowsingDigestViewModelTest {
         // Must explicitly choose subject and deck before generating
         assertEquals(null, viewModel.uiState.value.selectedSubjectId)
         assertEquals("", viewModel.uiState.value.newDeckName)
+        viewModel.selectMode(CardExtractionMode.KNOWLEDGE)
         viewModel.selectSubject("sub1")
         viewModel.updateNewDeckName("人文学概論")
         // Deselect chapter 2 so only chapter 1 is generated
@@ -574,12 +575,13 @@ class BrowsingDigestViewModelTest {
         val updatedArticle = fakeArticleRepository.getAllArticles().first().single()
         assertEquals(ArticleStatus.PENDING, updatedArticle.status)
         assertEquals(setOf(0), updatedArticle.completedSectionIndices)
+        assertEquals(CardExtractionMode.KNOWLEDGE, updatedArticle.extractionMode)
         val firstDeck = fakeWordsRepository.decksList.single()
         assertEquals(firstDeck.id, updatedArticle.targetDeckId)
         assertEquals(1, fakeWordsRepository.cardsList.size)
         assertEquals(0, fakeWordsRepository.cardsList.single().orderIndex)
 
-        // Re-opening setup dialog hides completed chapter 0, selects remaining chapter 1, and locks destination deck
+        // Re-opening setup dialog hides completed chapter 0, selects remaining chapter 1, and locks destination deck & extraction mode
         viewModel.onRequestGenerate(updatedArticle)
         advanceUntilIdle()
         val reopenedState = viewModel.uiState.value
@@ -589,6 +591,12 @@ class BrowsingDigestViewModelTest {
         assertEquals(firstDeck.id, reopenedState.lockedTargetDeckId)
         assertEquals(firstDeck.name, reopenedState.lockedTargetDeckName)
         assertEquals("人文学", reopenedState.lockedTargetSubjectName)
+        assertEquals(CardExtractionMode.KNOWLEDGE, reopenedState.lockedExtractionMode)
+        assertEquals(CardExtractionMode.KNOWLEDGE, reopenedState.selectedMode)
+
+        // Attempting to change extraction mode while locked is ignored
+        viewModel.selectMode(CardExtractionMode.CORE)
+        assertEquals(CardExtractionMode.KNOWLEDGE, viewModel.uiState.value.selectedMode)
 
         // Selecting all or toggling completed chapter 0 never re-selects completed sections
         viewModel.selectAllSections(true)
@@ -1072,6 +1080,7 @@ private class FakeSourceArticleRepository : SourceArticleRepository {
         status: ArticleStatus,
         cardCount: Int,
         targetDeckId: String?,
+        extractionMode: CardExtractionMode?,
     ) {
         val index = articlesList.indexOfFirst { it.id == id }
         if (index != -1) {
@@ -1081,6 +1090,7 @@ private class FakeSourceArticleRepository : SourceArticleRepository {
                 status = status,
                 generatedCardCount = cardCount,
                 targetDeckId = targetDeckId ?: old.targetDeckId,
+                extractionMode = extractionMode ?: old.extractionMode,
             )
             articlesFlow.value = articlesList.toList()
         }

@@ -32,7 +32,7 @@ interface SourceArticleDao {
     suspend fun updateStatus(id: String, status: String, cardCount: Int = 0)
 
     @Query(
-        "UPDATE source_articles SET completed_section_indices = :completedSectionIndices, status = :status, generated_card_count = :cardCount, target_deck_id = :targetDeckId WHERE id = :id",
+        "UPDATE source_articles SET completed_section_indices = :completedSectionIndices, status = :status, generated_card_count = :cardCount, target_deck_id = :targetDeckId, extraction_mode = :extractionMode WHERE id = :id",
     )
     suspend fun updateSectionProgress(
         id: String,
@@ -40,6 +40,7 @@ interface SourceArticleDao {
         status: String,
         cardCount: Int = 0,
         targetDeckId: String? = null,
+        extractionMode: String? = null,
     )
 
     @Delete

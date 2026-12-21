@@ -34,6 +34,7 @@ data class BrowsingDigestUiState(
     val lockedTargetDeckId: String? = null,
     val lockedTargetDeckName: String? = null,
     val lockedTargetSubjectName: String? = null,
+    val lockedExtractionMode: CardExtractionMode? = null,
     val isPartialSectionGeneration: Boolean = false,
     val pendingCompletedSectionIndices: Set<Int> = emptySet(),
     val partialRecoveryArticle: SourceArticle? = null,

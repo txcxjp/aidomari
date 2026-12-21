@@ -1,6 +1,7 @@
 package com.aidomari.app.desktop
 
 import com.aidomari.app.core.privacy.PrivacyFilter
+import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import com.aidomari.app.domain.repository.CleanupResult
@@ -103,6 +104,7 @@ class DesktopSourceArticleRepository(
                     status = ArticleStatus.PENDING,
                     completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else emptySet(),
                     targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
+                    extractionMode = if (isUnchangedPending) existing.extractionMode else null,
                 )
             } else {
                 SourceArticle(
@@ -116,15 +118,16 @@ class DesktopSourceArticleRepository(
                     generatedCardCount = 0,
                     completedSectionIndices = emptySet(),
                     targetDeckId = null,
+                    extractionMode = null,
                 )
             }
 
             conn.prepareStatement(
                 """
                 INSERT INTO source_articles (
-                    id, url, title, domain, extracted_text, status, created_at, generated_card_count, completed_section_indices, target_deck_id
+                    id, url, title, domain, extracted_text, status, created_at, generated_card_count, completed_section_indices, target_deck_id, extraction_mode
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     url = excluded.url,
                     title = excluded.title,
@@ -134,7 +137,8 @@ class DesktopSourceArticleRepository(
                     created_at = excluded.created_at,
                     generated_card_count = excluded.generated_card_count,
                     completed_section_indices = excluded.completed_section_indices,
-                    target_deck_id = excluded.target_deck_id
+                    target_deck_id = excluded.target_deck_id,
+                    extraction_mode = excluded.extraction_mode
                 """.trimIndent(),
             ).use { ps ->
                 ps.setString(1, articleToSave.id)
@@ -150,6 +154,11 @@ class DesktopSourceArticleRepository(
                     ps.setString(10, articleToSave.targetDeckId)
                 } else {
                     ps.setNull(10, java.sql.Types.VARCHAR)
+                }
+                if (articleToSave.extractionMode != null) {
+                    ps.setString(11, articleToSave.extractionMode!!.name)
+                } else {
+                    ps.setNull(11, java.sql.Types.VARCHAR)
                 }
                 ps.executeUpdate()
             }
@@ -177,10 +186,11 @@ class DesktopSourceArticleRepository(
         status: ArticleStatus,
         cardCount: Int,
         targetDeckId: String?,
+        extractionMode: CardExtractionMode?,
     ) {
         db.write { conn ->
             conn.prepareStatement(
-                "UPDATE source_articles SET completed_section_indices = ?, status = ?, generated_card_count = ?, target_deck_id = ? WHERE id = ?",
+                "UPDATE source_articles SET completed_section_indices = ?, status = ?, generated_card_count = ?, target_deck_id = ?, extraction_mode = ? WHERE id = ?",
             ).use { ps ->
                 ps.setString(1, SourceArticle.encodeCompletedSectionIndices(completedSectionIndices))
                 ps.setString(2, status.name)
@@ -190,7 +200,12 @@ class DesktopSourceArticleRepository(
                 } else {
                     ps.setNull(4, java.sql.Types.VARCHAR)
                 }
-                ps.setString(5, id)
+                if (extractionMode != null) {
+                    ps.setString(5, extractionMode.name)
+                } else {
+                    ps.setNull(5, java.sql.Types.VARCHAR)
+                }
+                ps.setString(6, id)
                 ps.executeUpdate()
             }
         }
@@ -275,5 +290,8 @@ class DesktopSourceArticleRepository(
             getString("completed_section_indices"),
         ),
         targetDeckId = getString("target_deck_id")?.takeIf { it.isNotBlank() },
+        extractionMode = getString("extraction_mode")?.let { raw ->
+            runCatching { CardExtractionMode.valueOf(raw) }.getOrNull()
+        },
     )
 }

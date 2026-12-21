@@ -193,6 +193,7 @@ class SourceArticleRepositoryTest {
             status = ArticleStatus.PENDING,
             cardCount = 12,
             targetDeckId = "deck-humanities-1",
+            extractionMode = com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE,
         )
         val saved = repository.getArticleById(article.id)
         assertNotNull(saved)
@@ -200,8 +201,9 @@ class SourceArticleRepositoryTest {
         assertEquals(ArticleStatus.PENDING, saved?.status)
         assertEquals(12, saved?.generatedCardCount)
         assertEquals("deck-humanities-1", saved?.targetDeckId)
+        assertEquals(com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE, saved?.extractionMode)
 
-        // Re-ingesting identical PENDING content preserves completed section progress and targetDeckId
+        // Re-ingesting identical PENDING content preserves completed section progress, targetDeckId, and extractionMode
         val unchanged = repository.ingestArticle(
             url = "https://example.com/book-chapters",
             title = "人文学概論",
@@ -209,8 +211,9 @@ class SourceArticleRepositoryTest {
         ).getOrThrow()
         assertEquals(setOf(0, 2), unchanged.completedSectionIndices)
         assertEquals("deck-humanities-1", unchanged.targetDeckId)
+        assertEquals(com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE, unchanged.extractionMode)
 
-        // Re-ingesting modified content resets completed section progress and targetDeckId
+        // Re-ingesting modified content resets completed section progress, targetDeckId, and extractionMode
         val updated = repository.ingestArticle(
             url = "https://example.com/book-chapters",
             title = "人文学概論（改訂）",
@@ -218,5 +221,6 @@ class SourceArticleRepositoryTest {
         ).getOrThrow()
         assertEquals(emptySet<Int>(), updated.completedSectionIndices)
         assertEquals(null, updated.targetDeckId)
+        assertEquals(null, updated.extractionMode)
     }
 }

@@ -1,5 +1,6 @@
 package com.aidomari.app.domain.repository
 
+import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,7 @@ interface SourceArticleRepository {
         status: ArticleStatus,
         cardCount: Int = 0,
         targetDeckId: String? = null,
+        extractionMode: CardExtractionMode? = null,
     )
     suspend fun deleteArticle(id: String)
     suspend fun cleanupOldArticles(textRetentionDays: Int = 7, pendingRetentionDays: Int = 30): CleanupResult

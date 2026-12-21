@@ -130,6 +130,9 @@ class BrowsingDigestViewModel(
         val restoredStudyDirection = draft.studyDirectionName?.let { name ->
             runCatching { StudyDirection.valueOf(name) }.getOrNull()
         } ?: existingDeck?.studyDirection ?: StudyDirection.DESCRIPTION_TO_TERM
+        val restoredExtractionMode = draft.extractionModeName?.let { name ->
+            runCatching { CardExtractionMode.valueOf(name) }.getOrNull()
+        } ?: matchedArticle.extractionMode
         val restoredSubjectId = existingDeck?.subjectId
             ?: draft.targetSubjectId?.takeIf { id -> subjects.any { it.id == id } }
         val restoredDeckName = existingDeck?.name
@@ -148,6 +151,8 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = existingDeck?.id,
                 lockedTargetDeckName = existingDeck?.name,
                 lockedTargetSubjectName = existingSubjectName,
+                lockedExtractionMode = matchedArticle.extractionMode,
+                selectedMode = restoredExtractionMode ?: current.selectedMode,
                 selectedSubjectId = restoredSubjectId,
                 newDeckName = restoredDeckName,
                 selectedStudyDirection = restoredStudyDirection,
@@ -228,7 +233,10 @@ class BrowsingDigestViewModel(
     }
 
     fun selectMode(mode: CardExtractionMode) {
-        _uiState.update { it.copy(selectedMode = mode) }
+        _uiState.update { current ->
+            if (current.lockedExtractionMode != null) return@update current
+            current.copy(selectedMode = mode)
+        }
     }
 
     fun selectStudyDirection(direction: StudyDirection) {
@@ -306,11 +314,12 @@ class BrowsingDigestViewModel(
             else -> emptySet()
         }
         val defaultDeckName = lockedDeck?.name.orEmpty()
+        val lockedMode = article.extractionMode
         subjectDecksJob?.cancel()
 
         _uiState.update {
             it.copy(
-                selectedMode = mode,
+                selectedMode = lockedMode ?: mode,
                 sectionPickerArticle = article,
                 availableSections = if (hasMultipleSections) sections else emptyList(),
                 selectedSectionIndices = defaultSelection,
@@ -318,6 +327,7 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = lockedDeck?.id,
                 lockedTargetDeckName = lockedDeck?.name,
                 lockedTargetSubjectName = lockedSubjectName,
+                lockedExtractionMode = lockedMode,
                 selectedSubjectId = lockedDeck?.subjectId,
                 decksForSelectedSubject = emptyList(),
                 selectedExistingDeckId = lockedDeck?.id,
@@ -375,6 +385,7 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = null,
                 lockedTargetDeckName = null,
                 lockedTargetSubjectName = null,
+                lockedExtractionMode = null,
                 decksForSelectedSubject = emptyList(),
                 selectedExistingDeckId = null,
             )
@@ -445,7 +456,7 @@ class BrowsingDigestViewModel(
         }
         launchCardGeneration(
             article = article,
-            mode = state.selectedMode,
+            mode = state.lockedExtractionMode ?: state.selectedMode,
             sections = selectedSections,
             isPartialSubset = isSubset,
             targetSubjectId = state.selectedSubjectId,
@@ -550,6 +561,7 @@ class BrowsingDigestViewModel(
                                     targetSubjectId = generationContext.targetSubjectId,
                                     targetDeckId = generationContext.targetDeckId,
                                     studyDirectionName = generationContext.studyDirection.name,
+                                    extractionModeName = generationContext.mode.name,
                                 ),
                             )
                         }
@@ -620,6 +632,7 @@ class BrowsingDigestViewModel(
                                 targetSubjectId = generationContext.targetSubjectId,
                                 targetDeckId = generationContext.targetDeckId,
                                 studyDirectionName = generationContext.studyDirection.name,
+                                extractionModeName = generationContext.mode.name,
                             ),
                         )
                     } else {
@@ -677,6 +690,7 @@ class BrowsingDigestViewModel(
                                 targetSubjectId = generationContext.targetSubjectId,
                                 targetDeckId = generationContext.targetDeckId,
                                 studyDirectionName = generationContext.studyDirection.name,
+                                extractionModeName = generationContext.mode.name,
                             ),
                         )
                         _uiState.update {
@@ -761,6 +775,7 @@ class BrowsingDigestViewModel(
                     targetSubjectId = generationContext?.targetSubjectId ?: state.selectedSubjectId,
                     targetDeckId = generationContext?.targetDeckId ?: state.lockedTargetDeckId,
                     studyDirectionName = (generationContext?.studyDirection ?: state.selectedStudyDirection).name,
+                    extractionModeName = (generationContext?.mode ?: state.selectedMode).name,
                 ),
             )
             _uiState.update {
@@ -913,6 +928,7 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = null,
                 lockedTargetDeckName = null,
                 lockedTargetSubjectName = null,
+                lockedExtractionMode = null,
             )
         }
     }
@@ -987,6 +1003,7 @@ class BrowsingDigestViewModel(
                 lockedTargetDeckId = null,
                 lockedTargetDeckName = null,
                 lockedTargetSubjectName = null,
+                lockedExtractionMode = null,
             )
         }
     }
@@ -1071,8 +1088,9 @@ class BrowsingDigestViewModel(
                 }
                 wordsRepository.saveCards(cards)
 
-                // 4. SourceArticle のステータスとセクション進捗・保存先デッキIDを更新
+                // 4. SourceArticle のステータスとセクション進捗・保存先デッキID・抽出モードを更新
                 val actionVerb = if (isAppending) "追加" else "登録"
+                val persistedMode = state.lockedExtractionMode ?: latestArticle.extractionMode ?: state.selectedMode
                 val allSections = ArticleSectionParser.parse(latestArticle.title, latestArticle.extractedText)
                 val completionMsg = if (allSections.size >= 2 && state.pendingCompletedSectionIndices.isNotEmpty()) {
                     val validIndices = allSections.map { it.index }.toSet()
@@ -1092,6 +1110,7 @@ class BrowsingDigestViewModel(
                         status = nextStatus,
                         cardCount = totalCardCount,
                         targetDeckId = deckId,
+                        extractionMode = persistedMode,
                     )
                     if (allRequiredCompleted) {
                         "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました！"
@@ -1107,6 +1126,7 @@ class BrowsingDigestViewModel(
                             status = ArticleStatus.GENERATED,
                             cardCount = latestArticle.generatedCardCount + cards.size,
                             targetDeckId = deckId,
+                            extractionMode = persistedMode,
                         )
                     } else {
                         sourceArticleRepository.updateCompletedSectionIndices(
@@ -1115,6 +1135,7 @@ class BrowsingDigestViewModel(
                             status = ArticleStatus.PENDING,
                             cardCount = latestArticle.generatedCardCount + cards.size,
                             targetDeckId = deckId,
+                            extractionMode = persistedMode,
                         )
                     }
                     if (state.isPartialSectionGeneration) {
@@ -1136,6 +1157,7 @@ class BrowsingDigestViewModel(
                         lockedTargetDeckId = null,
                         lockedTargetDeckName = null,
                         lockedTargetSubjectName = null,
+                        lockedExtractionMode = null,
                         successMessage = completionMsg,
                     )
                 }

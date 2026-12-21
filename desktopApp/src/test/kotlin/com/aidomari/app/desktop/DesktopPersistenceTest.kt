@@ -194,11 +194,16 @@ class DesktopPersistenceTest {
                     status = ArticleStatus.PENDING,
                     cardCount = 2,
                     targetDeckId = "deck-kotlin-1",
+                    extractionMode = com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE,
                 )
                 val partiallyUpdated = awaitItem()
                 assertEquals(1, partiallyUpdated.size)
                 assertEquals(setOf(0, 2), partiallyUpdated.first().completedSectionIndices)
                 assertEquals("deck-kotlin-1", partiallyUpdated.first().targetDeckId)
+                assertEquals(
+                    com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE,
+                    partiallyUpdated.first().extractionMode,
+                )
 
                 articleRepo.updateArticleStatus(id, ArticleStatus.GENERATED, cardCount = 4)
                 val updatedPending = awaitItem()
