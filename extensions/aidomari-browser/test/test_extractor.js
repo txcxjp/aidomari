@@ -317,4 +317,144 @@ console.log('--- Aidomari Extractor Unit Tests ---');
   console.log('✓ Test 5: Privacy exclusion filter for search engines, auth pages, and localhost');
 }
 
-console.log('\nAll 5 Extractor Unit Tests Passed Successfully!');
+// Test 6: 全フレーム結合（トップフレームと iframe の本文を結合し、URLはトップフレーム基準を維持）
+{
+  const merged = extractor.mergeFrameArticles([
+    {
+      frameId: 0,
+      isTopFrame: true,
+      url: 'https://skillbuilder.aws/learn/course/123',
+      article: {
+        title: 'AWS Skill Builder',
+        url: 'https://skillbuilder.aws/learn/course/123',
+        content: 'Cookie の設定を選択する',
+        charCount: 12,
+        estimatedCards: 1,
+        excerpt: 'Cookie の設定を選択する',
+        isExcluded: false,
+        exclusionReason: null
+      }
+    },
+    {
+      frameId: 15,
+      isTopFrame: false,
+      url: 'https://skillbuilder.aws/cds/auth?actor=secret_token',
+      article: {
+        title: 'Amazon S3 の基礎',
+        url: 'https://skillbuilder.aws/cds/auth?actor=secret_token',
+        content: 'Amazon S3 は高い耐久性を備えたオブジェクトストレージサービスです。',
+        charCount: 34,
+        estimatedCards: 1,
+        excerpt: 'Amazon S3',
+        isExcluded: false,
+        exclusionReason: null
+      }
+    },
+    {
+      frameId: 16,
+      isTopFrame: false,
+      url: 'https://skillbuilder.aws/cds/empty',
+      article: {
+        title: 'Empty',
+        url: 'https://skillbuilder.aws/cds/empty',
+        content: '   ',
+        charCount: 0,
+        estimatedCards: 1,
+        excerpt: '',
+        isExcluded: false,
+        exclusionReason: null
+      }
+    }
+  ]);
+
+  assert.strictEqual(merged.url, 'https://skillbuilder.aws/learn/course/123', 'トップフレームのURLが維持されること');
+  assert.strictEqual(merged.title, 'AWS Skill Builder');
+  assert(merged.content.includes('Cookie の設定を選択する'), 'トップフレームの内容が保持されること');
+  assert(merged.content.includes('Amazon S3 は高い耐久性を備えたオブジェクトストレージサービスです。'), 'iframe の本文も結合されること');
+  console.log('✓ Test 6: Merges non-empty top and iframe articles while preserving top frame URL');
+}
+
+// Test 7: プライバシー除外ページは iframe 経由でも回避されないこと
+{
+  const merged = extractor.mergeFrameArticles([
+    {
+      frameId: 0,
+      isTopFrame: true,
+      url: 'https://accounts.google.com/signin',
+      article: {
+        title: 'ログイン',
+        url: 'https://accounts.google.com/signin',
+        content: '',
+        charCount: 0,
+        estimatedCards: 1,
+        excerpt: '',
+        isExcluded: true,
+        exclusionReason: 'ログイン・アカウント管理ページはセキュリティ保護のため除外されます'
+      }
+    },
+    {
+      frameId: 20,
+      isTopFrame: false,
+      url: 'https://example.com/frame',
+      article: {
+        title: 'Frame',
+        url: 'https://example.com/frame',
+        content: 'フレーム本文',
+        charCount: 6,
+        estimatedCards: 1,
+        excerpt: 'フレーム本文',
+        isExcluded: false,
+        exclusionReason: null
+      }
+    }
+  ]);
+
+  assert.strictEqual(merged.isExcluded, true, 'トップフレームが除外対象ならそのまま除外扱いになること');
+  console.log('✓ Test 7: Privacy exclusion on top frame cannot be bypassed via iframe');
+}
+
+// Test 8: 右クリックで明示的にサブフレームが指定された場合（preferredFrameId）はそのフレームのみ抽出
+{
+  const merged = extractor.mergeFrameArticles(
+    [
+      {
+        frameId: 0,
+        isTopFrame: true,
+        url: 'https://portal.example.com/lesson',
+        article: {
+          title: '学習ポータル',
+          url: 'https://portal.example.com/lesson',
+          content: 'トップ側の文章',
+          charCount: 7,
+          estimatedCards: 1,
+          excerpt: 'トップ側の文章',
+          isExcluded: false,
+          exclusionReason: null
+        }
+      },
+      {
+        frameId: 42,
+        isTopFrame: false,
+        url: 'https://cdn.example.com/frame/42',
+        article: {
+          title: '第1章',
+          url: 'https://cdn.example.com/frame/42',
+          content: 'クリックしたフレームの本文',
+          charCount: 13,
+          estimatedCards: 1,
+          excerpt: 'クリックしたフレームの本文',
+          isExcluded: false,
+          exclusionReason: null
+        }
+      }
+    ],
+    { preferredFrameId: 42 }
+  );
+
+  assert.strictEqual(merged.url, 'https://portal.example.com/lesson');
+  assert.strictEqual(merged.title, '学習ポータル - 第1章');
+  assert.strictEqual(merged.content, 'クリックしたフレームの本文');
+  console.log('✓ Test 8: Explicit preferredFrameId from context menu extracts clicked frame');
+}
+
+console.log('\nAll 8 Extractor Unit Tests Passed Successfully!');

@@ -74,22 +74,54 @@ document.addEventListener('DOMContentLoaded', async () => {
         articleDomainEl.textContent = 'Webページ';
       }
 
-      // content_script.js と extractor.js を注入（Firefoxでは先頭スラッシュがないとpopup/配下として解決される）
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ['/extractor.js', '/content_script.js']
-      });
+      // content_script.js と extractor.js を全フレームに注入（Firefoxでは先頭スラッシュがないとpopup/配下として解決される）
+      let useAllFrames = true;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true },
+          files: ['/extractor.js', '/content_script.js']
+        });
+      } catch (allFramesErr) {
+        console.warn('[Aidomari Popup] allFrames injection fallback to top frame:', allFramesErr);
+        useAllFrames = false;
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['/extractor.js', '/content_script.js']
+        });
+      }
 
-      chrome.tabs.sendMessage(tab.id, { action: 'extract' }, (response) => {
-        if (chrome.runtime.lastError || !response || !response.success) {
-          console.error('[Aidomari Popup] Extract response error:', chrome.runtime.lastError || response?.error);
-          showError(response?.error || 'ページから本文を抽出できませんでした。');
-          return;
+      const execResults = await chrome.scripting.executeScript({
+        target: useAllFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
+        func: () => {
+          if (typeof AidomariExtractor === 'undefined') return null;
+          try {
+            const article = AidomariExtractor.extractArticle(document, window.location.href);
+            return {
+              url: window.location.href,
+              isTopFrame: window === window.top,
+              article
+            };
+          } catch (err) {
+            return { error: err?.message || '記事の抽出に失敗しました' };
+          }
         }
-
-        currentArticle = response.article;
-        displayArticlePreview(currentArticle);
       });
+
+      const frameEntries = (execResults || [])
+        .filter((item) => item && item.result && item.result.article)
+        .map((item) => ({
+          frameId: item.frameId,
+          ...item.result
+        }));
+
+      const mergedArticle = AidomariExtractor.mergeFrameArticles(frameEntries);
+      if (!mergedArticle) {
+        showError('ページから本文を抽出できませんでした。');
+        return;
+      }
+
+      currentArticle = mergedArticle;
+      displayArticlePreview(currentArticle);
     } catch (err) {
       console.error('[Aidomari Popup] Injection failed:', err);
       showError('ページスクリプトの実行に失敗しました: ' + err.message);

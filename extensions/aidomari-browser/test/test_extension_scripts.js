@@ -108,4 +108,21 @@ console.log('--- Aidomari Extension Script Tests ---');
   console.log('✓ Test 3: popup.css enforces desktop 340px width without max-width collapse');
 }
 
+// Test 4: manifest.json loads extractor.js before background.js, and popup/background wire allFrames merge
+{
+  const manifest = JSON.parse(fs.readFileSync(path.join(extRoot, 'manifest.json'), 'utf8'));
+  const scripts = manifest.background?.scripts || [];
+  assert(
+    scripts.indexOf('extractor.js') !== -1 && scripts.indexOf('extractor.js') < scripts.indexOf('background.js'),
+    'manifest.json の background.scripts で extractor.js が background.js より先に読み込まれること',
+  );
+
+  for (const relPath of ['popup/popup.js', 'background.js']) {
+    const src = fs.readFileSync(path.join(extRoot, relPath), 'utf8');
+    assert(src.includes('allFrames: true'), `${relPath} が allFrames: true で全フレーム抽出に対応していること`);
+    assert(src.includes('mergeFrameArticles'), `${relPath} が mergeFrameArticles を使用していること`);
+  }
+  console.log('✓ Test 4: manifest.json background scripts order and allFrames extraction wiring');
+}
+
 console.log('\nAll Extension Script Tests Passed Successfully!');

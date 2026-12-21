@@ -30,7 +30,7 @@
   ],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["background.js"]
+    "scripts": ["extractor.js", "background.js"]
   },
   "browser_specific_settings": {
     "gecko": {

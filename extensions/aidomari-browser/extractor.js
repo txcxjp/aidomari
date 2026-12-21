@@ -369,12 +369,76 @@
     };
   }
 
+  /**
+   * 全フレーム（トップ + iframe）の抽出結果を結合する
+   * - プライバシー除外と保存URLはトップフレーム基準を維持
+   * - 右クリック等で preferredFrameId が明示指定された場合はそのフレームのみ返す
+   */
+  function mergeFrameArticles(frameEntries, options = {}) {
+    const { preferredFrameId = null } = options;
+    const validEntries = (frameEntries || []).filter(e => e && e.article);
+    if (validEntries.length === 0) return null;
+
+    const topEntry = validEntries.find(e => e.frameId === 0 || e.isTopFrame) || validEntries[0];
+    const topArticle = topEntry.article;
+
+    if (topArticle.isExcluded) {
+      return { ...topArticle };
+    }
+
+    const topUrl = topArticle.url || topEntry.url || '';
+    const topTitle = (topArticle.title || '').trim() || '無題の記事';
+
+    const buildResult = (content, title) => {
+      const normalized = normalizeText(content || '');
+      const charCount = normalized.replace(/\s+/g, '').length;
+      const estimatedCards = Math.max(1, Math.min(10, Math.round(charCount / 400)));
+      const excerpt = normalized.slice(0, 150).replace(/\n+/g, ' ') + (normalized.length > 150 ? '...' : '');
+      return {
+        title,
+        url: topUrl,
+        content: normalized,
+        charCount,
+        estimatedCards,
+        excerpt,
+        isExcluded: false,
+        exclusionReason: null
+      };
+    };
+
+    // 右クリックで明示的にサブフレームが指定された場合
+    if (preferredFrameId !== null && preferredFrameId !== undefined && preferredFrameId !== 0) {
+      const preferredEntry = validEntries.find(e => e.frameId === preferredFrameId);
+      if (preferredEntry && (preferredEntry.article.content || '').trim()) {
+        const subTitle = (preferredEntry.article.title || '').trim();
+        const title = subTitle && subTitle !== '無題の記事' && subTitle !== topTitle
+          ? `${topTitle} - ${subTitle}`
+          : topTitle;
+        return buildResult(preferredEntry.article.content, title);
+      }
+    }
+
+    // トップフレームを先頭に、空でない全フレームの本文を重複を除いて結合
+    const ordered = [topEntry, ...validEntries.filter(e => e !== topEntry)];
+    const seen = new Set();
+    const parts = [];
+    for (const entry of ordered) {
+      const text = (entry.article.content || '').trim();
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      parts.push(text);
+    }
+
+    return buildResult(parts.join('\n\n'), topTitle);
+  }
+
   return {
     extractArticle,
     extractTitle,
     extractUrl,
     cleanTitle,
     normalizeText,
-    checkPrivacyExclusion
+    checkPrivacyExclusion,
+    mergeFrameArticles
   };
 }));

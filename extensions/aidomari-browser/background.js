@@ -7,6 +7,59 @@
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:8877';
 
+if (typeof AidomariExtractor === 'undefined' && typeof importScripts === 'function') {
+  importScripts('/extractor.js');
+}
+
+// タブの全フレーム（トップ + iframe）から本文を抽出して結合
+async function extractArticleFromTab(tabId, preferredFrameId = null) {
+  let useAllFrames = true;
+  try {
+    // extractor.js と content_script.js を実行（先頭スラッシュで拡張機能ルートからのパスを明示）
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      files: ['/extractor.js', '/content_script.js']
+    });
+  } catch (allFramesErr) {
+    console.warn('[Aidomari] allFrames injection fallback to top frame:', allFramesErr);
+    useAllFrames = false;
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['/extractor.js', '/content_script.js']
+    });
+  }
+
+  const execResults = await chrome.scripting.executeScript({
+    target: useAllFrames ? { tabId, allFrames: true } : { tabId },
+    func: () => {
+      if (typeof AidomariExtractor === 'undefined') return null;
+      try {
+        const article = AidomariExtractor.extractArticle(document, window.location.href);
+        return {
+          url: window.location.href,
+          isTopFrame: window === window.top,
+          article
+        };
+      } catch (err) {
+        return { error: err?.message || '記事の抽出に失敗しました' };
+      }
+    }
+  });
+
+  const frameEntries = (execResults || [])
+    .filter((item) => item && item.result && item.result.article)
+    .map((item) => ({
+      frameId: item.frameId,
+      ...item.result
+    }));
+
+  if (frameEntries.length === 0) {
+    throw new Error('ページから本文を抽出できませんでした。');
+  }
+
+  return AidomariExtractor.mergeFrameArticles(frameEntries, { preferredFrameId });
+}
+
 // 設定からエンドポイントを取得
 async function getEndpoint() {
   return new Promise((resolve) => {
@@ -124,28 +177,25 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       source: 'selection'
     });
   } else if (info.menuItemId === 'aidomari-send-page') {
-    // ページから本文抽出
+    // ページ（全フレーム）から本文抽出
     try {
-      // extractor.js と content_script.js を実行（先頭スラッシュで拡張機能ルートからのパスを明示）
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ['/extractor.js', '/content_script.js']
-      });
+      const article = await extractArticleFromTab(tab.id, info.frameId ?? null);
+      if (!article) {
+        showBadge('ERR', '#F44336');
+        return;
+      }
 
-      chrome.tabs.sendMessage(tab.id, { action: 'extract' }, async (response) => {
-        if (chrome.runtime.lastError || !response || !response.success) {
-          console.error('[Aidomari] Extract message error:', chrome.runtime.lastError || response?.error);
-          showBadge('ERR', '#F44336');
-          return;
-        }
+      if (article.isExcluded) {
+        console.warn('[Aidomari] Privacy excluded page:', article.exclusionReason);
+        showBadge('OFF', '#9E9E9E');
+        return;
+      }
 
-        const article = response.article;
-        await sendArticleToAidomari({
-          url: article.url || tab.url,
-          title: article.title || tab.title,
-          content: article.content,
-          source: 'context_menu'
-        });
+      await sendArticleToAidomari({
+        url: article.url || tab.url,
+        title: article.title || tab.title,
+        content: article.content,
+        source: 'context_menu'
       });
     } catch (e) {
       console.error('[Aidomari] Context menu injection failed:', e);
