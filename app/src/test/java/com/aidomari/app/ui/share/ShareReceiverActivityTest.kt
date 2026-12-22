@@ -379,4 +379,27 @@ class ShareReceiverActivityTest {
         composeTestRule.onNodeWithTag("ShareDeckifyButton").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("ShareSaveButton").assertIsNotEnabled()
     }
+
+    @Test
+    fun screen_localhostWithPort_displaysPrivacyWarningAndDisablesSave() {
+        val parsed = ParsedShareContent(
+            url = "http://localhost:8877/private-notes",
+            title = "Local Notes",
+            content = "ローカルサーバー上のメモ",
+            isUrlOnly = false,
+        )
+
+        composeTestRule.setContent {
+            ShareReceiverScreen(
+                parsed = parsed,
+                fetcher = dummyFetcher,
+                onSave = { _, _, _, _ -> },
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("プライバシー保護のため、除外対象のドメイン/ページです（保存されません）").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ShareSaveButton").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").assertIsNotEnabled()
+    }
 }

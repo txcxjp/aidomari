@@ -193,4 +193,41 @@ class ArticleSectionParserTest {
         assertTrue(sections.any { it.title == "第01章 大容量の章 / サブセクションB" })
         assertEquals("第02章 次の章", sections.last().title)
     }
+
+    @Test
+    fun parse_withTechnicalReferenceHeadings_doesNotMarkAsFootnoteWhileAcademicReferencesDo() {
+        val body = "解説本文です。".repeat(30)
+        val content = """
+            ## Introduction
+            $body
+
+            ## API Reference
+            $body
+
+            ## Quick Reference
+            $body
+
+            ## 10. References
+            $body
+
+            ## 参考文献
+            $body
+        """.trimIndent()
+
+        val sections = ArticleSectionParser.parse("技術ドキュメント", content, minDocumentCharsToSplit = 0)
+
+        assertEquals(5, sections.size)
+        assertFalse(sections[0].isReferenceOrFootnote)
+        assertFalse("API Reference must not be treated as footnote", sections[1].isReferenceOrFootnote)
+        assertFalse("Quick Reference must not be treated as footnote", sections[2].isReferenceOrFootnote)
+        assertTrue("10. References must be treated as footnote", sections[3].isReferenceOrFootnote)
+        assertTrue("参考文献 must be treated as footnote", sections[4].isReferenceOrFootnote)
+
+        assertFalse(ArticleSectionParser.isFootnoteTitle("Command Reference Guide"))
+        assertTrue(ArticleSectionParser.isFootnoteTitle("References"))
+        assertTrue(ArticleSectionParser.isFootnoteTitle("Footnotes"))
+        assertTrue(ArticleSectionParser.isFootnoteTitle("Bibliography"))
+        assertTrue(ArticleSectionParser.isFootnoteTitle("Reference List"))
+        assertTrue(ArticleSectionParser.isFootnoteTitle("第01章 脚注"))
+    }
 }

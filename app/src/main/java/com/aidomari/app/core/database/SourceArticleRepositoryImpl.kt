@@ -58,6 +58,7 @@ class SourceArticleRepositoryImpl(
                 extractedText = trimmedContent,
                 createdAt = System.currentTimeMillis(),
                 status = ArticleStatus.PENDING.name,
+                generatedCardCount = if (isUnchangedPending) existing.generatedCardCount else 0,
                 completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else "",
                 targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
                 extractionMode = if (isUnchangedPending) existing.extractionMode else null,

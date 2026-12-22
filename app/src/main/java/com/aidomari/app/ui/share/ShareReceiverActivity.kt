@@ -96,16 +96,22 @@ class ShareReceiverActivity : ComponentActivity() {
         } else {
             null
         }
+        val textParsed = if (!extraText.isNullOrBlank()) {
+            ShareIntentParser.parse(extraText, extraSubject)
+        } else {
+            null
+        }
         val parsed = if (incomingUri != null) {
             ParsedShareContent(
-                url = null,
-                title = extraSubject?.toString()?.trim().orEmpty(),
-                content = "",
+                url = textParsed?.url,
+                title = extraSubject?.toString()?.trim().orEmpty()
+                    .ifBlank { textParsed?.title.orEmpty() },
+                content = textParsed?.content.orEmpty(),
                 isUrlOnly = false,
                 sourceLabel = ShareUriReader.resolveDisplayName(contentResolver, incomingUri),
             )
         } else {
-            ShareIntentParser.parse(extraText, extraSubject)
+            textParsed ?: ShareIntentParser.parse(extraText, extraSubject)
         }
 
         val repository = repositoryOverride ?: (application as AidomariApp).sourceArticleRepository
@@ -188,7 +194,18 @@ fun ShareReceiverScreen(
         fallbackTextUrl
     }
     val domain = if (parsedUrl != null) {
-        parsedUrl.substringAfter("://").substringBefore("/")
+        parsedUrl.substringAfter("://")
+            .substringBefore("/")
+            .substringBefore("?")
+            .substringBefore("#")
+            .let { host ->
+                if (host.startsWith("[")) {
+                    host.substringAfter("[").substringBefore("]")
+                } else {
+                    host.substringBefore(":")
+                }
+            }
+            .removePrefix("www.")
     } else {
         "text.share"
     }
@@ -204,12 +221,12 @@ fun ShareReceiverScreen(
             if (result.isSuccess) {
                 val loaded = result.getOrNull()
                 if (loaded != null) {
-                    if (title.isBlank()) {
-                        title = loaded.title
-                    } else if (loaded.title.isNotBlank()) {
+                    if (loaded.title.isNotBlank()) {
                         title = loaded.title
                     }
-                    content = loaded.content
+                    if (loaded.content.isNotBlank()) {
+                        content = loaded.content
+                    }
                     sourceLabel = loaded.sourceLabel ?: sourceLabel
                 }
             } else {

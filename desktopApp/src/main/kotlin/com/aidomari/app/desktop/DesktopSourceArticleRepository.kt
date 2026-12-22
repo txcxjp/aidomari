@@ -102,6 +102,7 @@ class DesktopSourceArticleRepository(
                     extractedText = trimmedContent,
                     createdAt = now,
                     status = ArticleStatus.PENDING,
+                    generatedCardCount = if (isUnchangedPending) existing.generatedCardCount else 0,
                     completedSectionIndices = if (isUnchangedPending) existing.completedSectionIndices else emptySet(),
                     targetDeckId = if (isUnchangedPending) existing.targetDeckId else null,
                     extractionMode = if (isUnchangedPending) existing.extractionMode else null,

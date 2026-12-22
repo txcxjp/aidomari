@@ -5,5 +5,8 @@ interface CardGenerationNotificationController {
     fun onGenerationProgress(articleTitle: String, message: String, fraction: Float)
     fun onGenerationCompleted(articleTitle: String, cardCount: Int)
     fun onGenerationFailed(articleTitle: String, errorMessage: String)
+    fun onGenerationCancelled() {
+        clearCompletionNotification()
+    }
     fun clearCompletionNotification()
 }

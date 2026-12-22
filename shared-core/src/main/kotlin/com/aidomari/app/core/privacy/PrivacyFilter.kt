@@ -46,11 +46,10 @@ object PrivacyFilter {
 
         // スキーム以降を分離
         val withoutScheme = if (cleanUrl.contains("://")) cleanUrl.substringAfter("://") else cleanUrl
-        val hostPart = withoutScheme.substringBefore("/").substringBefore("?").substringBefore("#")
-        val extractedHost = hostPart.substringBefore(":").removePrefix("www.")
+        val extractedHost = normalizeDomain(withoutScheme)
 
         val domain = if (explicitDomain.isNotBlank()) {
-            explicitDomain.trim().lowercase().removePrefix("www.")
+            normalizeDomain(explicitDomain)
         } else {
             extractedHost
         }
@@ -89,17 +88,36 @@ object PrivacyFilter {
             return true
         }
 
-        // 4. URLパスに含まれるログイン・認証エンドポイント
-        val path = if (withoutScheme.contains("/")) "/" + withoutScheme.substringAfter("/").substringBefore("?").substringBefore("#") else ""
-        if (path.contains("/login") ||
-            path.contains("/signin") ||
-            path.contains("/auth/") ||
-            path.contains("/oauth") ||
-            path.contains("/logout")
-        ) {
-            return true
+        // 4. URLパスに含まれるログイン・認証エンドポイント（ローカルファイル/テキスト共有は除外しない）
+        val isLocalImport = cleanUrl.startsWith("file://") || cleanUrl.startsWith("text://")
+        if (!isLocalImport) {
+            val path = if (withoutScheme.contains("/")) "/" + withoutScheme.substringAfter("/").substringBefore("?").substringBefore("#") else ""
+            if (path.contains("/login") ||
+                path.contains("/signin") ||
+                path.contains("/auth/") ||
+                path.contains("/oauth") ||
+                path.contains("/logout")
+            ) {
+                return true
+            }
         }
 
         return false
+    }
+
+    private fun normalizeDomain(raw: String): String {
+        val hostCandidate = raw
+            .trim()
+            .lowercase()
+            .substringAfter("://")
+            .substringBefore("/")
+            .substringBefore("?")
+            .substringBefore("#")
+        val withoutPort = if (hostCandidate.startsWith("[")) {
+            hostCandidate.substringAfter("[").substringBefore("]")
+        } else {
+            hostCandidate.substringBefore(":")
+        }
+        return withoutPort.removePrefix("www.")
     }
 }

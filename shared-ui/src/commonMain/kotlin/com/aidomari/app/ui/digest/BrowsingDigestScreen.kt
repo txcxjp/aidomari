@@ -796,6 +796,10 @@ fun CardReviewDialog(
         ?: subjects.firstOrNull { it.id == selectedSubjectId }?.name
     val resolvedDeckName = lockedTargetDeckName?.takeIf { it.isNotBlank() } ?: newDeckName.trim()
     val hasConfiguredDestination = isLockedAppend || (!resolvedSubjectName.isNullOrBlank() && resolvedDeckName.isNotBlank())
+    // Capture at dialog open so typing in the fallback deck field does not unmount the form on the first character.
+    val showConfiguredSummaryOnly = remember(article.id, isLockedAppend) {
+        hasConfiguredDestination
+    }
     val canSave = selectedCount > 0 && hasConfiguredDestination
     var isSubjectDropdownExpanded by remember { mutableStateOf(false) }
     var showCreateSubjectDialog by remember { mutableStateOf(false) }
@@ -861,7 +865,7 @@ fun CardReviewDialog(
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                if (hasConfiguredDestination) {
+                if (showConfiguredSummaryOnly && hasConfiguredDestination) {
                     val destinationLabel = if (isLockedAppend) "追加先のデッキ" else "保存先のデッキ"
                     val destinationPath = listOfNotNull(
                         resolvedSubjectName?.takeIf { it.isNotBlank() },
@@ -1779,7 +1783,11 @@ fun PartialRecoveryDialog(
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = false,
+        ),
         title = {
             Text(
                 text = "途中まで作成したカードがあります",

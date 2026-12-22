@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.aidomari.app.MainActivity
 
@@ -58,6 +59,11 @@ class AndroidCardGenerationNotificationController(
             title = "カード作成が中断されました",
             text = "「$displayTitle」: $errorMessage",
         )
+    }
+
+    override fun onGenerationCancelled() {
+        CardGenerationService.stop(appContext)
+        clearCompletionNotification()
     }
 
     override fun clearCompletionNotification() {
@@ -127,6 +133,11 @@ class CardGenerationService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
 
     companion object {
         const val CHANNEL_ID = "aidomari_card_generation_channel"

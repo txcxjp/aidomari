@@ -747,6 +747,7 @@ class BrowsingDigestViewModelTest {
         assertFalse(afterCancel.isGenerating)
         assertEquals(article, afterCancel.partialRecoveryArticle)
         assertEquals(listOf(completedCard), afterCancel.partialRecoveredCards)
+        assertEquals(1, fakeNotificationController.cancelledCount)
     }
 
     @Test
@@ -1033,6 +1034,106 @@ class BrowsingDigestViewModelTest {
         assertEquals(listOf(1), state.visibleSectionsInPicker.map { it.index })
         assertEquals(setOf(1), state.selectedSectionIndices)
     }
+
+    @Test
+    fun cancelGeneration_singleSectionArticle_cancelsNotificationAndMarksGeneratedAfterSave() = runTest {
+        val subject = Subject(id = "sub-single-cancel", name = "哲学", ttsLanguage = "ja")
+        fakeWordsRepository.saveSubject(subject)
+        geminiPreferences.setApiKey("valid_api_key")
+        val partialCard = GeneratedCardProposal(term = "エポケー", description = "判断停止")
+        fakeGeminiApiClient.customArticleHandler = { onProgress ->
+            onProgress(
+                com.aidomari.app.core.ai.GenerationProgress.GeneratingThemeCards(
+                    currentThemeIndex = 1,
+                    totalThemes = 2,
+                    currentThemeName = "前半",
+                    generatedCardsSoFar = 1,
+                    partialCards = listOf(partialCard),
+                ),
+            )
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val shortArticle = SourceArticle(
+            id = "short-cancel",
+            url = "https://example.com/short-cancel",
+            domain = "example.com",
+            title = "現象学短編",
+            extractedText = "フッサールの判断停止についての短い解説。",
+            status = ArticleStatus.PENDING,
+        )
+        fakeArticleRepository.setArticles(listOf(shortArticle))
+        advanceUntilIdle()
+
+        viewModel.onRequestGenerate(shortArticle)
+        viewModel.selectSubject(subject.id)
+        viewModel.updateNewDeckName("現象学")
+        viewModel.generateSelectedSections()
+        testScheduler.runCurrent()
+
+        assertTrue(viewModel.uiState.value.isGenerating)
+        viewModel.cancelGeneration()
+        advanceUntilIdle()
+
+        assertEquals(1, fakeNotificationController.cancelledCount)
+        assertEquals(shortArticle, viewModel.uiState.value.partialRecoveryArticle)
+        assertFalse(viewModel.uiState.value.isPartialSectionGeneration)
+
+        viewModel.openPartialRecoveredCards()
+        assertFalse(viewModel.uiState.value.isPartialSectionGeneration)
+
+        viewModel.saveSelectedCards()
+        advanceUntilIdle()
+
+        val savedArticle = fakeArticleRepository.getAllArticles().first().single()
+        assertEquals(ArticleStatus.GENERATED, savedArticle.status)
+        assertEquals(1, savedArticle.generatedCardCount)
+        assertFalse(viewModel.uiState.value.successMessage?.contains("残りのセクション向け") == true)
+    }
+
+    @Test
+    fun archivedSubjectsExcluded_deletedLockedDeckCleared_andSelectSubjectPreservesDeckName() = runTest {
+        val active = Subject(id = "sub-active", name = "アクティブ", ttsLanguage = "ja", isArchived = false)
+        val other = Subject(id = "sub-other", name = "第二科目", ttsLanguage = "ja", isArchived = false)
+        val archived = Subject(id = "sub-archived", name = "アーカイブ済み", ttsLanguage = "ja", isArchived = true)
+        val targetDeck = Deck(id = "deck-locked", subjectId = active.id, name = "ロック対象")
+        fakeWordsRepository.saveSubject(active)
+        fakeWordsRepository.saveSubject(other)
+        fakeWordsRepository.saveSubject(archived)
+        fakeWordsRepository.saveDeck(targetDeck)
+        geminiPreferences.setApiKey("valid_api_key")
+
+        val article = SourceArticle(
+            id = "art-lock-sync",
+            url = "https://example.com/lock-sync",
+            domain = "example.com",
+            title = "同期確認",
+            extractedText = "## 章1\n${"本文".repeat(280)}\n\n## 章2\n${"本文".repeat(280)}",
+            status = ArticleStatus.PENDING,
+            completedSectionIndices = setOf(0),
+            targetDeckId = targetDeck.id,
+        )
+        fakeArticleRepository.setArticles(listOf(article))
+        advanceUntilIdle()
+
+        // Archived subject must not appear in digest subject selector list
+        assertEquals(listOf("sub-active", "sub-other"), viewModel.uiState.value.subjects.map { it.id })
+
+        // Manually typed deck name must survive switching subjects
+        viewModel.updateNewDeckName("ユーザー入力デッキ名")
+        viewModel.selectSubject(active.id)
+        viewModel.selectSubject(other.id)
+        assertEquals("ユーザー入力デッキ名", viewModel.uiState.value.newDeckName)
+
+        // When locked deck is deleted externally and repository re-emits, lock state clears cleanly
+        viewModel.onRequestGenerate(article)
+        advanceUntilIdle()
+        assertEquals(targetDeck.id, viewModel.uiState.value.lockedTargetDeckId)
+        fakeWordsRepository.deleteDeck(targetDeck.id)
+        fakeArticleRepository.setArticles(listOf(article.copy(title = "同期確認（更新）")))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.lockedTargetDeckId)
+        assertNull(viewModel.uiState.value.lockedTargetDeckName)
+    }
 }
 
 // === Fakes ===
@@ -1175,6 +1276,11 @@ private class FakeGeminiApiClient : GeminiApiClient {
             onProgress: (com.aidomari.app.core.ai.GenerationProgress) -> Unit,
         ) -> Result<List<GeneratedCardProposal>>
     )? = null
+    var customArticleHandler: (
+        suspend (
+            onProgress: (com.aidomari.app.core.ai.GenerationProgress) -> Unit,
+        ) -> Result<List<GeneratedCardProposal>>
+    )? = null
 
     override suspend fun testConnection(apiKey: String, model: String): Result<Boolean> = Result.success(true)
 
@@ -1216,6 +1322,7 @@ private class FakeGeminiApiClient : GeminiApiClient {
         lastMode = mode
         lastApiKey = apiKey
         lastModel = model
+        customArticleHandler?.let { return it(onProgress) }
         stubbedPartialError?.let { return Result.failure(it) }
         if (shouldFail) {
             return Result.failure(RuntimeException("Gemini API error"))
@@ -1265,6 +1372,7 @@ private class FakeCardGenerationNotificationController : com.aidomari.app.core.a
     val progressUpdates = mutableListOf<Triple<String, String, Float>>()
     val completedEvents = mutableListOf<Pair<String, Int>>()
     val failedEvents = mutableListOf<Pair<String, String>>()
+    var cancelledCount = 0
     var clearedCount = 0
 
     override fun onGenerationStarted(articleTitle: String) {
@@ -1281,6 +1389,10 @@ private class FakeCardGenerationNotificationController : com.aidomari.app.core.a
 
     override fun onGenerationFailed(articleTitle: String, errorMessage: String) {
         failedEvents.add(Pair(articleTitle, errorMessage))
+    }
+
+    override fun onGenerationCancelled() {
+        cancelledCount++
     }
 
     override fun clearCompletionNotification() {

@@ -79,31 +79,65 @@ class BrowsingDigestViewModel(
                 sourceArticleRepository.getAllArticles(),
                 wordsRepository.getAllSubjects(),
                 geminiPreferences.config,
-            ) { articles, subjects, geminiConfig ->
-                Triple(articles, subjects, geminiConfig.isConfigured)
-            }.collect { (articles, subjects, isConfigured) ->
+            ) { articles, allSubjects, geminiConfig ->
+                Triple(articles, allSubjects, geminiConfig.isConfigured)
+            }.collect { (articles, allSubjects, isConfigured) ->
+                val activeSubjects = allSubjects.filterNot { it.isArchived }
+                val currentState = _uiState.value
+                val lockedDeck = currentState.lockedTargetDeckId?.let { deckId ->
+                    wordsRepository.getDeckById(deckId)
+                }
+                val lockedDeckDeleted = currentState.lockedTargetDeckId != null && lockedDeck == null
+                val lockedSubjectName = lockedDeck?.let { deck ->
+                    allSubjects.firstOrNull { it.id == deck.subjectId }?.name
+                        ?: wordsRepository.getSubjectById(deck.subjectId)?.name
+                }
                 _uiState.update { current ->
                     val currentSelectedId = current.selectedSubjectId
-                    val wasRemoved = currentSelectedId != null &&
-                        current.subjects.any { it.id == currentSelectedId } &&
-                        subjects.none { it.id == currentSelectedId }
-                    val validSelectedSubjectId = if (wasRemoved) null else currentSelectedId
+                    val wasRemovedOrArchived = currentSelectedId != null &&
+                        activeSubjects.none { it.id == currentSelectedId } &&
+                        (
+                            current.subjects.any { it.id == currentSelectedId } ||
+                                allSubjects.any { it.id == currentSelectedId }
+                            )
+                    val validSelectedSubjectId = when {
+                        lockedDeckDeleted && activeSubjects.none { it.id == currentSelectedId } -> null
+                        wasRemovedOrArchived -> null
+                        else -> currentSelectedId
+                    }
+                    val nextLockedDeckId = if (lockedDeckDeleted) null else current.lockedTargetDeckId
+                    val nextLockedDeckName = when {
+                        lockedDeckDeleted -> null
+                        lockedDeck != null -> lockedDeck.name
+                        else -> current.lockedTargetDeckName
+                    }
+                    val nextLockedSubjectName = when {
+                        lockedDeckDeleted -> null
+                        lockedDeck != null -> lockedSubjectName
+                        else -> current.lockedTargetSubjectName
+                    }
+                    val nextSelectedExistingDeckId = if (lockedDeckDeleted) null else current.selectedExistingDeckId
                     current.copy(
                         articles = articles,
                         pendingCount = articles.count { it.status == ArticleStatus.PENDING },
-                        subjects = subjects,
+                        subjects = activeSubjects,
                         isGeminiConfigured = isConfigured,
                         selectedSubjectId = validSelectedSubjectId,
+                        lockedTargetDeckId = nextLockedDeckId,
+                        lockedTargetDeckName = nextLockedDeckName,
+                        lockedTargetSubjectName = nextLockedSubjectName,
+                        selectedExistingDeckId = nextSelectedExistingDeckId,
                     )
                 }
-                maybeRestoreDraftFromStorage(articles, subjects)
+                maybeRestoreDraftFromStorage(articles, activeSubjects, allSubjects)
             }
         }
     }
 
     private suspend fun maybeRestoreDraftFromStorage(
         articles: List<SourceArticle>,
-        subjects: List<Subject>,
+        activeSubjects: List<Subject>,
+        allSubjects: List<Subject>,
     ) {
         if (hasAttemptedDraftRestore || articles.isEmpty()) return
         val draft = draftStore?.loadDraft()
@@ -124,7 +158,7 @@ class BrowsingDigestViewModel(
         val candidateDeckId = draft.targetDeckId ?: matchedArticle.targetDeckId
         val existingDeck = candidateDeckId?.let { wordsRepository.getDeckById(it) }
         val existingSubjectName = existingDeck?.let { deck ->
-            subjects.firstOrNull { it.id == deck.subjectId }?.name
+            allSubjects.firstOrNull { it.id == deck.subjectId }?.name
                 ?: wordsRepository.getSubjectById(deck.subjectId)?.name
         }
         val restoredStudyDirection = draft.studyDirectionName?.let { name ->
@@ -133,16 +167,17 @@ class BrowsingDigestViewModel(
         val restoredExtractionMode = draft.extractionModeName?.let { name ->
             runCatching { CardExtractionMode.valueOf(name) }.getOrNull()
         } ?: matchedArticle.extractionMode
-        val restoredSubjectId = existingDeck?.subjectId
-            ?: draft.targetSubjectId?.takeIf { id -> subjects.any { it.id == id } }
+        val restoredSubjectId = existingDeck?.subjectId?.takeIf { id -> activeSubjects.any { it.id == id } }
+            ?: draft.targetSubjectId?.takeIf { id -> activeSubjects.any { it.id == id } }
         val restoredDeckName = existingDeck?.name
             ?: draft.defaultDeckName.ifBlank {
                 matchedArticle.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
             }
+        val remainingPartial = hasRemainingRequiredSections(matchedArticle, draft.completedSectionIndices)
 
         _uiState.update { current ->
             current.copy(
-                isPartialSectionGeneration = draft.isPartial,
+                isPartialSectionGeneration = remainingPartial,
                 partialRecoveryArticle = matchedArticle,
                 partialRecoveredCards = draft.cards,
                 partialRecoveredCompletedSectionIndices = draft.completedSectionIndices,
@@ -168,7 +203,7 @@ class BrowsingDigestViewModel(
                     selectedSubjectId = subjectId,
                     decksForSelectedSubject = emptyList(),
                     selectedExistingDeckId = null,
-                    newDeckName = "",
+                    newDeckName = if (current.selectedExistingDeckId != null) "" else current.newDeckName,
                 )
             } else {
                 current.copy(selectedSubjectId = subjectId)
@@ -214,7 +249,7 @@ class BrowsingDigestViewModel(
                     selectedSubjectId = newSubject.id,
                     decksForSelectedSubject = emptyList(),
                     selectedExistingDeckId = null,
-                    newDeckName = "",
+                    newDeckName = if (it.selectedExistingDeckId != null) "" else it.newDeckName,
                 )
             }
             observeDecksForSubject(newSubject.id)
@@ -621,13 +656,14 @@ class BrowsingDigestViewModel(
                         article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
                     }
                     if (proposals.isNotEmpty()) {
+                        val remainingAfterSuccess = hasRemainingRequiredSections(article, completedSectionIndices)
                         draftStore?.saveDraft(
                             CardGenerationDraft(
                                 articleId = article.id,
                                 articleTitle = generationContext.articleTitle,
                                 cards = proposals,
                                 completedSectionIndices = completedSectionIndices,
-                                isPartial = isPartialSubset,
+                                isPartial = remainingAfterSuccess,
                                 defaultDeckName = resolvedName,
                                 targetSubjectId = generationContext.targetSubjectId,
                                 targetDeckId = generationContext.targetDeckId,
@@ -679,13 +715,14 @@ class BrowsingDigestViewModel(
                     latestPartialCards = emptyList()
                     latestCompletedSectionIndices = emptySet()
                     if (partialCards != null) {
+                        val remainingAfterFailure = hasRemainingRequiredSections(article, partialCompletedIndices)
                         draftStore?.saveDraft(
                             CardGenerationDraft(
                                 articleId = article.id,
                                 articleTitle = generationContext.articleTitle,
                                 cards = partialCards,
                                 completedSectionIndices = partialCompletedIndices,
-                                isPartial = true,
+                                isPartial = remainingAfterFailure,
                                 defaultDeckName = generationContext.targetDeckName,
                                 targetSubjectId = generationContext.targetSubjectId,
                                 targetDeckId = generationContext.targetDeckId,
@@ -699,7 +736,7 @@ class BrowsingDigestViewModel(
                                 generatingArticleId = null,
                                 generationProgressMessage = null,
                                 generationProgressFraction = null,
-                                isPartialSectionGeneration = true,
+                                isPartialSectionGeneration = remainingAfterFailure,
                                 partialRecoveryArticle = article,
                                 partialRecoveredCards = partialCards,
                                 partialRecoveredCompletedSectionIndices = partialCompletedIndices,
@@ -752,7 +789,7 @@ class BrowsingDigestViewModel(
         activeGenerationContext = null
         activeGenerationJob?.cancel()
         activeGenerationJob = null
-        notificationController?.clearCompletionNotification()
+        notificationController?.onGenerationCancelled()
 
         val recovered = latestPartialCards
         val recoveredSectionIndices = latestCompletedSectionIndices
@@ -764,13 +801,14 @@ class BrowsingDigestViewModel(
             val savedDeckName = generationContext?.targetDeckName?.ifBlank { null }
                 ?: state.lockedTargetDeckName?.takeIf { it.isNotBlank() }
                 ?: state.newDeckName.trim().ifBlank { article.title.trim().take(24).ifBlank { "閲覧記事デッキ" } }
+            val remainingAfterCancel = hasRemainingRequiredSections(article, recoveredSectionIndices)
             draftStore?.saveDraft(
                 CardGenerationDraft(
                     articleId = article.id,
                     articleTitle = displayTitle,
                     cards = recovered,
                     completedSectionIndices = recoveredSectionIndices,
-                    isPartial = true,
+                    isPartial = remainingAfterCancel,
                     defaultDeckName = savedDeckName,
                     targetSubjectId = generationContext?.targetSubjectId ?: state.selectedSubjectId,
                     targetDeckId = generationContext?.targetDeckId ?: state.lockedTargetDeckId,
@@ -784,7 +822,7 @@ class BrowsingDigestViewModel(
                     generatingArticleId = null,
                     generationProgressMessage = null,
                     generationProgressFraction = null,
-                    isPartialSectionGeneration = true,
+                    isPartialSectionGeneration = remainingAfterCancel,
                     partialRecoveryArticle = article,
                     partialRecoveredCards = recovered,
                     partialRecoveredCompletedSectionIndices = recoveredSectionIndices,
@@ -895,6 +933,7 @@ class BrowsingDigestViewModel(
             ?: state.partialRecoveredDeckName.takeIf { it.isNotBlank() }
             ?: state.newDeckName.trim().takeIf { it.isNotBlank() }
             ?: article.title.trim().take(24).ifBlank { "閲覧記事デッキ" }
+        val stillHasRemaining = hasRemainingRequiredSections(article, recoveredSectionIndices)
         _uiState.update {
             it.copy(
                 partialRecoveryArticle = null,
@@ -902,7 +941,7 @@ class BrowsingDigestViewModel(
                 partialRecoveredCompletedSectionIndices = emptySet(),
                 partialRecoveredDeckName = "",
                 partialRecoveryErrorMessage = null,
-                isPartialSectionGeneration = true,
+                isPartialSectionGeneration = stillHasRemaining,
             )
         }
         presentReviewCandidates(
@@ -1119,26 +1158,17 @@ class BrowsingDigestViewModel(
                         "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました（$completedRequiredCount/${requiredIndices.size}セクション作成済み・続きは一覧から再開できます）"
                     }
                 } else {
-                    if (!state.isPartialSectionGeneration) {
-                        sourceArticleRepository.updateCompletedSectionIndices(
-                            id = latestArticle.id,
-                            completedSectionIndices = latestArticle.completedSectionIndices,
-                            status = ArticleStatus.GENERATED,
-                            cardCount = latestArticle.generatedCardCount + cards.size,
-                            targetDeckId = deckId,
-                            extractionMode = persistedMode,
-                        )
-                    } else {
-                        sourceArticleRepository.updateCompletedSectionIndices(
-                            id = latestArticle.id,
-                            completedSectionIndices = latestArticle.completedSectionIndices,
-                            status = ArticleStatus.PENDING,
-                            cardCount = latestArticle.generatedCardCount + cards.size,
-                            targetDeckId = deckId,
-                            extractionMode = persistedMode,
-                        )
-                    }
-                    if (state.isPartialSectionGeneration) {
+                    val keepPending = allSections.size >= 2 && state.isPartialSectionGeneration
+                    val nextStatus = if (keepPending) ArticleStatus.PENDING else ArticleStatus.GENERATED
+                    sourceArticleRepository.updateCompletedSectionIndices(
+                        id = latestArticle.id,
+                        completedSectionIndices = latestArticle.completedSectionIndices,
+                        status = nextStatus,
+                        cardCount = latestArticle.generatedCardCount + cards.size,
+                        targetDeckId = deckId,
+                        extractionMode = persistedMode,
+                    )
+                    if (keepPending) {
                         "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました（残りのセクション向けに記事は一覧に残しています）"
                     } else {
                         "「$deckName」に ${cards.size} 枚のカードを${actionVerb}しました！"
@@ -1213,6 +1243,22 @@ class BrowsingDigestViewModel(
                 }
             }
         }
+    }
+
+    private fun hasRemainingRequiredSections(
+        article: SourceArticle,
+        additionalCompletedIndices: Set<Int>,
+    ): Boolean {
+        val allSections = ArticleSectionParser.parse(article.title, article.extractedText)
+        if (allSections.size < 2) return false
+        val validIndices = allSections.map { it.index }.toSet()
+        val mergedCompleted = (article.completedSectionIndices + additionalCompletedIndices).intersect(validIndices)
+        val requiredIndices = allSections
+            .filter { !it.isReferenceOrFootnote }
+            .map { it.index }
+            .toSet()
+            .ifEmpty { validIndices }
+        return !requiredIndices.all { it in mergedCompleted }
     }
 
     fun showErrorMessage(message: String) {

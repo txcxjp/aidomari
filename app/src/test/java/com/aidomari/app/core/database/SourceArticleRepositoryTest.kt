@@ -213,14 +213,34 @@ class SourceArticleRepositoryTest {
         assertEquals("deck-humanities-1", unchanged.targetDeckId)
         assertEquals(com.aidomari.app.domain.model.ai.CardExtractionMode.KNOWLEDGE, unchanged.extractionMode)
 
-        // Re-ingesting modified content resets completed section progress, targetDeckId, and extractionMode
+        // Re-ingesting modified content resets completed section progress, generatedCardCount, targetDeckId, and extractionMode
         val updated = repository.ingestArticle(
             url = "https://example.com/book-chapters",
             title = "人文学概論（改訂）",
             content = "改訂版の本文",
         ).getOrThrow()
         assertEquals(emptySet<Int>(), updated.completedSectionIndices)
+        assertEquals(0, updated.generatedCardCount)
         assertEquals(null, updated.targetDeckId)
         assertEquals(null, updated.extractionMode)
+
+        // Re-ingesting identical content after GENERATED must also reset generatedCardCount and progress
+        repository.updateCompletedSectionIndices(
+            id = updated.id,
+            completedSectionIndices = setOf(0),
+            status = ArticleStatus.GENERATED,
+            cardCount = 9,
+            targetDeckId = "deck-humanities-2",
+            extractionMode = com.aidomari.app.domain.model.ai.CardExtractionMode.CORE,
+        )
+        val reingestedAfterGenerated = repository.ingestArticle(
+            url = "https://example.com/book-chapters",
+            title = "人文学概論（再取り込み）",
+            content = "改訂版の本文",
+        ).getOrThrow()
+        assertEquals(ArticleStatus.PENDING, reingestedAfterGenerated.status)
+        assertEquals(0, reingestedAfterGenerated.generatedCardCount)
+        assertEquals(emptySet<Int>(), reingestedAfterGenerated.completedSectionIndices)
+        assertEquals(null, reingestedAfterGenerated.targetDeckId)
     }
 }

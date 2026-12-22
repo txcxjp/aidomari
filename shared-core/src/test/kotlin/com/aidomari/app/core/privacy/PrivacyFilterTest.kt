@@ -83,4 +83,17 @@ class PrivacyFilterTest {
             assertFalse("Expected $url to be allowed", PrivacyFilter.isExcluded(url))
         }
     }
+
+    @Test
+    fun isExcluded_normalizesExplicitDomainWithPortOrQuery_andAllowsLocalImportFileNames() {
+        assertTrue(PrivacyFilter.isExcluded("http://localhost:8877/notes", "localhost:8877"))
+        assertTrue(PrivacyFilter.isExcluded("http://127.0.0.1:8080/article", "127.0.0.1:8080?x=1"))
+        assertTrue(PrivacyFilter.isExcluded("https://[::1]:8443/article", "[::1]:8443"))
+        assertTrue(PrivacyFilter.isExcluded("https://login.example.com:8443/home", "login.example.com:8443"))
+        assertFalse(PrivacyFilter.isExcluded("https://example.com:8443/guide", "example.com:8443"))
+
+        assertFalse(PrivacyFilter.isExcluded("file://import/12345/login.md", "import"))
+        assertFalse(PrivacyFilter.isExcluded("file://import/12345/oauth_guide.md", "import"))
+        assertFalse(PrivacyFilter.isExcluded("text://share/12345", "text.share"))
+    }
 }

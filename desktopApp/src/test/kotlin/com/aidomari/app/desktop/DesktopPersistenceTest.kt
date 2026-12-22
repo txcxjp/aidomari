@@ -226,6 +226,18 @@ class DesktopPersistenceTest {
                 articleRepo.updateArticleStatus(id, ArticleStatus.GENERATED, cardCount = 4)
                 val updatedPending = awaitItem()
                 assertEquals(0, updatedPending.size)
+
+                // Re-ingesting generated article resets status and generatedCardCount
+                val reingested = articleRepo.ingestArticle(
+                    url = "https://example.com/kotlin",
+                    title = "Kotlin Notes (Updated)",
+                    content = "Updated shared UI article content.",
+                ).getOrThrow()
+                assertEquals(ArticleStatus.PENDING, reingested.status)
+                assertEquals(0, reingested.generatedCardCount)
+                assertEquals(emptySet<Int>(), reingested.completedSectionIndices)
+                val reappearedPending = awaitItem()
+                assertEquals(1, reappearedPending.size)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

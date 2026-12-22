@@ -23,8 +23,9 @@ object ArticleSectionParser {
     private const val MIN_TINY_PREAMBLE_CHARS = 150
 
     private val headingRegex = Regex("""^(#{1,6})\s+(.+?)\s*$""")
-    private val footnoteTitleRegex = Regex(
-        """(脚注|参考文献|出典一覧|引用文献|footnotes?|references?|bibliography)""",
+    private val japaneseFootnoteRegex = Regex("""(脚注|参考文献|出典一覧|引用文献)""")
+    private val englishFootnoteTitleRegex = Regex(
+        """^\s*(?:(?:chapter|section|appendix|part)\s+[a-z0-9]+[:.]?\s+|\d+(?:\.\d+)*[:.]?\s+)?(?:footnotes?|references?|bibliography|reference\s+list|notes\s+(?:&|and)\s+references|references\s+(?:&|and)\s+(?:notes|further\s+reading))\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -267,5 +268,11 @@ object ArticleSectionParser {
         return result
     }
 
-    internal fun isFootnoteTitle(title: String): Boolean = footnoteTitleRegex.containsMatchIn(title)
+    internal fun isFootnoteTitle(title: String): Boolean {
+        val cleaned = title.trim()
+        if (cleaned.isEmpty()) return false
+        if (japaneseFootnoteRegex.containsMatchIn(cleaned)) return true
+        val leafTitle = cleaned.substringAfterLast('/').trim()
+        return englishFootnoteTitleRegex.matches(leafTitle)
+    }
 }
