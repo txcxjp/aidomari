@@ -84,6 +84,7 @@ fun NoticeListScreen(
     onBack: () -> Unit,
     onActionClick: (NoticeAction) -> Unit,
     modifier: Modifier = Modifier,
+    isSugorokuAvailable: Boolean = true,
 ) {
     val notices by noticeStore.notices.collectAsState()
     val unreadCount by noticeStore.unreadCount.collectAsState()
@@ -220,6 +221,7 @@ fun NoticeListScreen(
                         NoticeItemCard(
                             notice = notice,
                             isExpanded = isExpanded,
+                            isSugorokuAvailable = isSugorokuAvailable,
                             onToggleExpand = {
                                 noticeStore.markAsRead(notice.id)
                                 expandedIds = if (isExpanded) {
@@ -292,6 +294,7 @@ private fun NoticeFilterChipRow(
             NoticeCategory.CARD_GENERATION to "カード作成",
             NoticeCategory.SUGOROKU to "すごろく",
             NoticeCategory.STUDY_GUIDE to "学習",
+            NoticeCategory.SYSTEM to "お知らせ",
         ).forEach { (category, label) ->
             val count = notices.count { it.category == category }
             FilterChip(
@@ -307,6 +310,7 @@ private fun NoticeFilterChipRow(
 private fun NoticeItemCard(
     notice: AppNotice,
     isExpanded: Boolean,
+    isSugorokuAvailable: Boolean,
     onToggleExpand: () -> Unit,
     onCopyDetail: (String) -> Unit,
     onAction: (NoticeAction) -> Unit,
@@ -454,7 +458,10 @@ private fun NoticeItemCard(
                 }
             }
 
-            if (!detail.isNullOrBlank() || notice.action != null) {
+            val visibleAction = notice.action?.takeUnless {
+                it is NoticeAction.OpenSugorokuMap && !isSugorokuAvailable
+            }
+            if (!detail.isNullOrBlank() || visibleAction != null) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -479,7 +486,7 @@ private fun NoticeItemCard(
                         Spacer(Modifier.width(1.dp))
                     }
 
-                    notice.action?.let { action ->
+                    visibleAction?.let { action ->
                         OutlinedButton(
                             onClick = { onAction(action) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),

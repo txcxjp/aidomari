@@ -54,7 +54,11 @@ fun AidomariNavHost(
         initialRoute = initialRoute,
         onInitialRouteHandled = onInitialRouteHandled,
         appVersion = BuildConfig.VERSION_NAME,
-        onSugorokuMapClick = { navController.navigate("sugoroku_map") },
+        onSugorokuMapClick = {
+            navController.navigate("sugoroku_map") {
+                launchSingleTop = true
+            }
+        },
         lockScreenDialogContent = { onDismiss ->
             val lockPrefs = remember { app?.lockScreenPreferences ?: LockScreenPreferences(context) }
             val currentLockConfig by lockPrefs.config.collectAsState()

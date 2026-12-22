@@ -72,6 +72,7 @@ class ShareReceiverActivity : ComponentActivity() {
 
     internal var articleFetcher: ShareArticleFetcher = DefaultShareArticleFetcher()
     internal var repositoryOverride: SourceArticleRepository? = null
+    private var saveInProgress: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,26 +132,35 @@ class ShareReceiverActivity : ComponentActivity() {
         content: String,
         navigateToDigest: Boolean,
     ) {
+        if (saveInProgress) return
+        saveInProgress = true
+
         val app = application as? AidomariApp
         val scope = app?.let { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main) }
             ?: kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
 
         scope.launch {
-            val result = repository.ingestArticle(url, title, content)
-            if (result.isSuccess) {
-                Toast.makeText(this@ShareReceiverActivity, "愛泊に保存しました", Toast.LENGTH_SHORT).show()
-                if (navigateToDigest) {
-                    val mainIntent = Intent(this@ShareReceiverActivity, MainActivity::class.java).apply {
-                        putExtra("navigate_to", "browsing_digest")
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            try {
+                val result = repository.ingestArticle(url, title, content)
+                if (result.isSuccess) {
+                    Toast.makeText(this@ShareReceiverActivity, "愛泊に保存しました", Toast.LENGTH_SHORT).show()
+                    if (navigateToDigest) {
+                        val mainIntent = Intent(this@ShareReceiverActivity, MainActivity::class.java).apply {
+                            putExtra("navigate_to", "browsing_digest")
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        startActivity(mainIntent)
                     }
-                    startActivity(mainIntent)
+                } else {
+                    val error = result.exceptionOrNull()?.message ?: "保存に失敗しました"
+                    Toast.makeText(this@ShareReceiverActivity, error, Toast.LENGTH_LONG).show()
                 }
-            } else {
-                val error = result.exceptionOrNull()?.message ?: "保存に失敗しました"
-                Toast.makeText(this@ShareReceiverActivity, error, Toast.LENGTH_LONG).show()
+                finish()
+            } finally {
+                saveInProgress = false
             }
-            finish()
         }
     }
 }
@@ -167,13 +177,15 @@ fun ShareReceiverScreen(
     var content by remember(parsed) { mutableStateOf(parsed.content) }
     var sourceLabel by remember(parsed) { mutableStateOf(parsed.sourceLabel) }
     var isLoading by remember(parsed, uriLoader) { mutableStateOf(parsed.isUrlOnly || uriLoader != null) }
+    var isSubmitting by remember(parsed) { mutableStateOf(false) }
     var fetchError by remember(parsed, uriLoader) { mutableStateOf<String?>(null) }
 
     val parsedUrl = parsed.url
+    val fallbackTextUrl = remember(parsed) { "text://share/${System.currentTimeMillis()}" }
     val targetUrl = parsedUrl ?: if (!sourceLabel.isNullOrBlank()) {
         ShareFileContentParser.buildLocalImportUrl(sourceLabel)
     } else {
-        "text://share/${System.currentTimeMillis()}"
+        fallbackTextUrl
     }
     val domain = if (parsedUrl != null) {
         parsedUrl.substringAfter("://").substringBefore("/")
@@ -455,13 +467,14 @@ fun ShareReceiverScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            if (!isExcluded && (content.isNotBlank() || parsed.url != null)) {
+                            if (!isSubmitting && !isExcluded && (content.isNotBlank() || parsed.url != null)) {
+                                isSubmitting = true
                                 val finalTitle = title.trim().ifBlank { parsed.url ?: sourceLabel ?: "共有記事" }
                                 val finalContent = content.trim().ifBlank { "(URL: $targetUrl)" }
                                 onSave(targetUrl, finalTitle, finalContent, false)
                             }
                         },
-                        enabled = !isLoading && !isExcluded && (content.isNotBlank() || parsed.url != null),
+                        enabled = !isLoading && !isSubmitting && !isExcluded && (content.isNotBlank() || parsed.url != null),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("ShareSaveButton"),
@@ -471,12 +484,13 @@ fun ShareReceiverScreen(
 
                     Button(
                         onClick = {
-                            if (content.isNotBlank() && !isExcluded) {
+                            if (!isSubmitting && content.isNotBlank() && !isExcluded) {
+                                isSubmitting = true
                                 val finalTitle = title.trim().ifBlank { parsed.url ?: sourceLabel ?: "共有記事" }
                                 onSave(targetUrl, finalTitle, content.trim(), true)
                             }
                         },
-                        enabled = !isLoading && !isExcluded && content.isNotBlank(),
+                        enabled = !isLoading && !isSubmitting && !isExcluded && content.isNotBlank(),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("ShareDeckifyButton"),

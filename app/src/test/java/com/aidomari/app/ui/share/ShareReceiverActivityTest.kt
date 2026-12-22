@@ -350,4 +350,33 @@ class ShareReceiverActivityTest {
         composeTestRule.onNodeWithTag("ShareSaveButton").performScrollTo().assertIsNotEnabled()
         composeTestRule.onNodeWithTag("ShareDeckifyButton").performScrollTo().assertIsNotEnabled()
     }
+
+    @Test
+    fun screen_rapidDoubleTapOnActionButtons_invokesOnSaveOnlyOnce() {
+        var saveCallCount = 0
+        val parsed = ParsedShareContent(
+            url = "https://example.com/article",
+            title = "二重タップ防止テスト",
+            content = "二重タップしても保存は一度だけ実行されるべき本文です。",
+            isUrlOnly = false,
+        )
+
+        composeTestRule.setContent {
+            ShareReceiverScreen(
+                parsed = parsed,
+                fetcher = dummyFetcher,
+                onSave = { _, _, _, _ -> saveCallCount++ },
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performScrollTo().assertIsEnabled()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performClick()
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, saveCallCount)
+        composeTestRule.onNodeWithTag("ShareDeckifyButton").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("ShareSaveButton").assertIsNotEnabled()
+    }
 }

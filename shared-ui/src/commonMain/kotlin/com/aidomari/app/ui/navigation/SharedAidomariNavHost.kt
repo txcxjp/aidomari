@@ -77,9 +77,15 @@ fun SharedAidomariNavHost(
 
     LaunchedEffect(initialRoute) {
         if (!initialRoute.isNullOrBlank()) {
-            if (navController.currentDestination?.route != initialRoute) {
-                navController.navigate(initialRoute) {
-                    launchSingleTop = true
+            when (initialRoute) {
+                AidomariRoutes.BROWSING_DIGEST -> AidomariRoutes.navigateToBrowsingDigest(navController)
+                AidomariRoutes.NOTICES -> AidomariRoutes.navigateToNotices(navController)
+                else -> {
+                    if (navController.currentDestination?.route != initialRoute) {
+                        navController.navigate(initialRoute) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             }
             onInitialRouteHandled()
@@ -88,7 +94,7 @@ fun SharedAidomariNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = "subjects",
+        startDestination = AidomariRoutes.SUBJECTS,
         modifier = modifier,
         enterTransition = {
             slideIntoContainer(
@@ -115,27 +121,29 @@ fun SharedAidomariNavHost(
             ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
         },
     ) {
-        composable("subjects") {
+        composable(AidomariRoutes.SUBJECTS) {
             val subjectViewModel = remember { SubjectViewModel(repository, sourceArticleRepository = sourceArticleRepository) }
             SharedSubjectListScreen(
                 viewModel = subjectViewModel,
                 onSubjectClick = { subjectId, subjectName ->
-                    navController.navigate("decks/$subjectId/$subjectName")
+                    navController.navigate(AidomariRoutes.decks(subjectId, subjectName)) {
+                        launchSingleTop = true
+                    }
                 },
                 themeConfigStore = themeConfigStore,
                 geminiConfigStore = geminiConfigStore,
                 onCalendarClick = {
-                    navController.navigate("calendar")
+                    navController.navigate(AidomariRoutes.CALENDAR) {
+                        launchSingleTop = true
+                    }
                 },
                 onSugorokuMapClick = onSugorokuMapClick,
                 onBrowsingDigestClick = {
-                    navController.navigate("browsing_digest")
+                    AidomariRoutes.navigateToBrowsingDigest(navController)
                 },
                 unreadNoticesCount = unreadNoticesCount,
                 onNoticesClick = {
-                    navController.navigate("notices") {
-                        launchSingleTop = true
-                    }
+                    AidomariRoutes.navigateToNotices(navController)
                 },
                 lockScreenDialogContent = lockScreenDialogContent,
                 geminiApiClient = geminiApiClient,
@@ -143,26 +151,29 @@ fun SharedAidomariNavHost(
             )
         }
 
-        composable("notices") {
+        composable(AidomariRoutes.NOTICES) {
             NoticeListScreen(
                 noticeStore = resolvedNoticeStore,
                 onBack = { navController.popBackStack() },
                 onActionClick = { action ->
                     when (action) {
-                        NoticeAction.OpenBrowsingDigest -> navController.navigate("browsing_digest") {
-                            launchSingleTop = true
-                        }
+                        NoticeAction.OpenBrowsingDigest -> AidomariRoutes.navigateToBrowsingDigest(navController)
                         NoticeAction.OpenSugorokuMap -> onSugorokuMapClick?.invoke()
                         is NoticeAction.OpenSubjectDecks ->
-                            navController.navigate("decks/${action.subjectId}/${action.subjectName}")
+                            navController.navigate(AidomariRoutes.decks(action.subjectId, action.subjectName)) {
+                                launchSingleTop = true
+                            }
                         is NoticeAction.OpenStudyDeck ->
-                            navController.navigate("study/${action.deckId}/${action.partIndex}")
+                            navController.navigate(AidomariRoutes.study(action.deckId, action.partIndex)) {
+                                launchSingleTop = true
+                            }
                     }
                 },
+                isSugorokuAvailable = onSugorokuMapClick != null,
             )
         }
 
-        composable("browsing_digest") {
+        composable(AidomariRoutes.BROWSING_DIGEST) {
             val digestViewModel = remember(browsingDigestViewModel, resolvedNoticeStore) {
                 browsingDigestViewModel ?: BrowsingDigestViewModel(
                     sourceArticleRepository = sourceArticleRepository
@@ -177,8 +188,8 @@ fun SharedAidomariNavHost(
                 viewModel = digestViewModel,
                 onBack = {
                     if (!navController.popBackStack()) {
-                        navController.navigate("subjects") {
-                            popUpTo("browsing_digest") { inclusive = true }
+                        navController.navigate(AidomariRoutes.SUBJECTS) {
+                            popUpTo(AidomariRoutes.BROWSING_DIGEST) { inclusive = true }
                         }
                     }
                 },
@@ -186,14 +197,12 @@ fun SharedAidomariNavHost(
                 geminiApiClient = geminiApiClient,
                 unreadNoticesCount = unreadNoticesCount,
                 onNoticesClick = {
-                    navController.navigate("notices") {
-                        launchSingleTop = true
-                    }
+                    AidomariRoutes.navigateToNotices(navController)
                 },
             )
         }
 
-        composable("calendar") {
+        composable(AidomariRoutes.CALENDAR) {
             val calendarViewModel = remember { CalendarViewModel(repository) }
             CalendarScreen(
                 viewModel = calendarViewModel,
@@ -202,14 +211,18 @@ fun SharedAidomariNavHost(
         }
 
         composable(
-            route = "decks/{subjectId}/{subjectName}",
+            route = AidomariRoutes.DECKS_PATTERN,
             arguments = listOf(
                 navArgument("subjectId") { type = NavType.StringType },
                 navArgument("subjectName") { type = NavType.StringType },
             ),
         ) { backStackEntry ->
-            val subjectId = backStackEntry.arguments?.getString("subjectId") ?: return@composable
-            val subjectName = backStackEntry.arguments?.getString("subjectName") ?: "単語帳"
+            val rawSubjectId = backStackEntry.arguments?.getString("subjectId") ?: return@composable
+            val subjectId = AidomariRoutes.decodeSegment(rawSubjectId)
+            val decodedSubjectName = backStackEntry.arguments?.getString("subjectName")
+                ?.let(AidomariRoutes::decodeSegment)
+                ?.ifBlank { "単語帳" }
+                ?: "単語帳"
             val deckViewModel = remember(subjectId) { DeckViewModel(subjectId, repository) }
             val subject by deckViewModel.subject.collectAsState()
             val currentConfig = LocalThemeConfig.current
@@ -222,29 +235,34 @@ fun SharedAidomariNavHost(
 
             AidomariTheme(themeConfig = effectiveConfig) {
                 DeckListScreen(
-                    subjectName = subjectName,
+                    subjectName = subject?.name?.ifBlank { decodedSubjectName } ?: decodedSubjectName,
                     viewModel = deckViewModel,
                     onBack = { navController.popBackStack() },
                     onPartClick = { deckId, partIndex ->
-                        navController.navigate("study/$deckId/$partIndex")
+                        navController.navigate(AidomariRoutes.study(deckId, partIndex)) {
+                            launchSingleTop = true
+                        }
                     },
                     onSpeakText = { text ->
                         ttsSpeaker.speak(text)
                     },
                     onManageCardsClick = { deckId ->
-                        navController.navigate("deck/$deckId/cards")
+                        navController.navigate(AidomariRoutes.deckCards(deckId)) {
+                            launchSingleTop = true
+                        }
                     },
                 )
             }
         }
 
         composable(
-            route = "deck/{deckId}/cards",
+            route = AidomariRoutes.DECK_CARDS_PATTERN,
             arguments = listOf(
                 navArgument("deckId") { type = NavType.StringType },
             ),
         ) { backStackEntry ->
-            val deckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
+            val rawDeckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
+            val deckId = AidomariRoutes.decodeSegment(rawDeckId)
             val cardListViewModel = remember(deckId) { CardListViewModel(deckId, repository) }
 
             CardListScreen(
@@ -260,13 +278,14 @@ fun SharedAidomariNavHost(
         }
 
         composable(
-            route = "study/{deckId}/{partIndex}",
+            route = AidomariRoutes.STUDY_PATTERN,
             arguments = listOf(
                 navArgument("deckId") { type = NavType.StringType },
                 navArgument("partIndex") { type = NavType.IntType },
             ),
         ) { backStackEntry ->
-            val deckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
+            val rawDeckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
+            val deckId = AidomariRoutes.decodeSegment(rawDeckId)
             val partIndex = backStackEntry.arguments?.getInt("partIndex") ?: 0
             val studyViewModel = remember(deckId) { StudyViewModel(repository, sugorokuSpeedProvider) }
             val state by studyViewModel.uiState.collectAsState()
@@ -285,8 +304,8 @@ fun SharedAidomariNavHost(
                     viewModel = studyViewModel,
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToPart = { nextPartIndex ->
-                        navController.navigate("study/$deckId/$nextPartIndex") {
-                            popUpTo("study/$deckId/$partIndex") { inclusive = true }
+                        navController.navigate(AidomariRoutes.study(deckId, nextPartIndex)) {
+                            popUpTo(AidomariRoutes.STUDY_PATTERN) { inclusive = true }
                         }
                     },
                     onSpeakText = { text ->

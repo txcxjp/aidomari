@@ -80,4 +80,72 @@ class NoticeListScreenTest {
         composeTestRule.waitForIdle()
         assertEquals(0, store.unreadCount.value)
     }
+
+    @Test
+    fun screen_systemCategoryChip_filtersSystemNotices() {
+        val store = FileAppNoticeStore()
+        store.addNotice(
+            category = NoticeCategory.SYSTEM,
+            severity = NoticeSeverity.INFO,
+            title = "メンテナンスのお知らせ",
+            summary = "アプリ更新情報",
+            createdAt = 2000L,
+        )
+        store.addNotice(
+            category = NoticeCategory.CARD_GENERATION,
+            severity = NoticeSeverity.SUCCESS,
+            title = "カード生成が完了しました",
+            summary = "10件追加",
+            action = NoticeAction.OpenBrowsingDigest,
+            createdAt = 1000L,
+        )
+
+        composeTestRule.setContent {
+            NoticeListScreen(
+                noticeStore = store,
+                onBack = {},
+                onActionClick = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("お知らせ (1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("お知らせ (1)").performClick()
+
+        composeTestRule.onNodeWithText("メンテナンスのお知らせ").assertIsDisplayed()
+        composeTestRule.onNodeWithText("カード生成が完了しました").assertDoesNotExist()
+    }
+
+    @Test
+    fun screen_sugorokuUnavailable_hidesOpenSugorokuActionButton() {
+        val store = FileAppNoticeStore()
+        store.addNotice(
+            category = NoticeCategory.SUGOROKU,
+            severity = NoticeSeverity.SUCCESS,
+            title = "宗谷岬に到着しました！",
+            summary = "チェックポイント達成",
+            action = NoticeAction.OpenSugorokuMap,
+            createdAt = 2000L,
+        )
+        store.addNotice(
+            category = NoticeCategory.CARD_GENERATION,
+            severity = NoticeSeverity.ERROR,
+            title = "カード生成が中断されました",
+            summary = "一部保存済み",
+            action = NoticeAction.OpenBrowsingDigest,
+            createdAt = 1000L,
+        )
+
+        composeTestRule.setContent {
+            NoticeListScreen(
+                noticeStore = store,
+                onBack = {},
+                onActionClick = {},
+                isSugorokuAvailable = false,
+            )
+        }
+
+        composeTestRule.onNodeWithText("宗谷岬に到着しました！").assertIsDisplayed()
+        composeTestRule.onNodeWithText("すごろくを見る").assertDoesNotExist()
+        composeTestRule.onNodeWithText("自動デッキ作成を開く").assertIsDisplayed()
+    }
 }
