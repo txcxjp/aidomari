@@ -9,6 +9,7 @@ import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -586,6 +587,85 @@ class StudyViewModelTest {
         assertEquals("昨日のカード", state.deck?.name)
         assertEquals("past-1", state.currentCard?.id)
         assertEquals(2, state.totalInPart)
+    }
+
+    @Test
+    fun loadDeckAndPart_withPastDayDeck_ignoresStalePreviousDaySession() = runTest {
+        val pastCards = listOf(
+            Card(id = "past-today-1", deckId = "deck-1", term = "New 1", description = "新1"),
+            Card(id = "past-today-2", deckId = "deck-1", term = "New 2", description = "新2"),
+        )
+        fakeRepository.pastDayCards[PastDayDeckType.YESTERDAY] = pastCards
+        val yesterdayMillis = PastDayDecksCalculator.startOfTodayEpochMillis() - 3_600_000L
+        fakeRepository.lastSavedSession = StudySession(
+            deckId = "past_yesterday_sub-1",
+            partIndex = 0,
+            currentCardIndex = 1,
+            queueCardIds = listOf("stale-old-card"),
+            isCompleted = false,
+            lastStudiedAt = yesterdayMillis,
+        )
+
+        viewModel.loadDeckAndPart("past_yesterday_sub-1", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isPartCompleted)
+        assertEquals("past-today-1", state.currentCard?.id)
+        assertEquals(2, state.queueSize)
+        assertEquals(0, state.completedCount)
+        assertNull(fakeRepository.lastSavedSession)
+    }
+
+    @Test
+    fun restartPart_withPastDayDeck_clearsCompletedPartIndex() = runTest {
+        val pastCards = listOf(
+            Card(id = "past-1", deckId = "deck-1", term = "Apple", description = "りんご"),
+        )
+        fakeRepository.pastDayCards[PastDayDeckType.YESTERDAY] = pastCards
+
+        viewModel.loadDeckAndPart("past_yesterday_sub-1", 0)
+        advanceUntilIdle()
+
+        viewModel.markDone()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isPartCompleted)
+        assertTrue(fakeRepository.lastSavedSession?.completedPartIndices?.contains(0) == true)
+
+        viewModel.restartPart()
+        advanceUntilIdle()
+
+        val restartedSession = fakeRepository.lastSavedSession
+        assertNotNull(restartedSession)
+        assertFalse(restartedSession!!.isCompleted)
+        assertFalse(restartedSession.completedPartIndices.contains(0))
+        assertEquals("past-1", viewModel.uiState.value.currentCard?.id)
+    }
+
+    @Test
+    fun loadDeckAndPart_withPastDayDeck_promotesValidRetryWhenQueueBecomesEmpty() = runTest {
+        val pastCards = listOf(
+            Card(id = "past-1", deckId = "deck-1", term = "Apple", description = "りんご"),
+            Card(id = "past-2", deckId = "deck-1", term = "Banana", description = "バナナ"),
+        )
+        fakeRepository.pastDayCards[PastDayDeckType.YESTERDAY] = pastCards
+        fakeRepository.lastSavedSession = StudySession(
+            deckId = "past_yesterday_sub-1",
+            partIndex = 0,
+            currentCardIndex = 1,
+            queueCardIds = listOf("deleted-card"),
+            retryCardIds = listOf("past-2"),
+            isCompleted = false,
+            lastStudiedAt = System.currentTimeMillis(),
+        )
+
+        viewModel.loadDeckAndPart("past_yesterday_sub-1", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isPartCompleted)
+        assertEquals("past-2", state.currentCard?.id)
+        assertEquals(1, state.queueSize)
     }
 
     @Test

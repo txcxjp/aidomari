@@ -10,6 +10,20 @@ import java.time.temporal.ChronoUnit
 
 object PastDayDecksCalculator {
 
+    fun startOfTodayEpochMillis(
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+    fun isSameLocalDay(
+        timestampMillis: Long,
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (timestampMillis <= 0L) return false
+        return Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate() == today
+    }
+
     fun calculate(
         cardsWithLatestStudy: List<Pair<Card, Long>>,
         today: LocalDate = LocalDate.now(),

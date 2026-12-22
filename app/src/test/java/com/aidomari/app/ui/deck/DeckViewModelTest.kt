@@ -9,10 +9,12 @@ import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
+import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -20,6 +22,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -475,6 +479,111 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun pastDayDecks_defaultsToZeroProgressDespitePriorCorrectLogs_andTracksTodaySessionProgress() = runTest {
+        val c1 = Card(id = "c-y1", deckId = "d-1", term = "apple", description = "りんご")
+        val c2 = Card(id = "c-y2", deckId = "d-1", term = "book", description = "本")
+        val c3 = Card(id = "c-y3", deckId = "d-1", term = "cat", description = "猫")
+        fakeRepository.cardsList.addAll(listOf(c1, c2, c3))
+
+        val yesterdayMillis = PastDayDecksCalculator.startOfTodayEpochMillis() - 3_600_000L
+        fakeRepository.studyLogs.addAll(
+            listOf(
+                CardStudyLog(id = "ly1", cardId = "c-y1", isCorrect = true, studiedAt = yesterdayMillis),
+                CardStudyLog(id = "ly2", cardId = "c-y2", isCorrect = true, studiedAt = yesterdayMillis),
+                CardStudyLog(id = "ly3", cardId = "c-y3", isCorrect = true, studiedAt = yesterdayMillis),
+            ),
+        )
+
+        fakeRepository.pastDayFlow.value = mapOf(
+            PastDayDeckType.YESTERDAY to PastDayGroup(
+                type = PastDayDeckType.YESTERDAY,
+                targetDate = LocalDate.now().minusDays(1),
+                daysAgo = 1,
+                cards = listOf(c1, c2, c3),
+            ),
+        )
+        advanceUntilIdle()
+
+        // Must start at 0% (0/3) despite all cards having isCorrect = true from yesterday
+        var model = viewModel.pastDayDecks.value.single()
+        assertEquals(0, model.learnedCardCount)
+        assertEquals(0f, model.masteryRate, 0.001f)
+        assertFalse(model.isAllCompleted)
+        assertNull(model.parts.single().session)
+
+        // In-progress same-day session -> reflects partial progress (1/3)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_yesterday_sub-1",
+                partIndex = 0,
+                currentCardIndex = 1,
+                queueCardIds = listOf("c-y2", "c-y3"),
+                isCompleted = false,
+                lastStudiedAt = System.currentTimeMillis(),
+            ),
+        )
+        advanceUntilIdle()
+
+        model = viewModel.pastDayDecks.value.single()
+        assertEquals(1, model.learnedCardCount)
+        assertEquals(1f / 3f, model.masteryRate, 0.001f)
+        assertFalse(model.isAllCompleted)
+
+        // Completed same-day session -> reaches 100% (3/3) and completed badge
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_yesterday_sub-1",
+                partIndex = 0,
+                currentCardIndex = 3,
+                queueCardIds = emptyList(),
+                isCompleted = true,
+                completedPartIndices = setOf(0),
+                lastStudiedAt = System.currentTimeMillis(),
+            ),
+        )
+        advanceUntilIdle()
+
+        model = viewModel.pastDayDecks.value.single()
+        assertEquals(3, model.learnedCardCount)
+        assertEquals(1f, model.masteryRate, 0.001f)
+        assertTrue(model.isAllCompleted)
+    }
+
+    @Test
+    fun pastDayDecks_ignoresStaleCompletedSessionFromPreviousDay() = runTest {
+        val c1 = Card(id = "c-y1", deckId = "d-1", term = "apple", description = "りんご")
+        fakeRepository.cardsList.add(c1)
+        val yesterdayMillis = PastDayDecksCalculator.startOfTodayEpochMillis() - 3_600_000L
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_yesterday_sub-1",
+                partIndex = 0,
+                currentCardIndex = 1,
+                queueCardIds = emptyList(),
+                isCompleted = true,
+                completedPartIndices = setOf(0),
+                lastStudiedAt = yesterdayMillis,
+            ),
+        )
+
+        fakeRepository.pastDayFlow.value = mapOf(
+            PastDayDeckType.YESTERDAY to PastDayGroup(
+                type = PastDayDeckType.YESTERDAY,
+                targetDate = LocalDate.now().minusDays(1),
+                daysAgo = 1,
+                cards = listOf(c1),
+            ),
+        )
+        advanceUntilIdle()
+
+        val model = viewModel.pastDayDecks.value.single()
+        assertEquals(0, model.learnedCardCount)
+        assertEquals(0f, model.masteryRate, 0.001f)
+        assertFalse(model.isAllCompleted)
+        assertNull(model.parts.single().session)
+    }
+
+    @Test
     fun observeLearnedCardsInSubject_updatesStateFlow() = runTest {
         val learned = listOf(
             Card(id = "c1", deckId = "deck-1", term = "A", description = "あ"),
@@ -550,6 +659,7 @@ class DeckViewModelTest {
         val cardsList = mutableListOf<Card>()
         val decksFlow = MutableStateFlow<List<Deck>>(emptyList())
         var savedSession: StudySession? = null
+        val sessionsFlow = MutableStateFlow<Map<String, StudySession>>(emptyMap())
 
         fun triggerDecksUpdate() {
             decksFlow.value = decksList.toList()
@@ -647,13 +757,17 @@ class DeckViewModelTest {
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cardsList
 
-        override suspend fun getSession(deckId: String): StudySession? = savedSession
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = MutableStateFlow(savedSession)
+        override suspend fun getSession(deckId: String): StudySession? =
+            sessionsFlow.value[deckId] ?: savedSession?.takeIf { it.deckId == deckId }
+        override fun getSessionFlow(deckId: String): Flow<StudySession?> =
+            sessionsFlow.map { map -> map[deckId] ?: savedSession?.takeIf { it.deckId == deckId } }
         override suspend fun saveSession(session: StudySession) {
             savedSession = session
+            sessionsFlow.value = sessionsFlow.value + (session.deckId to session)
         }
         override suspend fun deleteSession(deckId: String) {
-            savedSession = null
+            if (savedSession?.deckId == deckId) savedSession = null
+            sessionsFlow.value = sessionsFlow.value - deckId
         }
 
         val studyLogs = mutableListOf<CardStudyLog>()

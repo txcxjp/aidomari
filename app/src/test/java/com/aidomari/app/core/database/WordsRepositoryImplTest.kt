@@ -164,4 +164,48 @@ class WordsRepositoryImplTest {
         assertEquals(setOf(0, 1), restoredArticle?.completedSectionIndices)
         assertEquals(deck.id, restoredArticle?.targetDeckId)
     }
+
+    @Test
+    fun getPastDayCardsBySubject_keepsYesterdayCardEvenAfterStudyingToday() = runBlocking {
+        val subject = com.aidomari.app.domain.model.Subject(id = "sub-past", name = "英語")
+        val deck = com.aidomari.app.domain.model.Deck(id = "deck-past", subjectId = subject.id, name = "単語")
+        val cardYesterday = com.aidomari.app.domain.model.Card(
+            id = "c-y",
+            deckId = deck.id,
+            term = "apple",
+            description = "りんご",
+        )
+        val cardTodayOnly = com.aidomari.app.domain.model.Card(
+            id = "c-t",
+            deckId = deck.id,
+            term = "book",
+            description = "本",
+        )
+        repository.saveSubject(subject)
+        repository.saveDeck(deck)
+        repository.saveCards(listOf(cardYesterday, cardTodayOnly))
+
+        val yesterdayMillis = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis() - 3_600_000L
+        db.aidomariDao().insertStudyLog(
+            com.aidomari.app.core.database.entity.CardStudyLogEntity(
+                id = "log-yesterday",
+                cardId = cardYesterday.id,
+                isCorrect = true,
+                studiedAt = yesterdayMillis,
+            ),
+        )
+        // New card studied only today must NOT enter yesterday's group
+        repository.recordStudyLog(cardTodayOnly.id, isCorrect = true)
+        // Reviewing yesterday's card today must NOT drop it from today's yesterday-snapshot
+        repository.recordStudyLog(cardYesterday.id, isCorrect = true)
+
+        val groups = repository.getPastDayCardsBySubject(subject.id).first()
+        val syncCards = repository.getCardsForPastDayDeckSync(
+            subject.id,
+            com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY,
+        )
+
+        assertEquals(listOf("c-y"), groups[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
+        assertEquals(listOf("c-y"), syncCards.map { it.id })
+    }
 }

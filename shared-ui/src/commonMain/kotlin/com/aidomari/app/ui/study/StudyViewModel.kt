@@ -10,6 +10,7 @@ import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -225,7 +226,14 @@ class StudyViewModel(
             val partCards = activePartCards
 
             // Check if there is an existing non-completed session
-            val savedSession = if (isRandomMode) null else repository.getSession(deckId)
+            val rawSavedSession = if (isRandomMode) null else repository.getSession(deckId)
+            val isStalePastDaySession = isPastDayMode &&
+                rawSavedSession != null &&
+                !PastDayDecksCalculator.isSameLocalDay(rawSavedSession.lastStudiedAt)
+            if (isStalePastDaySession) {
+                repository.deleteSession(deckId)
+            }
+            val savedSession = if (isStalePastDaySession) null else rawSavedSession
             savedCompletedParts = savedSession?.completedPartIndices ?: emptySet()
             val canResume = savedSession != null &&
                 savedSession.partIndex == partIndex &&
@@ -236,18 +244,33 @@ class StudyViewModel(
             retryCardIds.clear()
             cardSequenceIndex = 0
 
-            if (canResume) {
+            val validQueue = if (canResume) {
                 checkNotNull(savedSession)
-                val validQueue = savedSession.queueCardIds.filter { id ->
+                savedSession.queueCardIds.filter { id ->
                     val card = cardsMap[id]
                     card != null && !card.isSnoozed
                 }
-                val validRetry = savedSession.retryCardIds.filter { id ->
+            } else {
+                emptyList()
+            }
+            val validRetry = if (canResume) {
+                checkNotNull(savedSession)
+                savedSession.retryCardIds.filter { id ->
                     val card = cardsMap[id]
                     card != null && !card.isSnoozed
                 }
-                queueCardIds.addAll(validQueue)
-                retryCardIds.addAll(validRetry)
+            } else {
+                emptyList()
+            }
+            val hasValidPastDayResume = !isPastDayMode || validQueue.isNotEmpty() || validRetry.isNotEmpty()
+
+            if (canResume && hasValidPastDayResume) {
+                if (isPastDayMode && validQueue.isEmpty()) {
+                    queueCardIds.addAll(validRetry)
+                } else {
+                    queueCardIds.addAll(validQueue)
+                    retryCardIds.addAll(validRetry)
+                }
                 completedCount = (totalInPart - (queueCardIds.size + retryCardIds.size)).coerceAtLeast(0)
             } else {
                 val cardIds = if (deck.shuffleMode) {
@@ -671,6 +694,8 @@ class StudyViewModel(
 
         val newCompletedParts = if (isCompleted) {
             savedCompletedParts + currentPartIndex
+        } else if (PastDayDeckType.fromDeckId(deck.id) != null) {
+            savedCompletedParts - currentPartIndex
         } else {
             savedCompletedParts
         }

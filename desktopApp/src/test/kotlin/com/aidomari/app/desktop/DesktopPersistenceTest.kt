@@ -135,6 +135,24 @@ class DesktopPersistenceTest {
         val pastGroups = wordsRepo.getPastDayCardsBySubject("sub-1").first()
         assertFalse(pastGroups[PastDayDeckType.YESTERDAY]?.cards?.isNotEmpty() == true)
 
+        // Card studied yesterday remains in today's YESTERDAY group even after being reviewed today
+        val yesterdayMillis = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis() - 3_600_000L
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at) VALUES (?, ?, ?, ?)",
+            ).use { ps ->
+                ps.setString(1, "log-y-c2")
+                ps.setString(2, "c-2")
+                ps.setInt(3, 1)
+                ps.setLong(4, yesterdayMillis)
+                ps.executeUpdate()
+            }
+        }
+        wordsRepo.recordStudyLog("c-2", isCorrect = true)
+        val updatedPastGroups = wordsRepo.getPastDayCardsBySubject("sub-1").first()
+        assertEquals(listOf("c-2"), updatedPastGroups[PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
+        assertEquals(listOf("c-2"), wordsRepo.getCardsForPastDayDeckSync("sub-1", PastDayDeckType.YESTERDAY).map { it.id })
+
         // Deleting subject cascades to decks, cards, sessions, and logs
         wordsRepo.deleteSubject("sub-1")
         assertNull(wordsRepo.getDeckById("deck-1"))

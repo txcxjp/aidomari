@@ -3,6 +3,7 @@ package com.aidomari.app.domain.util
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.PastDayDeckType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -205,5 +206,15 @@ class PastDayDecksCalculatorTest {
         assertEquals(1L, result[PastDayDeckType.YESTERDAY]?.daysAgo)
         assertEquals(8L, result[PastDayDeckType.WEEK]?.daysAgo)
         assertEquals(40L, result[PastDayDeckType.MONTH]?.daysAgo)
+    }
+
+    @Test
+    fun isSameLocalDay_and_startOfTodayEpochMillis_respectDayBoundaries() {
+        val startOfToday = PastDayDecksCalculator.startOfTodayEpochMillis(today = today, zoneId = zoneId)
+        assertEquals(epochMillisFor(today, 0), startOfToday)
+        assertTrue(PastDayDecksCalculator.isSameLocalDay(startOfToday, today = today, zoneId = zoneId))
+        assertTrue(PastDayDecksCalculator.isSameLocalDay(epochMillisFor(today, 23), today = today, zoneId = zoneId))
+        assertFalse(PastDayDecksCalculator.isSameLocalDay(startOfToday - 1L, today = today, zoneId = zoneId))
+        assertFalse(PastDayDecksCalculator.isSameLocalDay(0L, today = today, zoneId = zoneId))
     }
 }

@@ -26,6 +26,7 @@ import com.aidomari.app.domain.util.PastDayDecksCalculator
 import com.aidomari.app.domain.util.SugorokuWalkingCalculator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import java.util.UUID
 
 class WordsRepositoryImpl(
@@ -195,16 +196,21 @@ class WordsRepositoryImpl(
     override suspend fun getLearnedCardsByDeckSync(deckId: String): List<Card> =
         dao.getCardsWithLatestStudyTimeByDeckSync(deckId).map { it.card.toDomain() }
 
-    override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> =
-        dao.getCardsWithLatestStudyTimeBySubject(subjectId).map { list ->
+    override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> {
+        val today = LocalDate.now()
+        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
+        return dao.getCardsWithLatestStudyTimeBeforeBySubject(subjectId, beforeTimestamp).map { list ->
             val pairs = list.map { it.card.toDomain() to it.maxStudiedAt }
-            PastDayDecksCalculator.calculate(pairs)
+            PastDayDecksCalculator.calculate(pairs, today = today)
         }
+    }
 
     override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> {
-        val list = dao.getCardsWithLatestStudyTimeBySubjectSync(subjectId)
+        val today = LocalDate.now()
+        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
+        val list = dao.getCardsWithLatestStudyTimeBeforeBySubjectSync(subjectId, beforeTimestamp)
         val pairs = list.map { it.card.toDomain() to it.maxStudiedAt }
-        val result = PastDayDecksCalculator.calculate(pairs)
+        val result = PastDayDecksCalculator.calculate(pairs, today = today)
         return result[type]?.cards ?: emptyList()
     }
 

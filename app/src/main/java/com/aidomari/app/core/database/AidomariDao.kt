@@ -301,6 +301,46 @@ interface AidomariDao {
         """
         SELECT cards.*, latest_log.max_studied_at
         FROM cards
+        INNER JOIN decks ON cards.deck_id = decks.id
+        INNER JOIN (
+            SELECT card_id, MAX(studied_at) AS max_studied_at
+            FROM card_study_logs
+            WHERE studied_at < :beforeTimestamp
+            GROUP BY card_id
+        ) latest_log ON cards.id = latest_log.card_id
+        WHERE decks.subject_id = :subjectId
+        ORDER BY latest_log.max_studied_at DESC
+        """,
+    )
+    fun getCardsWithLatestStudyTimeBeforeBySubject(
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): Flow<List<CardWithLatestStudiedAt>>
+
+    @Query(
+        """
+        SELECT cards.*, latest_log.max_studied_at
+        FROM cards
+        INNER JOIN decks ON cards.deck_id = decks.id
+        INNER JOIN (
+            SELECT card_id, MAX(studied_at) AS max_studied_at
+            FROM card_study_logs
+            WHERE studied_at < :beforeTimestamp
+            GROUP BY card_id
+        ) latest_log ON cards.id = latest_log.card_id
+        WHERE decks.subject_id = :subjectId
+        ORDER BY latest_log.max_studied_at DESC
+        """,
+    )
+    suspend fun getCardsWithLatestStudyTimeBeforeBySubjectSync(
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): List<CardWithLatestStudiedAt>
+
+    @Query(
+        """
+        SELECT cards.*, latest_log.max_studied_at
+        FROM cards
         INNER JOIN (
             SELECT card_id, MAX(studied_at) AS max_studied_at
             FROM card_study_logs

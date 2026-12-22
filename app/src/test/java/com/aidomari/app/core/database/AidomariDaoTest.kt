@@ -526,6 +526,16 @@ class AidomariDaoTest {
         assertEquals(2, deckSyncResults.size)
         assertEquals("c1", deckResults[0].card.id)
         assertEquals("c2", deckResults[1].card.id)
+
+        // With beforeTimestamp = 2500L, card1 retains 1000L (excluding 3000L) and card2 retains 2000L
+        val beforeResults = dao.getCardsWithLatestStudyTimeBeforeBySubject("sub-p1", 2500L).first()
+        val beforeSyncResults = dao.getCardsWithLatestStudyTimeBeforeBySubjectSync("sub-p1", 2500L)
+        assertEquals(2, beforeResults.size)
+        assertEquals(2, beforeSyncResults.size)
+        assertEquals("c2", beforeResults[0].card.id)
+        assertEquals(2000L, beforeResults[0].maxStudiedAt)
+        assertEquals("c1", beforeResults[1].card.id)
+        assertEquals(1000L, beforeResults[1].maxStudiedAt)
     }
 
     @Test

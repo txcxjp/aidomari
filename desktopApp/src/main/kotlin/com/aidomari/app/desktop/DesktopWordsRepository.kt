@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.Types
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -355,13 +356,17 @@ class DesktopWordsRepository(
     }
 
     override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> = reactiveQuery { conn ->
-        val pairs = queryCardsWithLatestStudyTimeBySubject(conn, subjectId)
-        PastDayDecksCalculator.calculate(pairs)
+        val today = LocalDate.now()
+        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
+        val pairs = queryCardsWithLatestStudyTimeBeforeBySubject(conn, subjectId, beforeTimestamp)
+        PastDayDecksCalculator.calculate(pairs, today = today)
     }
 
     override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> = db.read { conn ->
-        val pairs = queryCardsWithLatestStudyTimeBySubject(conn, subjectId)
-        PastDayDecksCalculator.calculate(pairs)[type]?.cards ?: emptyList()
+        val today = LocalDate.now()
+        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
+        val pairs = queryCardsWithLatestStudyTimeBeforeBySubject(conn, subjectId, beforeTimestamp)
+        PastDayDecksCalculator.calculate(pairs, today = today)[type]?.cards ?: emptyList()
     }
 
     override suspend fun getRandomCard(bookmarkOnly: Boolean): Card? = db.read { conn ->
@@ -623,6 +628,37 @@ class DesktopWordsRepository(
             ps.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) add(rs.toStudyLog())
+                }
+            }
+        }
+
+    private fun queryCardsWithLatestStudyTimeBeforeBySubject(
+        conn: Connection,
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): List<Pair<Card, Long>> =
+        conn.prepareStatement(
+            """
+            SELECT cards.*, latest_log.max_studied_at
+            FROM cards
+            INNER JOIN decks ON cards.deck_id = decks.id
+            INNER JOIN (
+                SELECT card_id, MAX(studied_at) AS max_studied_at
+                FROM card_study_logs
+                WHERE studied_at < ?
+                GROUP BY card_id
+            ) latest_log ON cards.id = latest_log.card_id
+            WHERE decks.subject_id = ?
+            ORDER BY latest_log.max_studied_at DESC
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setLong(1, beforeTimestamp)
+            ps.setString(2, subjectId)
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(rs.toCard() to rs.getLong("max_studied_at"))
+                    }
                 }
             }
         }

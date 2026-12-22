@@ -10,10 +10,16 @@ import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.UUID
 
 class DeckViewModel(
@@ -268,7 +274,19 @@ class DeckViewModel(
 
     private fun observePastDayDecks() {
         viewModelScope.launch {
-            repository.getPastDayCardsBySubject(subjectId).collect { groups ->
+            val sessionSignals = PastDayDeckType.entries.map { type ->
+                repository.getSessionFlow("${type.idPrefix}$subjectId").map { }
+            }
+            val sessionTriggerFlow = merge(*sessionSignals.toTypedArray())
+                .onStart { emit(Unit) }
+
+            combine(
+                repository.getPastDayCardsBySubject(subjectId),
+                sessionTriggerFlow,
+            ) { groups, _ ->
+                groups
+            }.collect { groups ->
+                val today = LocalDate.now()
                 val order = listOf(
                     PastDayDeckType.YESTERDAY,
                     PastDayDeckType.WEEK,
@@ -280,7 +298,10 @@ class DeckViewModel(
 
                     val deck = repository.getOrCreatePastDayDeck(subjectId, group.type)
                     val parts = deck.calculateParts(group.cards.size)
-                    val session = repository.getSession(deck.id)
+                    // 仮想デッキIDは日替わりで固定のため、前日以前のセッションは引き継がない
+                    val session = repository.getSession(deck.id)?.takeIf {
+                        PastDayDecksCalculator.isSameLocalDay(it.lastStudiedAt, today = today)
+                    }
                     val completedParts = session?.completedPartIndices ?: emptySet()
                     val partModels = parts.map { part ->
                         val isPartCompleted = completedParts.contains(part.partIndex) ||
@@ -299,10 +320,15 @@ class DeckViewModel(
                         }
                         DeckPartWithSession(part = part, session = matchingSession)
                     }
-                    val learnedCardCount = group.cards.count { card ->
-                        val recent = repository.getRecentLogsForCard(card.id, limit = 1)
-                        recent.firstOrNull()?.isCorrect == true
-                    }
+                    // 当日の復習進捗（セッション完了パート＋進行中パートの解答数）を基準にする
+                    val learnedCardCount = partModels.sumOf { partModel ->
+                        val partCount = partModel.part.count
+                        when {
+                            partModel.isCompleted -> partCount
+                            partModel.session != null -> partModel.session.currentCardIndex.coerceIn(0, partCount)
+                            else -> 0
+                        }
+                    }.coerceIn(0, group.cards.size)
                     val dateDescription = when (group.type) {
                         PastDayDeckType.YESTERDAY -> "1日前"
                         PastDayDeckType.WEEK -> "${group.daysAgo}日前"
