@@ -180,6 +180,9 @@ class WordsRepositoryImpl(
     override suspend fun getAllCardsInSubject(subjectId: String): List<Card> =
         dao.getAllCardsInSubject(subjectId).map { it.toDomain() }
 
+    override fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> =
+        dao.getAllCardsInSubjectFlow(subjectId).map { list -> list.map { it.toDomain() } }
+
     override fun getLearnedCardsBySubject(subjectId: String): Flow<List<Card>> =
         dao.getCardsWithLatestStudyTimeBySubject(subjectId).map { list ->
             list.map { it.card.toDomain() }
@@ -234,6 +237,9 @@ class WordsRepositoryImpl(
 
     override fun getSessionFlow(deckId: String): Flow<StudySession?> =
         dao.getSessionFlow(deckId).map { it?.toDomain() }
+
+    override fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> =
+        dao.getSessionsBySubjectFlow(subjectId).map { list -> list.map { it.toDomain() } }
 
     override suspend fun saveSession(session: StudySession) {
         dao.insertOrUpdateSession(session.toEntity())

@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -121,8 +122,13 @@ fun SharedAidomariNavHost(
             ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
         },
     ) {
-        composable(AidomariRoutes.SUBJECTS) {
-            val subjectViewModel = remember { SubjectViewModel(repository, sourceArticleRepository = sourceArticleRepository) }
+        composable(AidomariRoutes.SUBJECTS) { backStackEntry ->
+            val subjectViewModel: SubjectViewModel = viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = AidomariRoutes.SUBJECTS,
+            ) {
+                SubjectViewModel(repository, sourceArticleRepository = sourceArticleRepository)
+            }
             SharedSubjectListScreen(
                 viewModel = subjectViewModel,
                 onSubjectClick = { subjectId, subjectName ->
@@ -173,9 +179,12 @@ fun SharedAidomariNavHost(
             )
         }
 
-        composable(AidomariRoutes.BROWSING_DIGEST) {
-            val digestViewModel = remember(browsingDigestViewModel, resolvedNoticeStore) {
-                browsingDigestViewModel ?: BrowsingDigestViewModel(
+        composable(AidomariRoutes.BROWSING_DIGEST) { backStackEntry ->
+            val digestViewModel = browsingDigestViewModel ?: viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = AidomariRoutes.BROWSING_DIGEST,
+            ) {
+                BrowsingDigestViewModel(
                     sourceArticleRepository = sourceArticleRepository
                         ?: error("SourceArticleRepository is required"),
                     wordsRepository = repository,
@@ -202,8 +211,13 @@ fun SharedAidomariNavHost(
             )
         }
 
-        composable(AidomariRoutes.CALENDAR) {
-            val calendarViewModel = remember { CalendarViewModel(repository) }
+        composable(AidomariRoutes.CALENDAR) { backStackEntry ->
+            val calendarViewModel: CalendarViewModel = viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = AidomariRoutes.CALENDAR,
+            ) {
+                CalendarViewModel(repository)
+            }
             CalendarScreen(
                 viewModel = calendarViewModel,
                 onBackClick = { navController.popBackStack() },
@@ -223,7 +237,12 @@ fun SharedAidomariNavHost(
                 ?.let(AidomariRoutes::decodeSegment)
                 ?.ifBlank { "単語帳" }
                 ?: "単語帳"
-            val deckViewModel = remember(subjectId) { DeckViewModel(subjectId, repository) }
+            val deckViewModel: DeckViewModel = viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = "decks_$subjectId",
+            ) {
+                DeckViewModel(subjectId, repository)
+            }
             val subject by deckViewModel.subject.collectAsState()
             val currentConfig = LocalThemeConfig.current
             val subjectColorTheme = subject?.colorTheme?.let { runCatching { AppColorTheme.valueOf(it) }.getOrNull() }
@@ -244,7 +263,7 @@ fun SharedAidomariNavHost(
                         }
                     },
                     onSpeakText = { text ->
-                        ttsSpeaker.speak(text)
+                        ttsSpeaker.speak(text, subject?.ttsLanguage ?: "auto")
                     },
                     onManageCardsClick = { deckId ->
                         navController.navigate(AidomariRoutes.deckCards(deckId)) {
@@ -263,16 +282,22 @@ fun SharedAidomariNavHost(
         ) { backStackEntry ->
             val rawDeckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
             val deckId = AidomariRoutes.decodeSegment(rawDeckId)
-            val cardListViewModel = remember(deckId) { CardListViewModel(deckId, repository) }
+            val cardListViewModel: CardListViewModel = viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = "cards_$deckId",
+            ) {
+                CardListViewModel(deckId, repository)
+            }
+            val cardListState by cardListViewModel.uiState.collectAsState()
 
             CardListScreen(
                 viewModel = cardListViewModel,
                 onBack = { navController.popBackStack() },
                 onSpeakText = { text ->
-                    val deck = cardListViewModel.uiState.value.deck
-                    val rate = deck?.speechRate ?: 1.0f
+                    val rate = cardListState.deck?.speechRate ?: 1.0f
+                    val lang = cardListState.subject?.ttsLanguage ?: "auto"
                     ttsSpeaker.setSpeechRate(rate)
-                    ttsSpeaker.speak(text, "auto")
+                    ttsSpeaker.speak(text, lang)
                 },
             )
         }
@@ -287,7 +312,12 @@ fun SharedAidomariNavHost(
             val rawDeckId = backStackEntry.arguments?.getString("deckId") ?: return@composable
             val deckId = AidomariRoutes.decodeSegment(rawDeckId)
             val partIndex = backStackEntry.arguments?.getInt("partIndex") ?: 0
-            val studyViewModel = remember(deckId) { StudyViewModel(repository, sugorokuSpeedProvider) }
+            val studyViewModel: StudyViewModel = viewModel(
+                viewModelStoreOwner = backStackEntry,
+                key = "study_${deckId}_$partIndex",
+            ) {
+                StudyViewModel(repository, sugorokuSpeedProvider)
+            }
             val state by studyViewModel.uiState.collectAsState()
             val currentConfig = LocalThemeConfig.current
             val subjectColorTheme = state.subject?.colorTheme?.let { runCatching { AppColorTheme.valueOf(it) }.getOrNull() }
@@ -309,10 +339,11 @@ fun SharedAidomariNavHost(
                         }
                     },
                     onSpeakText = { text ->
-                        val deck = studyViewModel.uiState.value.deck
-                        val rate = deck?.speechRate ?: 1.0f
+                        val currentState = studyViewModel.uiState.value
+                        val rate = currentState.deck?.speechRate ?: 1.0f
+                        val lang = currentState.subject?.ttsLanguage ?: "auto"
                         ttsSpeaker.setSpeechRate(rate)
-                        ttsSpeaker.speak(text, "auto")
+                        ttsSpeaker.speak(text, lang)
                     },
                 )
             }

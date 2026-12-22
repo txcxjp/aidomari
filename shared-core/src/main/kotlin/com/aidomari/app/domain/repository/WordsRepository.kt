@@ -12,6 +12,7 @@ import com.aidomari.app.domain.model.SugorokuProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import java.util.UUID
 
@@ -88,6 +89,9 @@ interface WordsRepository {
     suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card>
     suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card?
     suspend fun getAllCardsInSubject(subjectId: String): List<Card>
+    fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> = flow {
+        emit(getAllCardsInSubject(subjectId))
+    }
     fun getLearnedCardsBySubject(subjectId: String): Flow<List<Card>> = emptyFlow()
     suspend fun getLearnedCardsBySubjectSync(subjectId: String): List<Card> = emptyList()
     fun getLearnedCardsByDeck(deckId: String): Flow<List<Card>> = emptyFlow()
@@ -101,6 +105,7 @@ interface WordsRepository {
     // Session (続きから再開)
     suspend fun getSession(deckId: String): StudySession?
     fun getSessionFlow(deckId: String): Flow<StudySession?>
+    fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> = flowOf(emptyList())
     suspend fun saveSession(session: StudySession)
     suspend fun deleteSession(deckId: String)
 

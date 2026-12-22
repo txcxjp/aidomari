@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -19,29 +21,52 @@ class CardListViewModel(
 
     private val _uiState = MutableStateFlow(CardListUiState())
     val uiState: StateFlow<CardListUiState> = _uiState.asStateFlow()
+    private var loadDataJob: Job? = null
 
     init {
         loadData()
     }
 
     fun loadData() {
-        viewModelScope.launch {
+        loadDataJob?.cancel()
+        loadDataJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val deck = repository.getDeckById(deckId)
-            val cards = repository.getCardsByDeckSync(deckId)
-            val allSubjectCards = if (deck != null) {
-                repository.getAllCardsInSubject(deck.subjectId)
-            } else {
-                emptyList()
+            val initialDeck = repository.getDeckById(deckId)
+            if (initialDeck == null) {
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        deck = null,
+                        subject = null,
+                        cards = emptyList(),
+                        filteredCards = emptyList(),
+                        allSubjectCards = emptyList(),
+                    )
+                }
+                return@launch
             }
-            _uiState.update { state ->
-                state.copy(
-                    isLoading = false,
-                    deck = deck,
-                    cards = cards,
-                    filteredCards = filterCards(cards, state.searchQuery),
-                    allSubjectCards = allSubjectCards,
-                )
+            val initialSubject = repository.getSubjectById(initialDeck.subjectId)
+            combine(
+                repository.getCardsByDeck(deckId),
+                repository.getAllCardsInSubjectFlow(initialDeck.subjectId),
+                repository.getAllSubjects(),
+            ) { cards, allSubjectCards, subjects ->
+                Triple(cards, allSubjectCards, subjects)
+            }.collect { (cards, allSubjectCards, subjects) ->
+                val resolvedDeck = repository.getDeckById(deckId) ?: initialDeck
+                val resolvedSubject = subjects.firstOrNull { it.id == resolvedDeck.subjectId }
+                    ?: repository.getSubjectById(resolvedDeck.subjectId)
+                    ?: initialSubject
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        deck = resolvedDeck,
+                        subject = resolvedSubject,
+                        cards = cards,
+                        filteredCards = filterCards(cards, state.searchQuery),
+                        allSubjectCards = allSubjectCards,
+                    )
+                }
             }
         }
     }
@@ -98,6 +123,7 @@ class CardListViewModel(
                 userSupplement = trimmedSupplement,
             )
         } else {
+            val nextOrderIndex = (_uiState.value.cards.maxOfOrNull { it.orderIndex } ?: -1) + 1
             Card(
                 id = cardId ?: UUID.randomUUID().toString(),
                 deckId = deckId,
@@ -105,21 +131,26 @@ class CardListViewModel(
                 description = trimmedDescription,
                 userQuestion = trimmedQuestion,
                 userSupplement = trimmedSupplement,
-                orderIndex = _uiState.value.cards.size,
+                orderIndex = nextOrderIndex,
                 createdAt = System.currentTimeMillis(),
             )
         }
 
-        val updatedCards = if (existingCard != null) {
-            _uiState.value.cards.map { if (it.id == cardToSave.id) cardToSave else it }
-        } else {
-            _uiState.value.cards + cardToSave
-        }
-
         _uiState.update { state ->
+            val updatedCards = if (existingCard != null) {
+                state.cards.map { if (it.id == cardToSave.id) cardToSave else it }
+            } else {
+                state.cards + cardToSave
+            }
+            val updatedAllSubject = if (state.allSubjectCards.any { it.id == cardToSave.id }) {
+                state.allSubjectCards.map { if (it.id == cardToSave.id) cardToSave else it }
+            } else {
+                state.allSubjectCards + cardToSave
+            }
             state.copy(
                 cards = updatedCards,
                 filteredCards = filterCards(updatedCards, state.searchQuery),
+                allSubjectCards = updatedAllSubject,
             )
         }
 
@@ -129,8 +160,8 @@ class CardListViewModel(
     }
 
     fun updateCardNotes(cardId: String, userQuestion: String, userSupplement: String) {
-        val targetCard = _uiState.value.allSubjectCards.find { it.id == cardId }
-            ?: _uiState.value.cards.find { it.id == cardId }
+        val targetCard = _uiState.value.cards.find { it.id == cardId }
+            ?: _uiState.value.allSubjectCards.find { it.id == cardId }
             ?: return
         val updatedCard = targetCard.copy(
             userQuestion = userQuestion.trim(),

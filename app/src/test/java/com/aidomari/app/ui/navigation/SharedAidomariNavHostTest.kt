@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +27,7 @@ import com.aidomari.app.core.notice.NoticeAction
 import com.aidomari.app.core.notice.NoticeCategory
 import com.aidomari.app.core.notice.NoticeSeverity
 import com.aidomari.app.core.tts.TtsManager
+import com.aidomari.app.core.tts.TtsSpeaker
 import com.aidomari.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -247,5 +249,87 @@ class SharedAidomariNavHostTest {
         assertEquals(1, handledCount)
         assertEquals(1, routes.count { it == AidomariRoutes.BROWSING_DIGEST })
         assertEquals(0, routes.count { it == AidomariRoutes.NOTICES })
+    }
+
+    @Test
+    fun navHost_cardListAndStudy_passSubjectTtsLanguageToTtsSpeaker() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-fr", name = "フランス語", ttsLanguage = "fr-FR"))
+        dao.insertDeck(DeckEntity(id = "deck-fr", subjectId = "sub-fr", name = "基礎単語", splitSize = 10, autoSpeak = true))
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "c-fr-1", deckId = "deck-fr", term = "bonjour", description = "こんにちは"),
+            ),
+        )
+        val spokenCalls = mutableListOf<Pair<String, String>>()
+        val spySpeaker = object : TtsSpeaker {
+            override fun speak(text: String, languageTag: String, speechRate: Float?) {
+                spokenCalls.add(text to languageTag)
+            }
+            override fun setSpeechRate(rate: Float) {}
+            override fun stop() {}
+            override fun shutdown() {}
+        }
+
+        val noticeStore = FileAppNoticeStore(temporaryFolder.newFile("nav_tts_notices.json"))
+        noticeStore.addNotice(
+            category = NoticeCategory.STUDY_GUIDE,
+            severity = NoticeSeverity.INFO,
+            title = "復習",
+            summary = "フランス語",
+            action = NoticeAction.OpenStudyDeck(deckId = "deck-fr", partIndex = 0),
+        )
+
+        composeTestRule.setContent {
+            SharedAidomariNavHost(
+                repository = repository,
+                ttsSpeaker = spySpeaker,
+                themeConfigStore = themePreferences,
+                geminiConfigStore = geminiPreferences,
+                sourceArticleRepository = articleRepository,
+                noticeStore = noticeStore,
+            )
+        }
+
+        // 1. Navigate to CardListScreen and tap speak icon
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("フランス語").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("フランス語").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("基礎単語").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("ManageCardsButton_deck-fr").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("bonjour").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithContentDescription("発音").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(spokenCalls.contains("bonjour" to "fr-FR"))
+
+        // 2. Navigate to StudyScreen via Home -> Notices and check auto-speak languageTag
+        spokenCalls.clear()
+        composeTestRule.onNodeWithContentDescription("戻る").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("基礎単語").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithContentDescription("Back").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("フランス語").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("HomeNoticesButton").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("学習を始める").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("学習を始める").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("bonjour").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithContentDescription("Speak").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(
+            "Expected spokenCalls to contain ('bonjour', 'fr-FR'), actual=$spokenCalls",
+            spokenCalls.any { it.first == "bonjour" && it.second == "fr-FR" },
+        )
     }
 }

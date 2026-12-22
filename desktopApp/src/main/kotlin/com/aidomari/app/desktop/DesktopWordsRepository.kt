@@ -323,20 +323,11 @@ class DesktopWordsRepository(
     }
 
     override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = db.read { conn ->
-        conn.prepareStatement(
-            """
-            SELECT cards.* FROM cards
-            INNER JOIN decks ON cards.deck_id = decks.id
-            WHERE decks.subject_id = ?
-            """.trimIndent(),
-        ).use { ps ->
-            ps.setString(1, subjectId)
-            ps.executeQuery().use { rs ->
-                buildList {
-                    while (rs.next()) add(rs.toCard())
-                }
-            }
-        }
+        queryAllCardsInSubject(conn, subjectId)
+    }
+
+    override fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> = reactiveQuery { conn ->
+        queryAllCardsInSubject(conn, subjectId)
     }
 
     override fun getLearnedCardsBySubject(subjectId: String): Flow<List<Card>> = reactiveQuery { conn ->
@@ -447,6 +438,10 @@ class DesktopWordsRepository(
 
     override fun getSessionFlow(deckId: String): Flow<StudySession?> = reactiveQuery { conn ->
         querySession(conn, deckId)
+    }
+
+    override fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> = reactiveQuery { conn ->
+        querySessionsBySubject(conn, subjectId)
     }
 
     override suspend fun saveSession(session: StudySession) {
@@ -599,6 +594,38 @@ class DesktopWordsRepository(
             ps.setString(1, deckId)
             ps.executeQuery().use { rs ->
                 if (rs.next()) rs.toStudySession() else null
+            }
+        }
+
+    private fun queryAllCardsInSubject(conn: Connection, subjectId: String): List<Card> =
+        conn.prepareStatement(
+            """
+            SELECT cards.* FROM cards
+            INNER JOIN decks ON cards.deck_id = decks.id
+            WHERE decks.subject_id = ?
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, subjectId)
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(rs.toCard())
+                }
+            }
+        }
+
+    private fun querySessionsBySubject(conn: Connection, subjectId: String): List<StudySession> =
+        conn.prepareStatement(
+            """
+            SELECT study_sessions.* FROM study_sessions
+            INNER JOIN decks ON study_sessions.deck_id = decks.id
+            WHERE decks.subject_id = ?
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, subjectId)
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(rs.toStudySession())
+                }
             }
         }
 

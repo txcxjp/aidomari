@@ -11,6 +11,7 @@ import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +61,12 @@ class DeckViewModel(
     private val _subject = MutableStateFlow<Subject?>(null)
     val subject: StateFlow<Subject?> = _subject.asStateFlow()
 
+    private var subjectJob: Job? = null
+    private var decksJob: Job? = null
+    private var bookmarksJob: Job? = null
+    private var allSubjectCardsJob: Job? = null
+    private var searchJob: Job? = null
+
     init {
         loadSubjectInfo()
         loadDecks()
@@ -70,25 +77,41 @@ class DeckViewModel(
     }
 
     fun loadSubjectInfo() {
-        viewModelScope.launch {
-            val s = repository.getSubjectById(subjectId)
-            _subject.value = s
-            _isSubjectArchived.value = s?.isArchived == true
+        subjectJob?.cancel()
+        subjectJob = viewModelScope.launch {
+            val initial = repository.getSubjectById(subjectId)
+            if (initial != null) {
+                _subject.value = initial
+                _isSubjectArchived.value = initial.isArchived
+            }
+            repository.getAllSubjects().collect { subjects ->
+                val matched = subjects.firstOrNull { it.id == subjectId }
+                    ?: repository.getSubjectById(subjectId)
+                if (matched != null || subjects.isNotEmpty()) {
+                    _subject.value = matched
+                    _isSubjectArchived.value = matched?.isArchived == true
+                }
+            }
         }
     }
 
     fun unarchiveSubject(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
             val subject = repository.getSubjectById(subjectId) ?: return@launch
-            repository.saveSubject(subject.copy(isArchived = false))
+            val updated = subject.copy(isArchived = false)
+            repository.saveSubject(updated)
+            _subject.value = updated
             _isSubjectArchived.value = false
             onComplete()
         }
     }
 
     fun loadAllSubjectCards() {
-        viewModelScope.launch {
-            _allSubjectCards.value = repository.getAllCardsInSubject(subjectId)
+        allSubjectCardsJob?.cancel()
+        allSubjectCardsJob = viewModelScope.launch {
+            repository.getAllCardsInSubjectFlow(subjectId).collect { cards ->
+                _allSubjectCards.value = cards
+            }
         }
     }
 
@@ -98,21 +121,25 @@ class DeckViewModel(
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+        searchJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isBlank()) {
             _searchResults.value = emptyList()
             _isSearching.value = false
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             _isSearching.value = true
             val results = repository.searchCardsInSubject(subjectId, trimmed)
-            _searchResults.value = results
-            _isSearching.value = false
+            if (_searchQuery.value.trim() == trimmed) {
+                _searchResults.value = results
+                _isSearching.value = false
+            }
         }
     }
 
     fun clearSearch() {
+        searchJob?.cancel()
         _searchQuery.value = ""
         _searchResults.value = emptyList()
         _isSearching.value = false
@@ -175,8 +202,16 @@ class DeckViewModel(
     }
 
     fun loadDecks() {
-        viewModelScope.launch {
-            repository.getDecksBySubject(subjectId).collect { decks ->
+        decksJob?.cancel()
+        decksJob = viewModelScope.launch {
+            combine(
+                repository.getDecksBySubject(subjectId),
+                repository.getAllCardsInSubjectFlow(subjectId),
+                repository.getAllStudyLogsFlow().onStart { emit(emptyList()) },
+                repository.getSessionsBySubjectFlow(subjectId).onStart { emit(emptyList()) },
+            ) { decks, _, _, _ ->
+                decks
+            }.collect { decks ->
                 val uiModels = decks.map { deck ->
                     val cards = repository.getCardsByDeckSync(deck.id)
                     val parts = deck.calculateParts(cards.size)
@@ -231,14 +266,20 @@ class DeckViewModel(
     }
 
     private fun observeBookmarks() {
-        viewModelScope.launch {
-            repository.getBookmarkedCardsBySubject(subjectId).collect { bookmarkedCards ->
+        bookmarksJob?.cancel()
+        bookmarksJob = viewModelScope.launch {
+            combine(
+                repository.getBookmarkedCardsBySubject(subjectId),
+                repository.getSessionFlow("bookmark_$subjectId"),
+                repository.getAllStudyLogsFlow().onStart { emit(emptyList()) },
+            ) { bookmarkedCards, session, _ ->
+                bookmarkedCards to session
+            }.collect { (bookmarkedCards, session) ->
                 if (bookmarkedCards.isEmpty()) {
                     _bookmarkDeckUiModel.value = null
                 } else {
                     val bookmarkDeck = repository.getOrCreateBookmarkDeck(subjectId)
                     val parts = bookmarkDeck.calculateParts(bookmarkedCards.size)
-                    val session = repository.getSession(bookmarkDeck.id)
                     val completedParts = session?.completedPartIndices ?: emptySet()
                     val partModels = parts.map { part ->
                         val isPartCompleted = completedParts.contains(part.partIndex) ||
@@ -399,6 +440,14 @@ class DeckViewModel(
     fun deleteDeck(deckId: String) {
         viewModelScope.launch {
             repository.deleteDeck(deckId)
+            _allSubjectCards.value = repository.getAllCardsInSubject(subjectId)
+            val activeQuery = _searchQuery.value.trim()
+            if (activeQuery.isNotBlank()) {
+                val results = repository.searchCardsInSubject(subjectId, activeQuery)
+                if (_searchQuery.value.trim() == activeQuery) {
+                    _searchResults.value = results
+                }
+            }
         }
     }
 }

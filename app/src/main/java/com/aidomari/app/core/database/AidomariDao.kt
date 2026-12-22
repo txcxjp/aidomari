@@ -149,6 +149,15 @@ interface AidomariDao {
         """
         SELECT cards.* FROM cards
         INNER JOIN decks ON cards.deck_id = decks.id
+        WHERE decks.subject_id = :subjectId
+        """,
+    )
+    fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<CardEntity>>
+
+    @Query(
+        """
+        SELECT cards.* FROM cards
+        INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN subjects ON decks.subject_id = subjects.id
         WHERE subjects.is_archived = 0
           AND (cards.snoozed_until IS NULL OR cards.snoozed_until <= :nowTimestamp)
@@ -214,6 +223,15 @@ interface AidomariDao {
 
     @Query("SELECT * FROM study_sessions WHERE deck_id = :deckId")
     fun getSessionFlow(deckId: String): Flow<StudySessionEntity?>
+
+    @Query(
+        """
+        SELECT study_sessions.* FROM study_sessions
+        INNER JOIN decks ON study_sessions.deck_id = decks.id
+        WHERE decks.subject_id = :subjectId
+        """,
+    )
+    fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySessionEntity>>
 
     @Upsert
     suspend fun insertOrUpdateSession(session: StudySessionEntity)

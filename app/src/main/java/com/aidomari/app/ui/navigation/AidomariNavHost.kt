@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -69,8 +70,13 @@ fun AidomariNavHost(
             )
         },
         extraRoutes = { controller ->
-            composable("sugoroku_map") {
-                val mapViewModel = remember { SugorokuMapViewModel(repository, sugorokuDebugPreferences) }
+            composable("sugoroku_map") { backStackEntry ->
+                val mapViewModel: SugorokuMapViewModel = viewModel(
+                    viewModelStoreOwner = backStackEntry,
+                    key = "sugoroku_map",
+                ) {
+                    SugorokuMapViewModel(repository, sugorokuDebugPreferences)
+                }
                 SugorokuMapScreen(
                     viewModel = mapViewModel,
                     onBack = { controller.popBackStack() },

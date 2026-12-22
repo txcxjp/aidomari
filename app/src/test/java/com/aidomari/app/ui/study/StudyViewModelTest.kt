@@ -929,6 +929,27 @@ class StudyViewModelTest {
         assertTrue(newState.isRandomMode)
     }
 
+    @Test
+    fun ensureLoaded_calledRepeatedlyWithSameArgs_preservesRandomStudyProgress() = runTest {
+        viewModel.ensureLoaded("random_2_sub-1", 0)
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.uiState.value.totalInPart)
+        assertEquals(0, viewModel.uiState.value.completedCount)
+
+        viewModel.markDone()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.completedCount)
+        val secondCardId = viewModel.uiState.value.currentCard?.id
+
+        // Simulate recomposition / configuration change calling ensureLoaded again
+        viewModel.ensureLoaded("random_2_sub-1", 0)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.completedCount)
+        assertEquals(secondCardId, viewModel.uiState.value.currentCard?.id)
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()

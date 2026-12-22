@@ -39,8 +39,17 @@ class StudyViewModel(
     private var completedCount: Int = 0
     private var savedCompletedParts: Set<Int> = emptySet()
     private var cardSequenceIndex: Int = 0
+    private var loadedKey: Pair<String, Int>? = null
+
+    fun ensureLoaded(deckId: String, partIndex: Int) {
+        if (loadedKey == (deckId to partIndex) && (currentDeck != null || !_uiState.value.isLoading)) {
+            return
+        }
+        loadDeckAndPart(deckId, partIndex)
+    }
 
     fun loadDeckAndPart(deckId: String, partIndex: Int) {
+        loadedKey = deckId to partIndex
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
 

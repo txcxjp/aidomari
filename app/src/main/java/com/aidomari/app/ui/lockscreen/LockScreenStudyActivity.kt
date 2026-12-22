@@ -6,9 +6,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.aidomari.app.AidomariApp
 import com.aidomari.app.core.tts.TtsManager
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -17,18 +20,24 @@ class LockScreenStudyActivity : ComponentActivity() {
 
     private var ttsManager: TtsManager? = null
 
+    private val viewModel: LockScreenStudyViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                val app = application as AidomariApp
+                LockScreenStudyViewModel(
+                    repository = app.repository,
+                    preferences = app.lockScreenPreferences,
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setupLockScreenFlags()
 
-        val app = application as AidomariApp
         ttsManager = TtsManager(this)
-        val viewModel = LockScreenStudyViewModel(
-            repository = app.repository,
-            preferences = app.lockScreenPreferences,
-            ttsManager = ttsManager,
-        )
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
@@ -49,7 +58,13 @@ class LockScreenStudyActivity : ComponentActivity() {
                     onFlip = { viewModel.flipCard() },
                     onDone = { viewModel.markDone { finish() } },
                     onRetry = { viewModel.markRetry { finish() } },
-                    onSpeak = { viewModel.speakText(it) },
+                    onSpeak = { text ->
+                        ttsManager?.speak(
+                            text = text,
+                            languageTag = uiState.ttsLanguage,
+                            speechRate = uiState.speechRate,
+                        )
+                    },
                     onDismiss = { finish() },
                 )
             }

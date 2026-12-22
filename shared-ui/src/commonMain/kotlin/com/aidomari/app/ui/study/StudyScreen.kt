@@ -104,9 +104,9 @@ fun StudyScreen(
         viewModel.onVolumeKey(isUp)
     }
 
-    // Load deck and part when screen opens or parameters change
+    // Load deck and part when screen opens or parameters change (preserved across configuration changes)
     LaunchedEffect(deckId, partIndex) {
-        viewModel.loadDeckAndPart(deckId, partIndex)
+        viewModel.ensureLoaded(deckId, partIndex)
     }
 
     val isAutoContinue = uiState.deck?.autoContinue == true

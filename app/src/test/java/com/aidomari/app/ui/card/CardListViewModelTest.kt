@@ -9,7 +9,9 @@ import com.aidomari.app.domain.util.CardSnoozeCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -252,11 +254,99 @@ class CardListViewModelTest {
         assertEquals(0, repoCard.snoozeLevel)
     }
 
+    @Test
+    fun saveCard_thenUpdateCardNotes_preservesEditedTermAndDescriptionAndUpdatesAllSubjectCards() = runTest {
+        advanceUntilIdle()
+
+        viewModel.saveCard(
+            cardId = "c1",
+            term = "Red Apple",
+            description = "赤いりんご",
+            userQuestion = card1.userQuestion,
+            userSupplement = card1.userSupplement,
+        )
+        advanceUntilIdle()
+
+        assertEquals("Red Apple", viewModel.uiState.value.allSubjectCards.find { it.id == "c1" }?.term)
+
+        viewModel.updateCardNotes(
+            cardId = "c1",
+            userQuestion = "何色のりんご？",
+            userSupplement = "ふじりんご",
+        )
+        advanceUntilIdle()
+
+        val stateCard = viewModel.uiState.value.cards.find { it.id == "c1" }!!
+        val repoCard = fakeRepository.cards.find { it.id == "c1" }!!
+        assertEquals("Red Apple", stateCard.term)
+        assertEquals("赤いりんご", stateCard.description)
+        assertEquals("何色のりんご？", stateCard.userQuestion)
+        assertEquals("Red Apple", repoCard.term)
+        assertEquals("赤いりんご", repoCard.description)
+    }
+
+    @Test
+    fun saveCard_afterDeletingLeadingCards_assignsMonotonicOrderIndex() = runTest {
+        val orderedRepo = FakeCardRepository(
+            deck = testDeck,
+            initialCards = listOf(
+                card1.copy(orderIndex = 0),
+                card2.copy(orderIndex = 1),
+                Card(id = "c3", deckId = "deck-1", term = "cherry", description = "さくらんぼ", orderIndex = 2),
+            ),
+        )
+        val orderedVm = CardListViewModel(deckId = "deck-1", repository = orderedRepo)
+        advanceUntilIdle()
+
+        orderedVm.deleteCard("c1")
+        orderedVm.deleteCard("c2")
+        advanceUntilIdle()
+
+        orderedVm.saveCard(
+            cardId = null,
+            term = "date",
+            description = "なつめやし",
+        )
+        advanceUntilIdle()
+
+        val added = orderedVm.uiState.value.cards.find { it.term == "date" }
+        assertNotNull(added)
+        assertEquals(3, added?.orderIndex)
+    }
+
+    @Test
+    fun reactiveRepositoryEmission_updatesCardsAndAllSubjectCardsWithoutCallingLoadData() = runTest {
+        advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.cards.size)
+
+        fakeRepository.saveCards(
+            listOf(
+                Card(
+                    id = "c-bg",
+                    deckId = "deck-1",
+                    term = "dragonfruit",
+                    description = "ドラゴンフルーツ",
+                    orderIndex = 2,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(3, viewModel.uiState.value.cards.size)
+        assertTrue(viewModel.uiState.value.allSubjectCards.any { it.id == "c-bg" })
+    }
+
     private class FakeCardRepository(
         private val deck: Deck,
         initialCards: List<Card> = emptyList(),
     ) : WordsRepository {
         val cards = initialCards.toMutableList()
+        private val cardsFlow = MutableStateFlow(initialCards)
+        private val subject = Subject(id = deck.subjectId, name = "英語", ttsLanguage = "en-US")
+
+        private fun syncCardsFlow() {
+            cardsFlow.value = cards.toList()
+        }
 
         override suspend fun snoozeCard(cardId: String): Card? {
             val idx = cards.indexOfFirst { it.id == cardId }
@@ -268,6 +358,7 @@ class CardListViewModelTest {
                 snoozeLevel = next.level,
             )
             cards[idx] = updated
+            syncCardsFlow()
             return updated
         }
 
@@ -279,11 +370,13 @@ class CardListViewModelTest {
                 snoozeLevel = 0,
             )
             cards[idx] = updated
+            syncCardsFlow()
             return updated
         }
 
-        override fun getAllSubjects(): Flow<List<Subject>> = flowOf(emptyList())
-        override suspend fun getSubjectById(subjectId: String): Subject? = null
+        override fun getAllSubjects(): Flow<List<Subject>> = flowOf(listOf(subject))
+        override suspend fun getSubjectById(subjectId: String): Subject? =
+            subject.takeIf { it.id == subjectId }
         override suspend fun saveSubject(subject: Subject) {
         }
         override suspend fun deleteSubject(subjectId: String) {
@@ -294,30 +387,36 @@ class CardListViewModelTest {
         }
         override suspend fun deleteDeck(deckId: String) {
         }
-        override fun getCardsByDeck(deckId: String): Flow<List<Card>> = flowOf(cards)
-        override suspend fun getCardsByDeckSync(deckId: String): List<Card> = cards.toList()
+        override fun getCardsByDeck(deckId: String): Flow<List<Card>> =
+            cardsFlow.map { list -> list.filter { it.deckId == deckId } }
+        override suspend fun getCardsByDeckSync(deckId: String): List<Card> = cards.filter { it.deckId == deckId }
         override suspend fun getCardById(cardId: String): Card? = cards.find { it.id == cardId }
         override suspend fun saveCard(card: Card) {
             cards.removeIf { it.id == card.id }
             cards.add(card)
+            syncCardsFlow()
         }
         override suspend fun saveCards(cards: List<Card>) {
             this.cards.addAll(cards)
+            syncCardsFlow()
         }
         override suspend fun deleteCard(cardId: String) {
             cards.removeIf { it.id == cardId }
+            syncCardsFlow()
         }
         override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
             val idx = cards.indexOfFirst { it.id == cardId }
             if (idx != -1) {
                 cards[idx] = cards[idx].copy(isBookmarked = isBookmarked)
+                syncCardsFlow()
             }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> =
-            flowOf(cards.filter { it.isBookmarked })
+            cardsFlow.map { list -> list.filter { it.isBookmarked } }
         override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> =
             cards.filter { it.term.contains(query) }
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cards.toList()
+        override fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> = cardsFlow
         override suspend fun getSession(deckId: String): StudySession? = null
         override suspend fun saveSession(session: StudySession) {
         }
