@@ -149,7 +149,7 @@ fun DeckItemCard(
                             expanded = showDeckMenu,
                             onDismissRequest = { showDeckMenu = false },
                         ) {
-                            if (onRandomStudyClick != null && item.totalCardCount > 0) {
+                            if (onRandomStudyClick != null && item.activeCardCount > 0) {
                                 DropdownMenuItem(
                                     text = { Text("ランダム出題") },
                                     leadingIcon = {
@@ -214,11 +214,24 @@ fun DeckItemCard(
                     color = MaterialTheme.colorScheme.surface,
                 ) {
                     Text(
-                        text = "${item.totalCardCount} 単語",
+                        text = "${item.activeCardCount} 単語",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
+                }
+                if (item.snoozedCardCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = "スヌーズ ${item.snoozedCardCount}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (deck.autoContinue) {
                     Surface(
@@ -324,7 +337,7 @@ fun DeckItemCard(
                 }
             }
 
-            if (item.totalCardCount > 0) {
+            if (item.activeCardCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Column(
                     modifier = Modifier
@@ -343,7 +356,7 @@ fun DeckItemCard(
                             color = if (item.isAllCompleted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "${item.learnedCardCount} / ${item.totalCardCount} 単語",
+                            text = "${item.activeLearnedCardCount} / ${item.activeCardCount} 単語",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -359,6 +372,13 @@ fun DeckItemCard(
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     )
                 }
+            } else if (item.totalCardCount > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "全 ${item.totalCardCount} 単語スヌーズ中",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -370,11 +390,12 @@ fun DeckItemCard(
                 item.parts.forEach { partWithSession ->
                     val part = partWithSession.part
                     val session = partWithSession.session
+                    val isAllPartSnoozed = part.count > 0 && partWithSession.activeCount == 0
 
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPartClick(deck.id, part.partIndex) },
+                            .clickable(enabled = !isAllPartSnoozed) { onPartClick(deck.id, part.partIndex) },
                         shape = RoundedCornerShape(10.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -394,7 +415,11 @@ fun DeckItemCard(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${part.count} 枚",
+                                    text = if (isAllPartSnoozed) {
+                                        "すべてスヌーズ中 (${part.count} 枚)"
+                                    } else {
+                                        "${partWithSession.activeCount} 枚"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -402,6 +427,20 @@ fun DeckItemCard(
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 when {
+                                    isAllPartSnoozed -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "スヌーズ中",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
                                     session?.isCompleted == true -> {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -443,8 +482,9 @@ fun DeckItemCard(
                                                     modifier = Modifier.height(14.dp),
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
+                                                val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
                                                 Text(
-                                                    text = "再開 (${session.currentCardIndex}/${part.count})",
+                                                    text = "再開 ($displayCompleted/${partWithSession.activeCount})",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     fontWeight = FontWeight.Bold,

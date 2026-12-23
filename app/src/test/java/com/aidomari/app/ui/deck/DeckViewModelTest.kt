@@ -704,6 +704,92 @@ class DeckViewModelTest {
         assertFalse(viewModel.isSearching.value)
     }
 
+    @Test
+    fun loadDecks_activeIncompleteSessionOverridesStaleCompletedPart() = runTest {
+        val deck = Deck(id = "d-retry-comp", subjectId = "sub-1", name = "再開優先テスト", splitSize = 2)
+        fakeRepository.decksList.add(deck)
+        fakeRepository.cardsList.addAll(
+            listOf(
+                Card(id = "c1", deckId = deck.id, term = "A", description = "1"),
+                Card(id = "c2", deckId = deck.id, term = "B", description = "2"),
+                Card(id = "c3", deckId = deck.id, term = "C", description = "3"),
+            ),
+        )
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                currentCardIndex = 1,
+                queueCardIds = listOf("c2"),
+                isCompleted = false,
+                completedPartIndices = setOf(0, 1),
+            ),
+        )
+        fakeRepository.triggerDecksUpdate()
+        advanceUntilIdle()
+
+        val parts = viewModel.decksWithParts.value.single().parts
+        assertFalse(parts[0].isCompleted)
+        assertTrue(parts[0].isInProgress)
+        assertTrue(parts[1].isCompleted)
+    }
+
+    @Test
+    fun observeBookmarks_cleansUpSessionWhenEmpty_andExcludesSnoozedFromActiveCounts() = runTest {
+        val c1 = Card(id = "b1", deckId = "d1", term = "Apple", description = "りんご", isBookmarked = true)
+        val c2 = Card(
+            id = "b2",
+            deckId = "d1",
+            term = "Banana",
+            description = "バナナ",
+            isBookmarked = true,
+            snoozedUntil = System.currentTimeMillis() + 86400000L,
+            snoozeLevel = 1,
+        )
+        fakeRepository.studyLogs.add(CardStudyLog(id = "l1", cardId = "b1", isCorrect = true))
+        fakeRepository.saveSession(StudySession(deckId = "bookmark_sub-1", partIndex = 0, isCompleted = false))
+        fakeRepository.bookmarkedFlow.value = listOf(c1, c2)
+        advanceUntilIdle()
+
+        val model = viewModel.bookmarkDeckUiModel.value!!
+        assertEquals(2, model.totalCount)
+        assertEquals(1, model.activeCount)
+        assertEquals(1, model.activeLearnedCardCount)
+        assertEquals(1f, model.masteryRate, 0.001f)
+        assertEquals(1, model.parts.single().activeCount)
+
+        fakeRepository.bookmarkedFlow.value = emptyList()
+        advanceUntilIdle()
+
+        assertNull(viewModel.bookmarkDeckUiModel.value)
+        assertNull(fakeRepository.getSession("bookmark_sub-1"))
+    }
+
+    @Test
+    fun updateDeck_whenSplitSizeChanges_deletesSession_andPreservesWhenUnchanged() = runTest {
+        val deck = Deck(id = "d-split-reset", subjectId = "sub-1", name = "分割変更", splitSize = 50)
+        fakeRepository.saveDeck(deck)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                currentCardIndex = 5,
+                completedPartIndices = setOf(0),
+            ),
+        )
+        advanceUntilIdle()
+
+        // splitSize 以外の変更ではセッションを維持する
+        viewModel.updateDeck(deck.copy(name = "名前変更のみ"))
+        advanceUntilIdle()
+        assertEquals(deck.id, fakeRepository.getSession(deck.id)?.deckId)
+
+        // splitSize 変更時はセッションを削除する
+        viewModel.updateDeck(deck.copy(name = "分割変更", splitSize = 25))
+        advanceUntilIdle()
+        assertNull(fakeRepository.getSession(deck.id))
+    }
+
     private class FakeDeckRepository : WordsRepository {
         val subjectsList = mutableListOf<Subject>()
         val decksList = mutableListOf<Deck>()
@@ -860,5 +946,8 @@ class DeckViewModelTest {
                 .values
                 .toList()
         }
+
+        override suspend fun getRecentLogsForCard(cardId: String, limit: Int): List<CardStudyLog> =
+            studyLogs.filter { it.cardId == cardId }.sortedByDescending { it.studiedAt }.take(limit)
     }
 }

@@ -179,4 +179,41 @@ class DeckItemCardTest {
         composeTestRule.onNodeWithText("ランダム出題").performClick()
         assertTrue(randomStudyClicked)
     }
+
+    @Test
+    fun deckItemCard_allCardsSnoozed_disablesPartClickAndHidesRandomMenu() {
+        val deck = Deck(id = "deck-snoozed", subjectId = "sub-1", name = "全スヌーズ")
+        val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 3, count = 3)
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = listOf(DeckPartWithSession(part = part, session = null, activeCount = 0)),
+            totalCardCount = 3,
+            activeCardCount = 0,
+        )
+        var partClicked = false
+
+        composeTestRule.setContent {
+            DeckItemCard(
+                item = item,
+                onPartClick = { _, _ -> partClicked = true },
+                onToggleShuffle = {},
+                onToggleAutoSpeak = {},
+                onManageCardsClick = {},
+                onEditDeck = {},
+                onDeleteDeck = {},
+                onRandomStudyClick = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("0 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("スヌーズ 3").assertIsDisplayed()
+        composeTestRule.onNodeWithText("全 3 単語スヌーズ中").assertIsDisplayed()
+        composeTestRule.onNodeWithText("すべてスヌーズ中 (3 枚)").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(part.displayName).performClick()
+        assertEquals(false, partClicked)
+
+        composeTestRule.onNodeWithContentDescription("Deck More Options").performClick()
+        composeTestRule.onNodeWithText("ランダム出題").assertDoesNotExist()
+    }
 }

@@ -553,6 +553,27 @@ class StudyScreenTest {
         assertEquals(listOf("Last Card", "最後の意味", "Last Card"), spokenTexts)
     }
 
+    @Test
+    fun studyScreen_missingDeck_showsNotFoundAndBackButton() {
+        var navigatedBack = false
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = "non-existent-deck",
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = { navigatedBack = true },
+                onNavigateToPart = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("デッキが見つかりませんでした").assertIsDisplayed()
+        composeTestRule.onNodeWithText("デッキ一覧に戻る").performClick()
+        assertTrue(navigatedBack)
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()

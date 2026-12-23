@@ -79,4 +79,29 @@ class BookmarkDeckCardTest {
         composeTestRule.onNodeWithText("完了").assertIsDisplayed()
         composeTestRule.onNodeWithText("進捗率: 100%").assertIsDisplayed()
     }
+
+    @Test
+    fun bookmarkDeckCard_allCardsSnoozed_disablesPartClickAndShowsSnoozedState() {
+        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "苦手単語")
+        val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 2, count = 2)
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(DeckPartWithSession(part = part, session = null, activeCount = 0)),
+            totalCount = 2,
+            activeCount = 0,
+        )
+        var clicked = false
+
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, _ -> clicked = true },
+            )
+        }
+
+        composeTestRule.onNodeWithText("全 2 単語スヌーズ中").assertIsDisplayed()
+        composeTestRule.onNodeWithText("すべてスヌーズ中 (2 枚)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("集中学習をはじめる").performClick()
+        assertEquals(false, clicked)
+    }
 }

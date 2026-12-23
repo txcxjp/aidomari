@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.DeckPart
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
@@ -216,31 +217,14 @@ class DeckViewModel(
                     val cards = repository.getCardsByDeckSync(deck.id)
                     val parts = deck.calculateParts(cards.size)
                     val session = repository.getSession(deck.id)
-                    val completedParts = session?.completedPartIndices ?: emptySet()
-
-                    val partModels = parts.map { part ->
-                        val isPartCompleted = completedParts.contains(part.partIndex) ||
-                            (session?.partIndex == part.partIndex && session.isCompleted)
-                        val matchingSession = if (session?.partIndex == part.partIndex) {
-                            session.copy(isCompleted = isPartCompleted)
-                        } else if (isPartCompleted) {
-                            StudySession(
-                                deckId = deck.id,
-                                partIndex = part.partIndex,
-                                isCompleted = true,
-                                completedPartIndices = completedParts,
-                            )
-                        } else {
-                            null
-                        }
-                        DeckPartWithSession(part = part, session = matchingSession)
-                    }
+                    val partModels = buildPartModels(deck.id, parts, cards, session)
 
                     val latestLogs = repository.getLatestLogsForDeckSync(deck.id)
                     val learnedCardCount = latestLogs.count { it.isCorrect }
                     val activeCards = cards.filterNot { it.isSnoozed }
                     val activeCardIds = activeCards.map { it.id }.toSet()
                     val activeStudiedCardCount = latestLogs.count { activeCardIds.contains(it.cardId) }
+                    val activeLearnedCardCount = latestLogs.count { it.isCorrect && activeCardIds.contains(it.cardId) }
 
                     DeckWithPartsUiModel(
                         deck = deck,
@@ -250,6 +234,7 @@ class DeckViewModel(
                         studiedCardCount = latestLogs.size,
                         activeCardCount = activeCards.size,
                         activeStudiedCardCount = activeStudiedCardCount,
+                        activeLearnedCardCount = activeLearnedCardCount,
                     )
                 }
                 _decksWithParts.value = uiModels
@@ -277,36 +262,35 @@ class DeckViewModel(
             }.collect { (bookmarkedCards, session) ->
                 if (bookmarkedCards.isEmpty()) {
                     _bookmarkDeckUiModel.value = null
+                    // ブックマークが0件になったら不要セッションを掃除（空書き込みでReactiveループしないよう存在時のみ削除）
+                    val bookmarkDeckId = "bookmark_$subjectId"
+                    if (session != null || repository.getSession(bookmarkDeckId) != null) {
+                        repository.deleteSession(bookmarkDeckId)
+                    }
                 } else {
                     val bookmarkDeck = repository.getOrCreateBookmarkDeck(subjectId)
                     val parts = bookmarkDeck.calculateParts(bookmarkedCards.size)
-                    val completedParts = session?.completedPartIndices ?: emptySet()
-                    val partModels = parts.map { part ->
-                        val isPartCompleted = completedParts.contains(part.partIndex) ||
-                            (session?.partIndex == part.partIndex && session.isCompleted)
-                        val matchingSession = if (session?.partIndex == part.partIndex) {
-                            session.copy(isCompleted = isPartCompleted)
-                        } else if (isPartCompleted) {
-                            StudySession(
-                                deckId = bookmarkDeck.id,
-                                partIndex = part.partIndex,
-                                isCompleted = true,
-                                completedPartIndices = completedParts,
-                            )
-                        } else {
-                            null
+                    val partModels = buildPartModels(bookmarkDeck.id, parts, bookmarkedCards, session)
+                    val activeCards = bookmarkedCards.filterNot { it.isSnoozed }
+                    var learnedCardCount = 0
+                    var activeLearnedCardCount = 0
+                    for (card in bookmarkedCards) {
+                        val isCorrect = repository.getRecentLogsForCard(card.id, limit = 1)
+                            .firstOrNull()?.isCorrect == true
+                        if (isCorrect) {
+                            learnedCardCount++
+                            if (!card.isSnoozed) {
+                                activeLearnedCardCount++
+                            }
                         }
-                        DeckPartWithSession(part = part, session = matchingSession)
-                    }
-                    val learnedCardCount = bookmarkedCards.count { card ->
-                        val recent = repository.getRecentLogsForCard(card.id, limit = 1)
-                        recent.firstOrNull()?.isCorrect == true
                     }
                     _bookmarkDeckUiModel.value = BookmarkDeckUiModel(
                         deck = bookmarkDeck,
                         parts = partModels,
                         totalCount = bookmarkedCards.size,
                         learnedCardCount = learnedCardCount,
+                        activeCount = activeCards.size,
+                        activeLearnedCardCount = activeLearnedCardCount,
                     )
                 }
             }
@@ -343,27 +327,10 @@ class DeckViewModel(
                     val session = repository.getSession(deck.id)?.takeIf {
                         PastDayDecksCalculator.isSameLocalDay(it.lastStudiedAt, today = today)
                     }
-                    val completedParts = session?.completedPartIndices ?: emptySet()
-                    val partModels = parts.map { part ->
-                        val isPartCompleted = completedParts.contains(part.partIndex) ||
-                            (session?.partIndex == part.partIndex && session.isCompleted)
-                        val matchingSession = if (session?.partIndex == part.partIndex) {
-                            session.copy(isCompleted = isPartCompleted)
-                        } else if (isPartCompleted) {
-                            StudySession(
-                                deckId = deck.id,
-                                partIndex = part.partIndex,
-                                isCompleted = true,
-                                completedPartIndices = completedParts,
-                            )
-                        } else {
-                            null
-                        }
-                        DeckPartWithSession(part = part, session = matchingSession)
-                    }
+                    val partModels = buildPartModels(deck.id, parts, group.cards, session)
                     // 当日の復習進捗（セッション完了パート＋進行中パートの解答数）を基準にする
                     val learnedCardCount = partModels.sumOf { partModel ->
-                        val partCount = partModel.part.count
+                        val partCount = partModel.activeCount
                         when {
                             partModel.isCompleted -> partCount
                             partModel.session != null -> partModel.session.currentCardIndex.coerceIn(0, partCount)
@@ -416,9 +383,52 @@ class DeckViewModel(
         }
     }
 
+    private fun buildPartModels(
+        deckId: String,
+        parts: List<DeckPart>,
+        cards: List<Card>,
+        session: StudySession?,
+    ): List<DeckPartWithSession> {
+        val completedParts = session?.completedPartIndices ?: emptySet()
+        return parts.map { part ->
+            // 完了済みパートを再度開始して未完了セッションが保存された場合、「再開」を優先する
+            val isActiveSessionForPart = session?.partIndex == part.partIndex && !session.isCompleted
+            val hasCompletedRecord = completedParts.contains(part.partIndex) ||
+                (session?.partIndex == part.partIndex && session.isCompleted)
+            val isPartCompleted = !isActiveSessionForPart && hasCompletedRecord
+            val matchingSession = if (session?.partIndex == part.partIndex) {
+                session.copy(isCompleted = isPartCompleted)
+            } else if (isPartCompleted) {
+                StudySession(
+                    deckId = deckId,
+                    partIndex = part.partIndex,
+                    isCompleted = true,
+                    completedPartIndices = completedParts,
+                )
+            } else {
+                null
+            }
+            val partCards = if (part.startIndex < cards.size) {
+                cards.subList(part.startIndex, part.endIndex.coerceAtMost(cards.size))
+            } else {
+                emptyList()
+            }
+            val activeCount = partCards.count { !it.isSnoozed }
+            DeckPartWithSession(
+                part = part,
+                session = matchingSession,
+                activeCount = activeCount,
+            )
+        }
+    }
+
     fun updateDeck(deck: Deck) {
         viewModelScope.launch {
+            val previousDeck = repository.getDeckById(deck.id)
             repository.saveDeck(deck)
+            if (previousDeck != null && previousDeck.splitSize != deck.splitSize) {
+                repository.deleteSession(deck.id)
+            }
         }
     }
 

@@ -22,4 +22,5 @@ data class StudyUiState(
     val searchQuery: String = "",
     val searchResults: List<Card> = emptyList(),
     val cardSequenceIndex: Int = 0,
+    val isDeckNotFound: Boolean = false,
 )

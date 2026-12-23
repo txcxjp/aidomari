@@ -10,6 +10,7 @@ import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -950,6 +951,217 @@ class StudyViewModelTest {
         assertEquals(secondCardId, viewModel.uiState.value.currentCard?.id)
     }
 
+    @Test
+    fun restartPart_regularDeck_clearsCompletedPartIndexFromSession() = runTest {
+        viewModel.loadDeckAndPart("deck-1", 0)
+        advanceUntilIdle()
+
+        viewModel.markDone()
+        viewModel.markDone()
+        viewModel.markDone()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isPartCompleted)
+        assertTrue(fakeRepository.lastSavedSession?.completedPartIndices?.contains(0) == true)
+
+        viewModel.restartPart()
+        advanceUntilIdle()
+
+        val restarted = fakeRepository.lastSavedSession
+        assertNotNull(restarted)
+        assertFalse(restarted!!.isCompleted)
+        assertFalse(restarted.completedPartIndices.contains(0))
+        assertEquals("c1", viewModel.uiState.value.currentCard?.id)
+    }
+
+    @Test
+    fun loadDeckAndPart_regularDeck_promotesValidRetryWhenQueueBecomesEmpty() = runTest {
+        fakeRepository.lastSavedSession = StudySession(
+            deckId = "deck-1",
+            partIndex = 0,
+            currentCardIndex = 2,
+            queueCardIds = listOf("deleted-card"),
+            retryCardIds = listOf("c2"),
+            isCompleted = false,
+            lastStudiedAt = System.currentTimeMillis(),
+        )
+
+        viewModel.loadDeckAndPart("deck-1", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isPartCompleted)
+        assertEquals("c2", state.currentCard?.id)
+        assertEquals(1, state.queueSize)
+    }
+
+    @Test
+    fun loadDeckAndPart_whenNewCardAdded_resetsInProgressSession() = runTest {
+        val c4 = Card(id = "c4", deckId = "deck-1", term = "Date", description = "ナツメヤシ", orderIndex = 3)
+        fakeRepository.cards.add(c4)
+        fakeRepository.lastSavedSession = StudySession(
+            deckId = "deck-1",
+            partIndex = 0,
+            currentCardIndex = 1,
+            queueCardIds = listOf("c2", "c3"),
+            isCompleted = false,
+            lastStudiedAt = System.currentTimeMillis(),
+        )
+
+        viewModel.loadDeckAndPart("deck-1", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(4, state.totalInPart)
+        assertEquals(4, state.queueSize)
+        assertEquals(0, state.completedCount)
+        assertEquals("c1", state.currentCard?.id)
+    }
+
+    @Test
+    fun loadDeckAndPart_whenSplitSizeChanged_discardsStaleSession() = runTest {
+        val splitDeck = Deck(id = "deck-shift", subjectId = "sub-1", name = "境界変更", splitSize = 2)
+        fakeRepository.decks.add(splitDeck)
+        fakeRepository.cards.addAll(
+            listOf(
+                Card(id = "s1", deckId = "deck-shift", term = "1", description = "1", orderIndex = 0),
+                Card(id = "s2", deckId = "deck-shift", term = "2", description = "2", orderIndex = 1),
+                Card(id = "s3", deckId = "deck-shift", term = "3", description = "3", orderIndex = 2),
+                Card(id = "s4", deckId = "deck-shift", term = "4", description = "4", orderIndex = 3),
+            ),
+        )
+        // 旧分割時に Part 0 に含まれていた s3 が現在は Part 1 へ移動したケース
+        fakeRepository.lastSavedSession = StudySession(
+            deckId = "deck-shift",
+            partIndex = 0,
+            currentCardIndex = 2,
+            queueCardIds = listOf("s3"),
+            isCompleted = false,
+            lastStudiedAt = System.currentTimeMillis(),
+        )
+
+        viewModel.loadDeckAndPart("deck-shift", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(2, state.totalInPart)
+        assertEquals(0, state.completedCount)
+        assertEquals("s1", state.currentCard?.id)
+        assertNull(fakeRepository.lastSavedSession)
+    }
+
+    @Test
+    fun deleteCard_recalculatesHasNextPartWhenPartCountShrinks() = runTest {
+        val splitDeck = Deck(id = "deck-shrink", subjectId = "sub-1", name = "縮小テスト", splitSize = 2)
+        fakeRepository.decks.add(splitDeck)
+        fakeRepository.cards.addAll(
+            listOf(
+                Card(id = "sh1", deckId = "deck-shrink", term = "1", description = "1", orderIndex = 0),
+                Card(id = "sh2", deckId = "deck-shrink", term = "2", description = "2", orderIndex = 1),
+                Card(id = "sh3", deckId = "deck-shrink", term = "3", description = "3", orderIndex = 2),
+            ),
+        )
+
+        viewModel.loadDeckAndPart("deck-shrink", 0)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.hasNextPart)
+
+        viewModel.deleteCard("sh2")
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.hasNextPart)
+    }
+
+    @Test
+    fun snoozeCard_nonCurrentCardInQueue_removesFromQueueAndUpdatesCounts() = runTest {
+        viewModel.loadDeckAndPart("deck-1", 0)
+        advanceUntilIdle()
+
+        assertEquals("c1", viewModel.uiState.value.currentCard?.id)
+        assertEquals("c2", viewModel.uiState.value.nextCard?.id)
+
+        viewModel.snoozeCard(testCards[1])
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("c1", state.currentCard?.id)
+        assertEquals("c3", state.nextCard?.id)
+        assertEquals(2, state.totalInPart)
+        assertEquals(2, state.queueSize)
+    }
+
+    @Test
+    fun updateTtsSettings_randomModes_persistsToNormalizedDeckIdAndInherits() = runTest {
+        viewModel.loadDeckAndPart("random_2_sub-1", 0)
+        advanceUntilIdle()
+
+        viewModel.updateTtsSettings(autoSpeak = true, speechRate = 1.5f)
+        advanceUntilIdle()
+
+        assertNull(fakeRepository.decks.find { it.id == "random_2_sub-1" })
+        val savedRandomDeck = fakeRepository.decks.find { it.id == "random_sub-1" }
+        assertEquals(true, savedRandomDeck?.autoSpeak)
+        assertEquals(1.5f, savedRandomDeck?.speechRate ?: 0f, 0.001f)
+
+        viewModel.loadDeckAndPart("random_10_sub-1", 0)
+        advanceUntilIdle()
+        assertEquals(true, viewModel.uiState.value.deck?.autoSpeak)
+        assertEquals(1.5f, viewModel.uiState.value.deck?.speechRate ?: 0f, 0.001f)
+
+        viewModel.loadDeckAndPart("random_deck_2_deck-1", 0)
+        advanceUntilIdle()
+        viewModel.updateTtsSettings(autoSpeak = true, speechRate = 1.25f)
+        advanceUntilIdle()
+
+        assertNull(fakeRepository.decks.find { it.id == "random_deck_2_deck-1" })
+        val savedActualDeck = fakeRepository.decks.find { it.id == "deck-1" }
+        assertEquals(true, savedActualDeck?.autoSpeak)
+        assertEquals(1.25f, savedActualDeck?.speechRate ?: 0f, 0.001f)
+    }
+
+    @Test
+    fun loadDeckAndPart_missingDeck_clearsLoadingAndSetsIsDeckNotFound() = runTest {
+        viewModel.loadDeckAndPart("missing-deck", 0)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertTrue(state.isDeckNotFound)
+        assertNull(state.deck)
+
+        viewModel.loadDeckAndPart("random_deck_5_missing-deck", 0)
+        advanceUntilIdle()
+
+        val randomMissingState = viewModel.uiState.value
+        assertFalse(randomMissingState.isLoading)
+        assertTrue(randomMissingState.isDeckNotFound)
+        assertNull(randomMissingState.deck)
+    }
+
+    @Test
+    fun advanceToNextCard_waitsForSaveSessionBeforeEmittingIsPartCompleted() = runTest {
+        val singleDeck = testDeck.copy(id = "deck-gate")
+        fakeRepository.decks.add(singleDeck)
+        fakeRepository.cards.add(Card(id = "g1", deckId = "deck-gate", term = "Gate", description = "門", orderIndex = 0))
+
+        viewModel.loadDeckAndPart("deck-gate", 0)
+        advanceUntilIdle()
+
+        val gate = CompletableDeferred<Unit>()
+        fakeRepository.saveSessionGate = gate
+
+        viewModel.markDone()
+        testScheduler.runCurrent()
+
+        // saveSession 完了前は currentCard=null のまま isPartCompleted=false で待機する
+        assertNull(viewModel.uiState.value.currentCard)
+        assertFalse(viewModel.uiState.value.isPartCompleted)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isPartCompleted)
+        assertTrue(fakeRepository.lastSavedSession?.isCompleted == true)
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
@@ -957,6 +1169,7 @@ class StudyViewModelTest {
         val learnedCards = mutableListOf<Card>()
         val recordedLogs = mutableListOf<Pair<String, Boolean>>()
         var lastSavedSession: StudySession? = null
+        var saveSessionGate: CompletableDeferred<Unit>? = null
 
         override suspend fun recordStudyLog(cardId: String, isCorrect: Boolean): CardStudyLog {
             recordedLogs.add(cardId to isCorrect)
@@ -1081,6 +1294,7 @@ class StudyViewModelTest {
         override suspend fun getSession(deckId: String): StudySession? = lastSavedSession
         override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(lastSavedSession)
         override suspend fun saveSession(session: StudySession) {
+            saveSessionGate?.await()
             lastSavedSession = session
         }
         override suspend fun deleteSession(deckId: String) {

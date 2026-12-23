@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class StudyViewModel(
     private val repository: WordsRepository,
@@ -26,9 +28,11 @@ class StudyViewModel(
     private val _uiState = MutableStateFlow(StudyUiState())
     val uiState: StateFlow<StudyUiState> = _uiState.asStateFlow()
 
+    private val sessionMutex = Mutex()
     private var cardShownAt: Long = System.currentTimeMillis()
 
     private var currentDeck: Deck? = null
+    private var settingsTargetDeck: Deck? = null
     private var allCards: List<Card> = emptyList()
     private var cardsMap: Map<String, Card> = emptyMap()
 
@@ -51,7 +55,7 @@ class StudyViewModel(
     fun loadDeckAndPart(deckId: String, partIndex: Int) {
         loadedKey = deckId to partIndex
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, isDeckNotFound = false) }
 
             val pastDayInfo = PastDayDeckType.fromDeckId(deckId)
             val isBookmarkMode = deckId.startsWith("bookmark_")
@@ -62,6 +66,7 @@ class StudyViewModel(
             val deck = when {
                 isBookmarkMode -> {
                     val subjectId = deckId.removePrefix("bookmark_")
+                    settingsTargetDeck = null
                     repository.getOrCreateBookmarkDeck(subjectId)
                 }
                 isDeckRandomMode -> {
@@ -73,7 +78,25 @@ class StudyViewModel(
                     val countPart = rest.substringBefore("_")
                     val actualDeckId = rest.substringAfter("_")
                     val questionCount = countPart.toIntOrNull() ?: 10
-                    val baseDeck = repository.getDeckById(actualDeckId) ?: return@launch
+                    val baseDeck = repository.getDeckById(actualDeckId)
+                    if (baseDeck == null) {
+                        currentDeck = null
+                        settingsTargetDeck = null
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                deck = null,
+                                currentCard = null,
+                                nextCard = null,
+                                isPartCompleted = false,
+                                hasNextPart = false,
+                                isRandomMode = true,
+                                isDeckNotFound = true,
+                            )
+                        }
+                        return@launch
+                    }
+                    settingsTargetDeck = baseDeck
                     val countLabel = if (questionCount <= 0) "全問" else "${questionCount}問"
                     val modeLabel = if (isOnlyLearned) "学習済みランダム $countLabel" else "ランダム $countLabel"
                     baseDeck.copy(
@@ -92,6 +115,7 @@ class StudyViewModel(
                     val subjectId = rest.substringAfter("_")
                     val questionCount = countPart.toIntOrNull() ?: 10
                     val baseDeck = repository.getOrCreateRandomDeck(subjectId)
+                    settingsTargetDeck = baseDeck
                     val countLabel = if (questionCount <= 0) "全問" else "${questionCount}問"
                     val modeLabel = if (isOnlyLearned) "学習済みランダム ($countLabel)" else "ランダム出題 ($countLabel)"
                     baseDeck.copy(
@@ -102,10 +126,29 @@ class StudyViewModel(
                 }
                 isPastDayMode -> {
                     val (type, subjectId) = pastDayInfo!!
+                    settingsTargetDeck = null
                     repository.getOrCreatePastDayDeck(subjectId, type)
                 }
                 else -> {
-                    repository.getDeckById(deckId) ?: return@launch
+                    settingsTargetDeck = null
+                    val foundDeck = repository.getDeckById(deckId)
+                    if (foundDeck == null) {
+                        currentDeck = null
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                deck = null,
+                                currentCard = null,
+                                nextCard = null,
+                                isPartCompleted = false,
+                                hasNextPart = false,
+                                isRandomMode = false,
+                                isDeckNotFound = true,
+                            )
+                        }
+                        return@launch
+                    }
+                    foundDeck
                 }
             }
             currentDeck = deck
@@ -171,19 +214,7 @@ class StudyViewModel(
             cardsMap = cards.associateBy { it.id }
 
             val isAnyRandomMode = isRandomMode || isDeckRandomMode
-            val parts = if (isAnyRandomMode) {
-                listOf(
-                    DeckPart(
-                        partIndex = 0,
-                        partNumber = 1,
-                        startIndex = 0,
-                        endIndex = cards.size,
-                        count = cards.size,
-                    ),
-                )
-            } else {
-                deck.calculateParts(cards.size)
-            }
+            val parts = calculatePartsForDeck(deck, cards, isAnyRandomMode)
             val currentPart = parts.getOrNull(partIndex)
             val hasNextPart = partIndex + 1 < parts.size
             val currentSubject = repository.getSubjectById(deck.subjectId)
@@ -199,6 +230,7 @@ class StudyViewModel(
                         isPartCompleted = true,
                         hasNextPart = false,
                         isRandomMode = isAnyRandomMode,
+                        isDeckNotFound = false,
                     )
                 }
                 return@launch
@@ -212,7 +244,9 @@ class StudyViewModel(
                     currentPart.endIndex.coerceAtMost(cards.size),
                 )
             }
+            val rawPartCardIds = rawPartCards.map { it.id }.toSet()
             val activePartCards = rawPartCards.filterNot { it.isSnoozed }
+            val activePartCardIds = activePartCards.map { it.id }.toSet()
 
             if (activePartCards.isEmpty()) {
                 _uiState.update {
@@ -226,6 +260,7 @@ class StudyViewModel(
                         hasNextPart = hasNextPart,
                         subjectCards = subjectCards,
                         isRandomMode = isAnyRandomMode,
+                        isDeckNotFound = false,
                     )
                 }
                 return@launch
@@ -235,12 +270,14 @@ class StudyViewModel(
             val partCards = activePartCards
 
             // Check if there is an existing non-completed session
-            val rawSavedSession = if (isRandomMode) null else repository.getSession(deckId)
+            val rawSavedSession = if (isAnyRandomMode) null else repository.getSession(deckId)
             val isStalePastDaySession = isPastDayMode &&
                 rawSavedSession != null &&
                 !PastDayDecksCalculator.isSameLocalDay(rawSavedSession.lastStudiedAt)
             if (isStalePastDaySession) {
-                repository.deleteSession(deckId)
+                sessionMutex.withLock {
+                    repository.deleteSession(deckId)
+                }
             }
             val savedSession = if (isStalePastDaySession) null else rawSavedSession
             savedCompletedParts = savedSession?.completedPartIndices ?: emptySet()
@@ -253,34 +290,45 @@ class StudyViewModel(
             retryCardIds.clear()
             cardSequenceIndex = 0
 
-            val validQueue = if (canResume) {
-                checkNotNull(savedSession)
-                savedSession.queueCardIds.filter { id ->
-                    val card = cardsMap[id]
-                    card != null && !card.isSnoozed
-                }
+            val rawSavedIds = if (canResume) {
+                savedSession!!.queueCardIds + savedSession.retryCardIds
             } else {
                 emptyList()
             }
-            val validRetry = if (canResume) {
-                checkNotNull(savedSession)
-                savedSession.retryCardIds.filter { id ->
-                    val card = cardsMap[id]
-                    card != null && !card.isSnoozed
+            // 分割サイズ変更や並び変化で保存時とパート境界がずれた場合は再開を破棄する
+            val hasOutOfPartCard = rawSavedIds.any { id -> cardsMap.containsKey(id) && !rawPartCardIds.contains(id) }
+            val hasPartBoundaryMismatch = canResume && hasOutOfPartCard
+            if (hasPartBoundaryMismatch) {
+                savedCompletedParts = emptySet()
+                sessionMutex.withLock {
+                    repository.deleteSession(deckId)
                 }
-            } else {
-                emptyList()
             }
-            val hasValidPastDayResume = !isPastDayMode || validQueue.isNotEmpty() || validRetry.isNotEmpty()
 
-            if (canResume && hasValidPastDayResume) {
-                if (isPastDayMode && validQueue.isEmpty()) {
+            val validQueue = if (canResume && !hasPartBoundaryMismatch) {
+                savedSession!!.queueCardIds.filter { it in activePartCardIds }
+            } else {
+                emptyList()
+            }
+            val validRetry = if (canResume && !hasPartBoundaryMismatch) {
+                savedSession!!.retryCardIds.filter { it in activePartCardIds }
+            } else {
+                emptyList()
+            }
+            val distinctRemainingCount = (validQueue + validRetry).toSet().size
+            val hasValidResumeCards = validQueue.isNotEmpty() || validRetry.isNotEmpty()
+            // カード追加・スヌーズ解除・新規ブックマークで対象が増えた場合も新規開始して取りこぼしを防ぐ
+            val hasUnaccountedActiveCards = canResume &&
+                (savedSession!!.currentCardIndex + distinctRemainingCount < activePartCards.size)
+
+            if (canResume && !hasPartBoundaryMismatch && hasValidResumeCards && !hasUnaccountedActiveCards) {
+                if (validQueue.isEmpty()) {
                     queueCardIds.addAll(validRetry)
                 } else {
                     queueCardIds.addAll(validQueue)
                     retryCardIds.addAll(validRetry)
                 }
-                completedCount = (totalInPart - (queueCardIds.size + retryCardIds.size)).coerceAtLeast(0)
+                completedCount = (totalInPart - distinctRemainingCount).coerceAtLeast(0)
             } else {
                 val cardIds = if (deck.shuffleMode) {
                     partCards.map { it.id }.shuffled()
@@ -314,6 +362,7 @@ class StudyViewModel(
                     subjectCards = subjectCards,
                     isRandomMode = isAnyRandomMode,
                     cardSequenceIndex = 0,
+                    isDeckNotFound = false,
                 )
             }
             cardShownAt = System.currentTimeMillis()
@@ -392,10 +441,37 @@ class StudyViewModel(
     }
 
     fun snoozeCard(card: Card, onSnoozed: (durationLabel: String) -> Unit = {}) {
+        if (_uiState.value.currentCard?.id == card.id && !_uiState.value.isPartCompleted) {
+            snoozeCurrentCard(onSnoozed)
+            return
+        }
         viewModelScope.launch {
             val updated = repository.snoozeCard(card.id) ?: return@launch
             val label = CardSnoozeCalculator.calculateNextSnooze(card.snoozeLevel).durationLabel
             onSnoozed(label)
+
+            val wasInQueue = queueCardIds.remove(card.id)
+            val wasInRetry = retryCardIds.remove(card.id)
+            if (wasInQueue || wasInRetry) {
+                totalInPart = (totalInPart - 1).coerceAtLeast(0)
+                completedCount = completedCount.coerceAtMost(totalInPart).coerceAtLeast(0)
+                if (queueCardIds.isEmpty() && retryCardIds.isNotEmpty()) {
+                    queueCardIds.addAll(retryCardIds)
+                    retryCardIds.clear()
+                }
+                val nextCardId = queueCardIds.drop(1).firstOrNull() ?: retryCardIds.firstOrNull()
+                val nextCard = nextCardId?.let { cardsMap[it] }
+                _uiState.update { state ->
+                    state.copy(
+                        nextCard = nextCard,
+                        totalInPart = totalInPart,
+                        completedCount = completedCount,
+                        queueSize = queueCardIds.size,
+                        retryCount = retryCardIds.size,
+                    )
+                }
+                saveCurrentSession(isCompleted = _uiState.value.isPartCompleted)
+            }
             updateCardInState(updated)
         }
     }
@@ -495,10 +571,17 @@ class StudyViewModel(
             speechRate = speechRate,
         )
         currentDeck = updatedDeck
+        // ランダム出題など一時仮想IDは保存用正規デッキ（random_<subjectId> / 実デッキ）に保存する
+        val targetToSave = settingsTargetDeck?.copy(
+            autoSpeak = autoSpeak,
+            speechRate = speechRate,
+        )?.also {
+            settingsTargetDeck = it
+        } ?: updatedDeck
         _uiState.update { it.copy(deck = updatedDeck) }
 
         viewModelScope.launch {
-            repository.saveDeck(updatedDeck)
+            repository.saveDeck(targetToSave)
         }
     }
 
@@ -548,6 +631,13 @@ class StudyViewModel(
 
         allCards = allCards.filter { it.id != cardId }
         cardsMap = cardsMap - cardId
+        val deck = currentDeck
+        val updatedHasNextPart = if (deck != null) {
+            val parts = calculatePartsForDeck(deck, allCards, deck.id.startsWith("random_"))
+            currentPartIndex + 1 < parts.size
+        } else {
+            _uiState.value.hasNextPart
+        }
 
         _uiState.update { state ->
             val updatedSubjectCards = state.subjectCards.filter { it.id != cardId }
@@ -559,6 +649,7 @@ class StudyViewModel(
                 completedCount = completedCount,
                 queueSize = queueCardIds.size,
                 retryCount = retryCardIds.size,
+                hasNextPart = updatedHasNextPart,
             )
         }
 
@@ -584,20 +675,9 @@ class StudyViewModel(
     fun restartPart() {
         val deck = currentDeck ?: return
         val isAnyRandomMode = deck.id.startsWith("random_")
-        val parts = if (isAnyRandomMode) {
-            listOf(
-                DeckPart(
-                    partIndex = 0,
-                    partNumber = 1,
-                    startIndex = 0,
-                    endIndex = allCards.size,
-                    count = allCards.size,
-                ),
-            )
-        } else {
-            deck.calculateParts(allCards.size)
-        }
+        val parts = calculatePartsForDeck(deck, allCards, isAnyRandomMode)
         val currentPart = parts.getOrNull(currentPartIndex) ?: return
+        val hasNextPart = currentPartIndex + 1 < parts.size
 
         val rawPartCards = if (isAnyRandomMode) {
             allCards
@@ -635,6 +715,7 @@ class StudyViewModel(
                 completedCount = 0,
                 retryCount = 0,
                 isPartCompleted = firstCard == null,
+                hasNextPart = hasNextPart,
                 cardSequenceIndex = 0,
             )
         }
@@ -666,6 +747,21 @@ class StudyViewModel(
         }
     }
 
+    private fun calculatePartsForDeck(deck: Deck, cards: List<Card>, isRandom: Boolean): List<DeckPart> =
+        if (isRandom) {
+            listOf(
+                DeckPart(
+                    partIndex = 0,
+                    partNumber = 1,
+                    startIndex = 0,
+                    endIndex = cards.size,
+                    count = cards.size,
+                ),
+            )
+        } else {
+            deck.calculateParts(cards.size)
+        }
+
     private fun advanceToNextCard() {
         cardSequenceIndex++
         // If current queue is empty but retry queue has cards, start retry round
@@ -680,48 +776,78 @@ class StudyViewModel(
         val subsequentCardId = queueCardIds.drop(1).firstOrNull() ?: retryCardIds.firstOrNull()
         val subsequentCard = subsequentCardId?.let { cardsMap[it] }
 
-        _uiState.update {
-            it.copy(
-                currentCard = nextCard,
-                nextCard = subsequentCard,
-                isFlipped = false,
-                queueSize = queueCardIds.size,
-                completedCount = completedCount,
-                retryCount = retryCardIds.size,
-                isPartCompleted = isFinished,
-                cardSequenceIndex = cardSequenceIndex,
-            )
+        if (isFinished) {
+            // autoContinue遷移時にviewModelScopeが破棄されても完了保存が落ちないよう保存完了後に完了状態を発火する
+            _uiState.update {
+                it.copy(
+                    currentCard = null,
+                    nextCard = null,
+                    isFlipped = false,
+                    queueSize = 0,
+                    completedCount = completedCount,
+                    retryCount = 0,
+                    isPartCompleted = false,
+                    cardSequenceIndex = cardSequenceIndex,
+                )
+            }
+            val deck = currentDeck
+            if (deck == null || deck.id.startsWith("random_")) {
+                _uiState.update { it.copy(isPartCompleted = true) }
+                return
+            }
+            val session = buildSessionSnapshot(deck, isCompleted = true)
+            viewModelScope.launch {
+                sessionMutex.withLock {
+                    repository.saveSession(session)
+                }
+                _uiState.update { it.copy(isPartCompleted = true) }
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    currentCard = nextCard,
+                    nextCard = subsequentCard,
+                    isFlipped = false,
+                    queueSize = queueCardIds.size,
+                    completedCount = completedCount,
+                    retryCount = retryCardIds.size,
+                    isPartCompleted = false,
+                    cardSequenceIndex = cardSequenceIndex,
+                )
+            }
+            cardShownAt = System.currentTimeMillis()
+            saveCurrentSession(isCompleted = false)
         }
-        cardShownAt = System.currentTimeMillis()
+    }
 
-        saveCurrentSession(isCompleted = isFinished)
+    private fun buildSessionSnapshot(deck: Deck, isCompleted: Boolean): StudySession {
+        val newCompletedParts = if (isCompleted) {
+            savedCompletedParts + currentPartIndex
+        } else {
+            savedCompletedParts - currentPartIndex
+        }
+        savedCompletedParts = newCompletedParts
+        return StudySession(
+            deckId = deck.id,
+            partIndex = currentPartIndex,
+            currentCardIndex = completedCount,
+            queueCardIds = queueCardIds.toList(),
+            retryCardIds = retryCardIds.toList(),
+            isCompleted = isCompleted,
+            lastStudiedAt = System.currentTimeMillis(),
+            completedPartIndices = newCompletedParts,
+        )
     }
 
     private fun saveCurrentSession(isCompleted: Boolean) {
         val deck = currentDeck ?: return
         if (deck.id.startsWith("random_")) return
 
-        val newCompletedParts = if (isCompleted) {
-            savedCompletedParts + currentPartIndex
-        } else if (PastDayDeckType.fromDeckId(deck.id) != null) {
-            savedCompletedParts - currentPartIndex
-        } else {
-            savedCompletedParts
-        }
-        savedCompletedParts = newCompletedParts
-
+        val session = buildSessionSnapshot(deck, isCompleted = isCompleted)
         viewModelScope.launch {
-            val session = StudySession(
-                deckId = deck.id,
-                partIndex = currentPartIndex,
-                currentCardIndex = completedCount,
-                queueCardIds = queueCardIds.toList(),
-                retryCardIds = retryCardIds.toList(),
-                isCompleted = isCompleted,
-                lastStudiedAt = System.currentTimeMillis(),
-                completedPartIndices = newCompletedParts,
-            )
-            repository.saveSession(session)
+            sessionMutex.withLock {
+                repository.saveSession(session)
+            }
         }
     }
 }

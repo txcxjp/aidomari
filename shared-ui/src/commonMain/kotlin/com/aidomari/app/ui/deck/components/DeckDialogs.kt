@@ -181,6 +181,8 @@ fun EditDeckDialog(
     var autoSpeak by remember(deck) { mutableStateOf(deck.autoSpeak) }
     var speechRate by remember(deck) { mutableFloatStateOf(deck.speechRate) }
     val rateOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+    val parsedSplitSize = splitSizeText.toIntOrNull()
+    val isSplitSizeChanged = parsedSplitSize != null && parsedSplitSize > 0 && parsedSplitSize != deck.splitSize
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -202,6 +204,14 @@ fun EditDeckDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (isSplitSizeChanged) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "※分割枚数を変更すると、このデッキの学習進行状況（完了・途中再開）がリセットされます。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.aidomari.app.domain.model.Deck
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +63,23 @@ class DeckDialogsTest {
 
         assertEquals("旧タイトル", updatedDeck?.name)
         assertEquals(30, updatedDeck?.splitSize)
+    }
+
+    @Test
+    fun editDeckDialog_changingSplitSize_displaysSessionResetWarning() {
+        val deck = Deck(id = "deck-1", subjectId = "sub-1", name = "分割警告テスト", splitSize = 30)
+
+        composeTestRule.setContent {
+            EditDeckDialog(
+                deck = deck,
+                onDismissRequest = {},
+                onConfirm = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("30").performTextReplacement("15")
+        composeTestRule.onNodeWithText("※分割枚数を変更すると、このデッキの学習進行状況（完了・途中再開）がリセットされます。")
+            .assertIsDisplayed()
     }
 
     @Test

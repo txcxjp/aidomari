@@ -87,6 +87,8 @@ fun DeckListScreen(
     val learnedSubjectCards by viewModel.learnedCardsInSubject.collectAsState()
     val randomQuestionCount by viewModel.randomQuestionCount.collectAsState()
     val isSubjectArchived by viewModel.isSubjectArchived.collectAsState()
+    val activeSubjectCards = remember(allSubjectCards) { allSubjectCards.filterNot { it.isSnoozed } }
+    val activeLearnedSubjectCards = remember(learnedSubjectCards) { learnedSubjectCards.filterNot { it.isSnoozed } }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -110,6 +112,7 @@ fun DeckListScreen(
         pastDayDecks = pastDayDecks,
         randomQuestionCount = randomQuestionCount,
         totalCards = allSubjectCards.size,
+        activeTotalCards = activeSubjectCards.size,
         isSubjectArchived = isSubjectArchived,
         isSearchActive = isSearchActive,
         searchQuery = searchQuery,
@@ -121,6 +124,13 @@ fun DeckListScreen(
         onClearSearch = { viewModel.clearSearch() },
         onSearchCardClick = { selectedSearchCard = it },
         onToggleBookmark = { viewModel.toggleBookmark(it) },
+        onUnsnoozeCard = { card ->
+            viewModel.unsnoozeCard(card) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("「${card.term}」のスヌーズを解除しました")
+                }
+            }
+        },
         onPartClick = { deckId, partIndex ->
             if (isSubjectArchived) {
                 coroutineScope.launch {
@@ -137,8 +147,20 @@ fun DeckListScreen(
         onDeleteDeck = { deckToDelete = it },
         onManageCardsClick = onManageCardsClick,
         onAddDeckClick = { showAddDialog = true },
-        onRandomQuestionsClick = { showRandomQuestionsDialog = true },
-        onDeckRandomStudyClick = { deckForRandomStudy = it },
+        onRandomQuestionsClick = {
+            if (!isSubjectArchived && activeSubjectCards.isNotEmpty()) {
+                showRandomQuestionsDialog = true
+            }
+        },
+        onDeckRandomStudyClick = { targetDeck ->
+            if (isSubjectArchived) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("アーカイブされた教科は演習できません。演習を行うには元に戻してください。")
+                }
+            } else if (targetDeck.activeCardCount > 0) {
+                deckForRandomStudy = targetDeck
+            }
+        },
         onUnarchiveSubject = {
             viewModel.unarchiveSubject {
                 coroutineScope.launch {
@@ -160,6 +182,20 @@ fun DeckListScreen(
             onToggleBookmark = { viewModel.toggleBookmark(it) },
             onSaveNotes = { cardId, question, supplement ->
                 viewModel.updateCardNotes(cardId, question, supplement)
+            },
+            onSnoozeCard = { card ->
+                viewModel.snoozeCard(card) { label ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("「${card.term}」を${label}非表示にしました")
+                    }
+                }
+            },
+            onUnsnoozeCard = { card ->
+                viewModel.unsnoozeCard(card) {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("「${card.term}」のスヌーズを解除しました")
+                    }
+                }
             },
         )
     }
@@ -204,9 +240,7 @@ fun DeckListScreen(
         )
     }
 
-    if (showRandomQuestionsDialog && allSubjectCards.isNotEmpty()) {
-        val activeSubjectCards = remember(allSubjectCards) { allSubjectCards.filterNot { it.isSnoozed } }
-        val activeLearnedSubjectCards = remember(learnedSubjectCards) { learnedSubjectCards.filterNot { it.isSnoozed } }
+    if (showRandomQuestionsDialog && activeSubjectCards.isNotEmpty() && !isSubjectArchived) {
         RandomQuestionsDialog(
             totalCards = activeSubjectCards.size,
             learnedCardsCount = activeLearnedSubjectCards.size,
@@ -222,7 +256,7 @@ fun DeckListScreen(
         )
     }
 
-    if (deckForRandomStudy != null) {
+    if (deckForRandomStudy != null && !isSubjectArchived && deckForRandomStudy!!.activeCardCount > 0) {
         val targetDeckUi = deckForRandomStudy!!
         RandomQuestionsDialog(
             totalCards = targetDeckUi.activeCardCount,
@@ -274,9 +308,11 @@ fun DeckListContent(
     onUnarchiveSubject: () -> Unit,
     onSpeakText: (String) -> Unit,
     modifier: Modifier = Modifier,
+    activeTotalCards: Int = totalCards,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onToggleStudyDirection: (Deck) -> Unit = {},
     onDeckRandomStudyClick: ((DeckWithPartsUiModel) -> Unit)? = null,
+    onUnsnoozeCard: ((Card) -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -365,6 +401,7 @@ fun DeckListContent(
                     onCardClick = onSearchCardClick,
                     onToggleBookmark = onToggleBookmark,
                     onSpeakText = onSpeakText,
+                    onUnsnoozeCard = onUnsnoozeCard,
                 )
             } else if (decksWithParts.isEmpty() && (bookmarkModel == null || bookmarkModel.totalCount == 0) && pastDayDecks.isEmpty() && totalCards == 0) {
                 Column(
@@ -454,10 +491,10 @@ fun DeckListContent(
                         }
                     }
 
-                    if (!isSubjectArchived && totalCards > 0) {
+                    if (!isSubjectArchived && activeTotalCards > 0) {
                         item(key = "random_study_section") {
                             RandomQuestionsCard(
-                                totalCards = totalCards,
+                                totalCards = activeTotalCards,
                                 randomQuestionCount = randomQuestionCount,
                                 onClick = onRandomQuestionsClick,
                             )
@@ -474,7 +511,11 @@ fun DeckListContent(
                             onManageCardsClick = { onManageCardsClick(item.deck.id) },
                             onEditDeck = { onEditDeck(item.deck) },
                             onDeleteDeck = { onDeleteDeck(item.deck) },
-                            onRandomStudyClick = { onDeckRandomStudyClick?.invoke(item) },
+                            onRandomStudyClick = if (!isSubjectArchived && onDeckRandomStudyClick != null) {
+                                { onDeckRandomStudyClick(item) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }

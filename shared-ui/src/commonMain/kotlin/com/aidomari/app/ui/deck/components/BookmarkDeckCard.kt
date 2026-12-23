@@ -83,7 +83,7 @@ fun BookmarkDeckCard(
                     color = MaterialTheme.colorScheme.surface,
                 ) {
                     Text(
-                        text = "${model.totalCount} 枚",
+                        text = "${model.activeCount} 枚",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary,
@@ -92,7 +92,7 @@ fun BookmarkDeckCard(
                 }
             }
 
-            if (model.totalCount > 0) {
+            if (model.activeCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Column(
                     modifier = Modifier
@@ -111,7 +111,7 @@ fun BookmarkDeckCard(
                             color = if (model.isAllCompleted) Color(0xFF2E7D32) else Color(0xFFE65100),
                         )
                         Text(
-                            text = "${model.learnedCardCount} / ${model.totalCount} 単語",
+                            text = "${model.activeLearnedCardCount} / ${model.activeCount} 単語",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -127,6 +127,13 @@ fun BookmarkDeckCard(
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     )
                 }
+            } else if (model.totalCount > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "全 ${model.totalCount} 単語スヌーズ中",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -135,11 +142,12 @@ fun BookmarkDeckCard(
                 model.parts.forEach { partWithSession ->
                     val part = partWithSession.part
                     val session = partWithSession.session
+                    val isAllPartSnoozed = part.count > 0 && partWithSession.activeCount == 0
 
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPartClick(model.deck.id, part.partIndex) },
+                            .clickable(enabled = !isAllPartSnoozed) { onPartClick(model.deck.id, part.partIndex) },
                         shape = RoundedCornerShape(10.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -159,7 +167,11 @@ fun BookmarkDeckCard(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${part.count} 枚",
+                                    text = if (isAllPartSnoozed) {
+                                        "すべてスヌーズ中 (${part.count} 枚)"
+                                    } else {
+                                        "${partWithSession.activeCount} 枚"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -167,6 +179,20 @@ fun BookmarkDeckCard(
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 when {
+                                    isAllPartSnoozed -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "スヌーズ中",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
                                     session?.isCompleted == true -> {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -208,8 +234,9 @@ fun BookmarkDeckCard(
                                                     modifier = Modifier.height(14.dp),
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
+                                                val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
                                                 Text(
-                                                    text = "再開 (${session.currentCardIndex}/${part.count})",
+                                                    text = "再開 ($displayCompleted/${partWithSession.activeCount})",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     fontWeight = FontWeight.Bold,

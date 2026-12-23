@@ -82,4 +82,33 @@ class DeckSearchContentTest {
         composeTestRule.onNodeWithText("apple").performClick()
         assertEquals("card-1", clickedCard?.id)
     }
+
+    @Test
+    fun deckSearchContent_snoozedCard_displaysBadgeAndHandlesUnsnooze() {
+        val snoozedCard = Card(
+            id = "card-s",
+            deckId = "deck-1",
+            term = "sleep",
+            description = "眠る",
+            snoozedUntil = System.currentTimeMillis() + 86400000L,
+            snoozeLevel = 1,
+        )
+        var unsnoozed: Card? = null
+
+        composeTestRule.setContent {
+            DeckSearchContent(
+                searchQuery = "sleep",
+                searchResults = listOf(snoozedCard),
+                isSearching = false,
+                onCardClick = {},
+                onToggleBookmark = {},
+                onSpeakText = {},
+                onUnsnoozeCard = { unsnoozed = it },
+            )
+        }
+
+        composeTestRule.onNodeWithText("スヌーズ中").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SearchUnsnoozeButton_card-s").performClick()
+        assertEquals("card-s", unsnoozed?.id)
+    }
 }

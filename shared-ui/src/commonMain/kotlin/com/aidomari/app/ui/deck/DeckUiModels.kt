@@ -8,6 +8,7 @@ import com.aidomari.app.domain.model.StudySession
 data class DeckPartWithSession(
     val part: DeckPart,
     val session: StudySession?,
+    val activeCount: Int = part.count,
 ) {
     val isCompleted: Boolean
         get() = session?.isCompleted == true
@@ -24,6 +25,7 @@ data class DeckWithPartsUiModel(
     val studiedCardCount: Int = 0,
     val activeCardCount: Int = totalCardCount,
     val activeStudiedCardCount: Int = studiedCardCount,
+    val activeLearnedCardCount: Int = learnedCardCount,
 ) {
     val completedPartsCount: Int
         get() = parts.count { it.isCompleted }
@@ -31,14 +33,17 @@ data class DeckWithPartsUiModel(
     val totalPartsCount: Int
         get() = parts.size
 
+    val snoozedCardCount: Int
+        get() = (totalCardCount - activeCardCount).coerceAtLeast(0)
+
     val isAllCompleted: Boolean
         get() = parts.isNotEmpty() && completedPartsCount == totalPartsCount
 
     val masteryRate: Float
-        get() = if (totalCardCount > 0) {
-            (learnedCardCount.toFloat() / totalCardCount).coerceIn(0f, 1f)
-        } else {
-            0f
+        get() = when {
+            activeCardCount > 0 -> (activeLearnedCardCount.toFloat() / activeCardCount).coerceIn(0f, 1f)
+            totalCardCount > 0 && isAllCompleted -> 1f
+            else -> 0f
         }
 }
 
@@ -47,6 +52,8 @@ data class BookmarkDeckUiModel(
     val parts: List<DeckPartWithSession>,
     val totalCount: Int,
     val learnedCardCount: Int = parts.filter { it.isCompleted }.sumOf { it.part.count },
+    val activeCount: Int = totalCount,
+    val activeLearnedCardCount: Int = learnedCardCount,
 ) {
     val completedPartsCount: Int
         get() = parts.count { it.isCompleted }
@@ -54,14 +61,17 @@ data class BookmarkDeckUiModel(
     val totalPartsCount: Int
         get() = parts.size
 
+    val snoozedCount: Int
+        get() = (totalCount - activeCount).coerceAtLeast(0)
+
     val isAllCompleted: Boolean
         get() = parts.isNotEmpty() && completedPartsCount == totalPartsCount
 
     val masteryRate: Float
-        get() = if (totalCount > 0) {
-            (learnedCardCount.toFloat() / totalCount).coerceIn(0f, 1f)
-        } else {
-            0f
+        get() = when {
+            activeCount > 0 -> (activeLearnedCardCount.toFloat() / activeCount).coerceIn(0f, 1f)
+            totalCount > 0 && isAllCompleted -> 1f
+            else -> 0f
         }
 }
 
