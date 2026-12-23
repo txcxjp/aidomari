@@ -17,6 +17,7 @@ import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
 import com.aidomari.app.core.share.ShareFileContentParser
+import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.ui.digest.BrowsingDigestViewModel
 import com.aidomari.app.ui.navigation.SharedAidomariNavHost
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -27,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.util.UUID
 
 /**
  * Desktop entry point hosting the shared Aidomari Compose UI, local SQLite storage,
@@ -90,6 +92,7 @@ fun main(args: Array<String>) {
                         sourceArticleRepository = sourceArticleRepository,
                         browsingDigestViewModel = digestViewModel,
                         noticeStore = noticeStore,
+                        draftStore = draftStore,
                         geminiApiClient = geminiApiClient,
                         initialRoute = if (importedFromArgs) "browsing_digest" else null,
                         appVersion = AidomariVersion.DEFAULT_NAME,
@@ -100,12 +103,14 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun ingestCommandLineFiles(
+internal fun ingestCommandLineFiles(
     args: Array<String>,
-    repository: DesktopSourceArticleRepository,
+    repository: SourceArticleRepository,
 ): Boolean {
     var imported = false
-    for (arg in args) {
+    val batchTimestamp = System.currentTimeMillis()
+    val batchToken = UUID.randomUUID().toString().take(8)
+    for ((index, arg) in args.withIndex()) {
         val file = File(arg)
         if (!file.isFile || !file.canRead()) continue
         if (file.length() <= 0L || file.length() > ShareFileContentParser.MAX_FILE_BYTES) continue
@@ -118,7 +123,11 @@ private fun ingestCommandLineFiles(
             ).getOrNull()
         }.getOrNull() ?: continue
 
-        val targetUrl = ShareFileContentParser.buildLocalImportUrl(file.name)
+        val targetUrl = ShareFileContentParser.buildLocalImportUrl(
+            fileName = file.name,
+            timestampMs = batchTimestamp,
+            uniqueSuffix = "$index-$batchToken",
+        )
         val result = runBlocking {
             repository.ingestArticle(
                 url = targetUrl,

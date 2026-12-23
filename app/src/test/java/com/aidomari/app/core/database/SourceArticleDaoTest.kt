@@ -141,4 +141,35 @@ class SourceArticleDaoTest {
         assertNull(dao.getArticleById("art-old"))
         assertNotNull(dao.getArticleById("art-new"))
     }
+
+    @Test
+    fun purgeExtractedTextOlderThan_ignoresAlreadyPurgedArticles() = runBlocking {
+        dao.insertOrUpdateArticle(
+            SourceArticleEntity(
+                id = "art-purged-target",
+                url = "https://purged.example.com",
+                title = "Old Generated",
+                domain = "purged.example.com",
+                extractedText = "長い本文テキスト",
+                status = ArticleStatus.GENERATED.name,
+                createdAt = 100L,
+            ),
+        )
+
+        val firstPurgeCount = dao.purgeExtractedTextOlderThan(
+            cutoffTimestamp = 500L,
+            status1 = ArticleStatus.GENERATED.name,
+            status2 = ArticleStatus.DISCARDED.name,
+        )
+        assertEquals(1, firstPurgeCount)
+        assertEquals("", dao.getArticleById("art-purged-target")?.extractedText)
+
+        // Second cleanup run must not re-count already-purged empty extractedText rows
+        val secondPurgeCount = dao.purgeExtractedTextOlderThan(
+            cutoffTimestamp = 500L,
+            status1 = ArticleStatus.GENERATED.name,
+            status2 = ArticleStatus.DISCARDED.name,
+        )
+        assertEquals(0, secondPurgeCount)
+    }
 }

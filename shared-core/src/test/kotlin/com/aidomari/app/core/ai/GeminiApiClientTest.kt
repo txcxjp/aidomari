@@ -1411,4 +1411,70 @@ class GeminiApiClientTest {
         assertEquals(1, partialEx?.partialCards?.size)
         assertTrue(partialEx?.message?.contains("タイムアウト") == true)
     }
+
+    @Test
+    fun generateCardsFromArticle_andFetchModels_handleJsonNullWithoutStringNull() = runTest {
+        val fakeTransport = FakeHttpTransport(
+            postHandler = { _, _ ->
+                HttpResponse(
+                    statusCode = 200,
+                    body = """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "parts": [
+                              { "text": "[{\"term\":\"概念A\",\"description\":\"解説A\",\"userSupplement\":null},{\"term\":null,\"front\":\"概念B\",\"description\":\"解説B\",\"userSupplement\":\"補足B\"}]" }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            },
+            getHandler = { _ ->
+                HttpResponse(
+                    statusCode = 200,
+                    body = """
+                    {
+                      "models": [
+                        { "name": null, "supportedGenerationMethods": ["generateContent"] },
+                        { "name": "models/gemini-2.5-flash", "supportedGenerationMethods": [null, "generateContent"] }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            },
+        )
+        val client = GeminiApiClientImpl(httpTransport = fakeTransport)
+
+        val cards = client.generateCardsFromArticle(
+            title = "タイトル",
+            url = "https://example.com",
+            content = "本文",
+            apiKey = "valid_key",
+            mode = CardExtractionMode.KNOWLEDGE,
+        ).getOrThrow()
+        assertEquals(2, cards.size)
+        assertEquals("", cards[0].userSupplement)
+        assertEquals("概念B", cards[1].term)
+        assertEquals("補足B", cards[1].userSupplement)
+
+        val models = client.fetchAvailableModels("valid_key").getOrThrow()
+        assertEquals(listOf("gemini-2.5-flash"), models)
+
+        val errTransport = FakeHttpTransport(
+            postHandler = { _, _ ->
+                HttpResponse(
+                    statusCode = 400,
+                    body = """{"error":{"message":null,"status":null}}""",
+                )
+            },
+        )
+        val errClient = GeminiApiClientImpl(httpTransport = errTransport)
+        val errResult = errClient.testConnection("valid_key")
+        assertTrue(errResult.isFailure)
+        assertEquals("HTTP 400 エラーが発生しました", errResult.exceptionOrNull()?.message)
+    }
 }

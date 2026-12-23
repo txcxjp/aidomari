@@ -1,5 +1,7 @@
 package com.aidomari.app.ui.subject
 
+import com.aidomari.app.core.ai.CardGenerationDraft
+import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudySession
@@ -157,6 +159,43 @@ class SubjectViewModelTest {
         val updated = fakeRepository.getSubjectById(id)
         assertEquals("英語（上級）", updated?.name)
         assertEquals("ja-JP", updated?.ttsLanguage)
+    }
+
+    @Test
+    fun importData_v2FullBackup_clearsPassedCardGenerationDraftStore() = runTest {
+        var cleared = false
+        val fakeDraftStore = object : CardGenerationDraftStore {
+            override fun loadDraft(): CardGenerationDraft? = null
+            override fun saveDraft(draft: CardGenerationDraft) = Unit
+            override fun clearDraft() {
+                cleared = true
+            }
+        }
+        val vmWithDraftStore = SubjectViewModel(
+            repository = fakeRepository,
+            draftStore = fakeDraftStore,
+        )
+        val v2Json = """
+            {
+              "version": 2,
+              "subjects": [
+                {
+                  "id": "sub-1",
+                  "name": "英語",
+                  "decks": []
+                }
+              ]
+            }
+        """.trimIndent()
+
+        var isSuccess = false
+        vmWithDraftStore.importData(v2Json) { result ->
+            isSuccess = result.isSuccess
+        }
+        advanceUntilIdle()
+
+        assertTrue(isSuccess)
+        assertTrue(cleared)
     }
 
     private class FakeSubjectRepository : WordsRepository {

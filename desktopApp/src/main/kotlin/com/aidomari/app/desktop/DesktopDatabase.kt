@@ -32,12 +32,19 @@ class DesktopDatabase(
         }
         connection = DriverManager.getConnection("jdbc:sqlite:${databaseFile.absolutePath}")
         synchronized(lock) {
+            val isFreshDatabase = connection.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'subjects'",
+                ).use { rs ->
+                    !rs.next() || rs.getInt(1) == 0
+                }
+            }
             connection.createStatement().use { stmt ->
                 stmt.execute("PRAGMA foreign_keys = ON")
                 stmt.execute("PRAGMA busy_timeout = 5000")
             }
             createSchema()
-            if (seedSampleDataIfEmpty) {
+            if (seedSampleDataIfEmpty && isFreshDatabase) {
                 seedInitialDataIfEmpty()
             }
         }

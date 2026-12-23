@@ -1,5 +1,16 @@
 package com.aidomari.app.core.importer
 
+import com.aidomari.app.core.ai.CardGenerationDraftStore
+import com.aidomari.app.core.json.asNonNullPrimitive
+import com.aidomari.app.core.json.asNonNullString
+import com.aidomari.app.core.json.optArrayOrNull
+import com.aidomari.app.core.json.optBooleanOrNull
+import com.aidomari.app.core.json.optFloatOrNull
+import com.aidomari.app.core.json.optIntOrNull
+import com.aidomari.app.core.json.optLongOrNull
+import com.aidomari.app.core.json.optNonBlankString
+import com.aidomari.app.core.json.optObjectOrNull
+import com.aidomari.app.core.json.optStringOrNull
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
@@ -13,18 +24,13 @@ import com.aidomari.app.domain.model.article.ArticleStatus
 import com.aidomari.app.domain.model.article.SourceArticle
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import java.util.UUID
 
 data class ImportSummary(
@@ -44,6 +50,7 @@ class WordsDataImporter(
         ignoreUnknownKeys = true
         isLenient = true
     },
+    private val draftStore: CardGenerationDraftStore? = null,
 ) {
 
     companion object {
@@ -55,7 +62,7 @@ class WordsDataImporter(
         fun detectSchemaVersion(jsonString: String): Int? = runCatching {
             val root = inspectJson.parseToJsonElement(jsonString) as? JsonObject ?: return null
             if (!root.containsKey("subjects")) return null
-            root["version"]?.jsonPrimitive?.intOrNull
+            root.optIntOrNull("version")
         }.getOrNull()
 
         fun isFullBackupJson(jsonString: String): Boolean =
@@ -77,13 +84,13 @@ class WordsDataImporter(
             // 2. Aidomari v2 full database backup: { "version": 2, "subjects": [ ... ], ... }
             rootElement is JsonObject &&
                 rootElement.containsKey("subjects") &&
-                (rootElement["version"]?.jsonPrimitive?.intOrNull ?: 1) >= ExportRoot.CURRENT_SCHEMA_VERSION -> {
+                (rootElement.optIntOrNull("version") ?: 1) >= ExportRoot.CURRENT_SCHEMA_VERSION -> {
                 importFullBackupV2(rootElement)
             }
 
             // 3. Aidomari v1 format: { "version": 1, "subjects": [ ... ] }
             rootElement is JsonObject && rootElement.containsKey("subjects") -> {
-                importModernFormat(rootElement)
+                importModernFormat(rootElement, targetSubjectId)
             }
 
             // 4. Elm V1 / V2 Model format: { "modelState": "...", "menuModel": { ... } } or { "books": [ ... ] }
@@ -103,8 +110,8 @@ class WordsDataImporter(
     ): ImportSummary {
         if (array.isEmpty()) return ImportSummary(0, 0, 0)
 
-        val firstBook = array.first().jsonObject
-        val rawTitle = firstBook["title"]?.jsonPrimitive?.content ?: "名称未設定デッキ"
+        val firstBook = array.firstOrNull() as? JsonObject ?: return ImportSummary(0, 0, 0)
+        val rawTitle = firstBook.optNonBlankString("title") ?: "名称未設定デッキ"
         val deckName = cleanDeckTitle(rawTitle)
         val subject = getOrCreateSubject(targetSubjectId, deckName)
 
@@ -121,10 +128,10 @@ class WordsDataImporter(
 
         val allCards = mutableListOf<Card>()
         for (item in array) {
-            val bookObj = item.jsonObject
-            val contentArray = bookObj["content"]?.jsonArray ?: continue
+            val bookObj = item as? JsonObject ?: continue
+            val contentArray = bookObj.optArrayOrNull("content") ?: continue
             contentArray.forEach { cardElem ->
-                val cardObj = cardElem.jsonObject
+                val cardObj = cardElem as? JsonObject ?: return@forEach
                 val term = extractCardField(cardObj, "term", "front")
                 val description = extractCardField(cardObj, "description", "back")
                 if (term.isNotBlank() || description.isNotBlank()) {
@@ -155,25 +162,25 @@ class WordsDataImporter(
         rootObj: JsonObject,
         targetSubjectId: String?,
     ): ImportSummary {
-        val booksArray = rootObj["books"]?.jsonArray
-            ?: rootObj["menuModel"]?.jsonObject?.get("books")?.jsonArray
-            ?: rootObj["preferenceModel"]?.jsonObject?.get("menuModel")?.jsonObject?.get("books")?.jsonArray
-            ?: rootObj["playingModel"]?.jsonObject?.get("menuModel")?.jsonObject?.get("books")?.jsonArray
+        val booksArray = rootObj.optArrayOrNull("books")
+            ?: rootObj.optObjectOrNull("menuModel")?.optArrayOrNull("books")
+            ?: rootObj.optObjectOrNull("preferenceModel")?.optObjectOrNull("menuModel")?.optArrayOrNull("books")
+            ?: rootObj.optObjectOrNull("playingModel")?.optObjectOrNull("menuModel")?.optArrayOrNull("books")
             ?: JsonArray(emptyList())
 
         if (booksArray.isEmpty()) return ImportSummary(0, 0, 0)
 
-        val firstBook = booksArray.first().jsonObject
+        val firstBook = booksArray.firstOrNull() as? JsonObject ?: return ImportSummary(0, 0, 0)
         val title = extractElmBookTitle(firstBook["bookHead"])
         val subject = getOrCreateSubject(targetSubjectId, title)
 
-        val prefObj = booksArray.mapNotNull { it.jsonObject["preference"]?.jsonObject }.firstOrNull()
+        val prefObj = booksArray.mapNotNull { (it as? JsonObject)?.optObjectOrNull("preference") }.firstOrNull()
         val studyDirection = parseStudyDirection(prefObj)
-        val shuffleMode = prefObj?.get("shuffleMode")?.jsonPrimitive?.booleanOrNull ?: false
-        val autoContinue = prefObj?.get("autoContinue")?.jsonPrimitive?.booleanOrNull ?: false
-        val autoSpeak = prefObj?.get("autoSpeak")?.jsonPrimitive?.booleanOrNull ?: false
-        val speechRate = prefObj?.get("speechRate")?.jsonPrimitive?.content?.toFloatOrNull() ?: 1.0f
-        val splitSize = prefObj?.get("numOfPreference")?.jsonPrimitive?.intOrNull ?: 10
+        val shuffleMode = prefObj.optBooleanOrNull("shuffleMode") ?: false
+        val autoContinue = prefObj.optBooleanOrNull("autoContinue") ?: false
+        val autoSpeak = prefObj.optBooleanOrNull("autoSpeak") ?: false
+        val speechRate = prefObj.optFloatOrNull("speechRate") ?: 1.0f
+        val splitSize = prefObj.optIntOrNull("numOfPreference") ?: 10
 
         val deckId = UUID.randomUUID().toString()
         val deck = Deck(
@@ -192,16 +199,16 @@ class WordsDataImporter(
 
         val allCards = mutableListOf<Card>()
         for (bookElem in booksArray) {
-            val bookObj = bookElem.jsonObject
-            val contentArray = bookObj["content"]?.jsonArray ?: continue
+            val bookObj = bookElem as? JsonObject ?: continue
+            val contentArray = bookObj.optArrayOrNull("content") ?: continue
             contentArray.forEach { cardElem ->
-                val cardObj = cardElem.jsonObject
+                val cardObj = cardElem as? JsonObject ?: return@forEach
                 // Elm uses "word" and "meaning"
                 val term = extractCardField(cardObj, "word", "term", "front")
                 val description = extractCardField(cardObj, "meaning", "description", "back")
-                val userQuestion = cardObj["user_question"]?.jsonPrimitive?.content ?: ""
-                val userSupplement = cardObj["user_supplement"]?.jsonPrimitive?.content ?: ""
-                val bookmarkId = cardObj["bookmark_id"]?.jsonPrimitive?.intOrNull ?: 0
+                val userQuestion = cardObj.optStringOrNull("user_question") ?: ""
+                val userSupplement = cardObj.optStringOrNull("user_supplement") ?: ""
+                val bookmarkId = cardObj.optIntOrNull("bookmark_id") ?: 0
 
                 if (term.isNotBlank() || description.isNotBlank()) {
                     allCards.add(
@@ -231,37 +238,50 @@ class WordsDataImporter(
         )
     }
 
-    private suspend fun importModernFormat(rootObj: JsonObject): ImportSummary {
-        val subjectsArray = rootObj["subjects"]?.jsonArray ?: JsonArray(emptyList())
+    private suspend fun importModernFormat(
+        rootObj: JsonObject,
+        targetSubjectId: String?,
+    ): ImportSummary {
+        val subjectsArray = rootObj.optArrayOrNull("subjects") ?: JsonArray(emptyList())
+        val existingTargetSubject = targetSubjectId?.let { repository.getSubjectById(it) }
+        val existingTargetDeckCount = if (existingTargetSubject != null) {
+            repository.getDecksBySubject(existingTargetSubject.id).first().size
+        } else {
+            0
+        }
         var subjectsImported = 0
         var decksImported = 0
         var cardsImported = 0
 
         for (subElem in subjectsArray) {
-            val subObj = subElem.jsonObject
-            val subjectName = subObj["name"]?.jsonPrimitive?.content ?: "新規教科"
-            val ttsLanguage = subObj["ttsLanguage"]?.jsonPrimitive?.content ?: "auto"
+            val subObj = subElem as? JsonObject ?: continue
+            val subjectId = if (existingTargetSubject != null) {
+                existingTargetSubject.id
+            } else {
+                val subjectName = subObj.optNonBlankString("name") ?: "新規教科"
+                val ttsLanguage = subObj.optNonBlankString("ttsLanguage") ?: "auto"
+                val newSubjectId = UUID.randomUUID().toString()
+                val subject = Subject(
+                    id = newSubjectId,
+                    name = subjectName,
+                    ttsLanguage = ttsLanguage,
+                    sortOrder = subjectsImported,
+                )
+                repository.saveSubject(subject)
+                subjectsImported++
+                newSubjectId
+            }
 
-            val subjectId = UUID.randomUUID().toString()
-            val subject = Subject(
-                id = subjectId,
-                name = subjectName,
-                ttsLanguage = ttsLanguage,
-                sortOrder = subjectsImported,
-            )
-            repository.saveSubject(subject)
-            subjectsImported++
-
-            val decksArray = subObj["decks"]?.jsonArray ?: JsonArray(emptyList())
+            val decksArray = subObj.optArrayOrNull("decks") ?: JsonArray(emptyList())
             for (deckElem in decksArray) {
-                val deckObj = deckElem.jsonObject
-                val deckName = deckObj["name"]?.jsonPrimitive?.content ?: "新規デッキ"
-                val splitSize = deckObj["splitSize"]?.jsonPrimitive?.intOrNull ?: 50
-                val autoContinue = deckObj["autoContinue"]?.jsonPrimitive?.booleanOrNull ?: false
-                val shuffleMode = deckObj["shuffleMode"]?.jsonPrimitive?.booleanOrNull ?: false
+                val deckObj = deckElem as? JsonObject ?: continue
+                val deckName = deckObj.optNonBlankString("name") ?: "新規デッキ"
+                val splitSize = deckObj.optIntOrNull("splitSize") ?: 50
+                val autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: false
+                val shuffleMode = deckObj.optBooleanOrNull("shuffleMode") ?: false
                 val studyDirection = parseStudyDirection(deckObj)
-                val autoSpeak = deckObj["autoSpeak"]?.jsonPrimitive?.booleanOrNull ?: false
-                val speechRate = deckObj["speechRate"]?.jsonPrimitive?.content?.toFloatOrNull() ?: 1.0f
+                val autoSpeak = deckObj.optBooleanOrNull("autoSpeak") ?: false
+                val speechRate = deckObj.optFloatOrNull("speechRate") ?: 1.0f
 
                 val deckId = UUID.randomUUID().toString()
                 val deck = Deck(
@@ -274,20 +294,20 @@ class WordsDataImporter(
                     studyDirection = studyDirection,
                     autoSpeak = autoSpeak,
                     speechRate = speechRate,
-                    sortOrder = decksImported,
+                    sortOrder = existingTargetDeckCount + decksImported,
                 )
                 repository.saveDeck(deck)
                 decksImported++
 
-                val cardsArray = deckObj["cards"]?.jsonArray ?: JsonArray(emptyList())
+                val cardsArray = deckObj.optArrayOrNull("cards") ?: JsonArray(emptyList())
                 val cards = mutableListOf<Card>()
                 cardsArray.forEachIndexed { index, cardElem ->
-                    val cardObj = cardElem.jsonObject
+                    val cardObj = cardElem as? JsonObject ?: return@forEachIndexed
                     val term = extractCardField(cardObj, "term", "front")
                     val description = extractCardField(cardObj, "description", "back")
-                    val userQuestion = cardObj["userQuestion"]?.jsonPrimitive?.content ?: ""
-                    val userSupplement = cardObj["userSupplement"]?.jsonPrimitive?.content ?: ""
-                    val isBookmarked = cardObj["isBookmarked"]?.jsonPrimitive?.booleanOrNull ?: false
+                    val userQuestion = cardObj.optStringOrNull("userQuestion") ?: ""
+                    val userSupplement = cardObj.optStringOrNull("userSupplement") ?: ""
+                    val isBookmarked = cardObj.optBooleanOrNull("isBookmarked") ?: false
 
                     if (term.isNotBlank() || description.isNotBlank()) {
                         cards.add(
@@ -320,7 +340,7 @@ class WordsDataImporter(
 
     private suspend fun importFullBackupV2(rootObj: JsonObject): ImportSummary {
         val now = System.currentTimeMillis()
-        val subjectsArray = rootObj["subjects"]?.jsonArray ?: JsonArray(emptyList())
+        val subjectsArray = rootObj.optArrayOrNull("subjects") ?: JsonArray(emptyList())
 
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
@@ -330,62 +350,62 @@ class WordsDataImporter(
         val seenCardIds = mutableSetOf<String>()
 
         subjectsArray.forEachIndexed { subIndex, subElem ->
-            val subObj = subElem.jsonObject
-            val rawSubId = optString(subObj, "id").ifBlank { UUID.randomUUID().toString() }
+            val subObj = subElem as? JsonObject ?: return@forEachIndexed
+            val rawSubId = subObj.optNonBlankString("id") ?: UUID.randomUUID().toString()
             if (!seenSubjectIds.add(rawSubId)) return@forEachIndexed
             val subject = Subject(
                 id = rawSubId,
-                name = optString(subObj, "name").ifBlank { "新規教科" },
-                ttsLanguage = optString(subObj, "ttsLanguage").ifBlank { "auto" },
-                sortOrder = optInt(subObj, "sortOrder") ?: subIndex,
-                createdAt = optLong(subObj, "createdAt")?.takeIf { it > 0L } ?: now,
-                isArchived = optBoolean(subObj, "isArchived") ?: false,
-                colorTheme = optNullableString(subObj, "colorTheme"),
+                name = subObj.optNonBlankString("name") ?: "新規教科",
+                ttsLanguage = subObj.optNonBlankString("ttsLanguage") ?: "auto",
+                sortOrder = subObj.optIntOrNull("sortOrder") ?: subIndex,
+                createdAt = subObj.optLongOrNull("createdAt")?.takeIf { it > 0L } ?: now,
+                isArchived = subObj.optBooleanOrNull("isArchived") ?: false,
+                colorTheme = subObj.optNonBlankString("colorTheme"),
             )
             subjects.add(subject)
 
-            val decksArray = subObj["decks"]?.jsonArray ?: JsonArray(emptyList())
+            val decksArray = subObj.optArrayOrNull("decks") ?: JsonArray(emptyList())
             decksArray.forEachIndexed { deckIndex, deckElem ->
-                val deckObj = deckElem.jsonObject
-                val rawDeckId = optString(deckObj, "id").ifBlank { UUID.randomUUID().toString() }
+                val deckObj = deckElem as? JsonObject ?: return@forEachIndexed
+                val rawDeckId = deckObj.optNonBlankString("id") ?: UUID.randomUUID().toString()
                 if (!seenDeckIds.add(rawDeckId)) return@forEachIndexed
                 val deck = Deck(
                     id = rawDeckId,
                     subjectId = subject.id,
-                    name = optString(deckObj, "name").ifBlank { "新規デッキ" },
-                    splitSize = optInt(deckObj, "splitSize") ?: 50,
-                    autoContinue = optBoolean(deckObj, "autoContinue") ?: false,
-                    shuffleMode = optBoolean(deckObj, "shuffleMode") ?: false,
+                    name = deckObj.optNonBlankString("name") ?: "新規デッキ",
+                    splitSize = deckObj.optIntOrNull("splitSize") ?: 50,
+                    autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: false,
+                    shuffleMode = deckObj.optBooleanOrNull("shuffleMode") ?: false,
                     studyDirection = parseStudyDirection(deckObj),
-                    autoSpeak = optBoolean(deckObj, "autoSpeak") ?: false,
-                    speechRate = optFloat(deckObj, "speechRate") ?: 1.0f,
-                    sortOrder = optInt(deckObj, "sortOrder") ?: deckIndex,
-                    createdAt = optLong(deckObj, "createdAt")?.takeIf { it > 0L } ?: now,
+                    autoSpeak = deckObj.optBooleanOrNull("autoSpeak") ?: false,
+                    speechRate = deckObj.optFloatOrNull("speechRate") ?: 1.0f,
+                    sortOrder = deckObj.optIntOrNull("sortOrder") ?: deckIndex,
+                    createdAt = deckObj.optLongOrNull("createdAt")?.takeIf { it > 0L } ?: now,
                 )
                 decks.add(deck)
 
-                val cardsArray = deckObj["cards"]?.jsonArray ?: JsonArray(emptyList())
+                val cardsArray = deckObj.optArrayOrNull("cards") ?: JsonArray(emptyList())
                 val rawCardsForDeck = mutableListOf<Pair<Int?, Card>>()
                 cardsArray.forEach { cardElem ->
-                    val cardObj = cardElem.jsonObject
+                    val cardObj = cardElem as? JsonObject ?: return@forEach
                     val term = extractCardField(cardObj, "term", "front")
                     val description = extractCardField(cardObj, "description", "back")
                     if (term.isBlank() && description.isBlank()) return@forEach
-                    val rawCardId = optString(cardObj, "id").ifBlank { UUID.randomUUID().toString() }
+                    val rawCardId = cardObj.optNonBlankString("id") ?: UUID.randomUUID().toString()
                     if (!seenCardIds.add(rawCardId)) return@forEach
-                    val explicitOrder = optInt(cardObj, "orderIndex")
+                    val explicitOrder = cardObj.optIntOrNull("orderIndex")
                     val card = Card(
                         id = rawCardId,
                         deckId = deck.id,
                         term = term,
                         description = description,
-                        userQuestion = optString(cardObj, "userQuestion"),
-                        userSupplement = optString(cardObj, "userSupplement"),
-                        isBookmarked = optBoolean(cardObj, "isBookmarked") ?: false,
+                        userQuestion = cardObj.optNonBlankString("userQuestion") ?: "",
+                        userSupplement = cardObj.optNonBlankString("userSupplement") ?: "",
+                        isBookmarked = cardObj.optBooleanOrNull("isBookmarked") ?: false,
                         orderIndex = explicitOrder ?: rawCardsForDeck.size,
-                        createdAt = optLong(cardObj, "createdAt")?.takeIf { it > 0L } ?: now,
-                        snoozedUntil = optNullableLong(cardObj, "snoozedUntil"),
-                        snoozeLevel = optInt(cardObj, "snoozeLevel") ?: 0,
+                        createdAt = cardObj.optLongOrNull("createdAt")?.takeIf { it > 0L } ?: now,
+                        snoozedUntil = cardObj.optLongOrNull("snoozedUntil"),
+                        snoozeLevel = cardObj.optIntOrNull("snoozeLevel") ?: 0,
                     )
                     rawCardsForDeck.add(explicitOrder to card)
                 }
@@ -401,91 +421,90 @@ class WordsDataImporter(
         val validDeckIds = decks.map { it.id }.toSet()
         val validCardIds = cards.map { it.id }.toSet()
 
-        val sessionsArray = rootObj["studySessions"]?.jsonArray ?: JsonArray(emptyList())
+        val sessionsArray = rootObj.optArrayOrNull("studySessions") ?: JsonArray(emptyList())
         val sessions = sessionsArray.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val deckId = optString(obj, "deckId")
+            val deckId = obj.optNonBlankString("deckId") ?: return@mapNotNull null
             if (deckId !in validDeckIds) return@mapNotNull null
-            val queueIds = obj["queueCardIds"]?.jsonArray?.mapNotNull {
-                runCatching { it.jsonPrimitive.content }.getOrNull()
+            val queueIds = obj.optArrayOrNull("queueCardIds")?.mapNotNull {
+                it.asNonNullString()
             }?.filter { it in validCardIds }.orEmpty()
-            val retryIds = obj["retryCardIds"]?.jsonArray?.mapNotNull {
-                runCatching { it.jsonPrimitive.content }.getOrNull()
+            val retryIds = obj.optArrayOrNull("retryCardIds")?.mapNotNull {
+                it.asNonNullString()
             }?.filter { it in validCardIds }.orEmpty()
-            val completedParts = obj["completedPartIndices"]?.jsonArray?.mapNotNull {
-                runCatching { it.jsonPrimitive.intOrNull }.getOrNull()
+            val completedParts = obj.optArrayOrNull("completedPartIndices")?.mapNotNull {
+                it.asNonNullPrimitive()?.intOrNull
             }?.toSet().orEmpty()
             StudySession(
                 deckId = deckId,
-                partIndex = optInt(obj, "partIndex") ?: 0,
-                currentCardIndex = optInt(obj, "currentCardIndex") ?: 0,
+                partIndex = obj.optIntOrNull("partIndex") ?: 0,
+                currentCardIndex = obj.optIntOrNull("currentCardIndex") ?: 0,
                 queueCardIds = queueIds,
                 retryCardIds = retryIds,
-                isCompleted = optBoolean(obj, "isCompleted") ?: false,
-                lastStudiedAt = optLong(obj, "lastStudiedAt")?.takeIf { it > 0L } ?: now,
+                isCompleted = obj.optBooleanOrNull("isCompleted") ?: false,
+                lastStudiedAt = obj.optLongOrNull("lastStudiedAt")?.takeIf { it > 0L } ?: now,
                 completedPartIndices = completedParts,
             )
         }.distinctBy { it.deckId }
 
-        val logsArray = rootObj["cardStudyLogs"]?.jsonArray ?: JsonArray(emptyList())
+        val logsArray = rootObj.optArrayOrNull("cardStudyLogs") ?: JsonArray(emptyList())
         val seenLogIds = mutableSetOf<String>()
         val logs = logsArray.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val cardId = optString(obj, "cardId")
+            val cardId = obj.optNonBlankString("cardId") ?: return@mapNotNull null
             if (cardId !in validCardIds) return@mapNotNull null
-            val logId = optString(obj, "id").ifBlank { UUID.randomUUID().toString() }
+            val logId = obj.optNonBlankString("id") ?: UUID.randomUUID().toString()
             if (!seenLogIds.add(logId)) return@mapNotNull null
             CardStudyLog(
                 id = logId,
                 cardId = cardId,
-                isCorrect = optBoolean(obj, "isCorrect") ?: false,
-                studiedAt = optLong(obj, "studiedAt")?.takeIf { it > 0L } ?: now,
+                isCorrect = obj.optBooleanOrNull("isCorrect") ?: false,
+                studiedAt = obj.optLongOrNull("studiedAt")?.takeIf { it > 0L } ?: now,
             )
         }
 
-        val sugorokuProgress = (rootObj["sugorokuProgress"] as? JsonObject)?.let { obj ->
-            val visited = obj["visitedNodeIds"]?.jsonArray?.mapNotNull {
-                runCatching { it.jsonPrimitive.content }.getOrNull()?.takeIf { id -> id.isNotBlank() }
+        val sugorokuProgress = rootObj.optObjectOrNull("sugorokuProgress")?.let { obj ->
+            val visited = obj.optArrayOrNull("visitedNodeIds")?.mapNotNull {
+                it.asNonNullString()?.takeIf { id -> id.isNotBlank() }
             }?.toSet().orEmpty()
-            val currentStepIndex = optInt(obj, "currentStepIndex") ?: 0
-            val lastCelebratedStepIndex = (optInt(obj, "lastCelebratedStepIndex") ?: currentStepIndex)
+            val currentStepIndex = obj.optIntOrNull("currentStepIndex") ?: 0
+            val lastCelebratedStepIndex = (obj.optIntOrNull("lastCelebratedStepIndex") ?: currentStepIndex)
                 .coerceAtLeast(0)
             SugorokuProgress(
-                id = optString(obj, "id").ifBlank { "default_progress" },
+                id = obj.optNonBlankString("id") ?: "default_progress",
                 currentStepIndex = currentStepIndex,
-                currentProgressInStep = optInt(obj, "currentProgressInStep") ?: 0,
-                targetQuestionsPerStep = (optInt(obj, "targetQuestionsPerStep") ?: 1).coerceAtLeast(1),
-                totalQuestionsAnswered = optInt(obj, "totalQuestionsAnswered") ?: 0,
-                totalDistanceMeters = optFloat(obj, "totalDistanceMeters") ?: 0.0f,
+                currentProgressInStep = obj.optIntOrNull("currentProgressInStep") ?: 0,
+                targetQuestionsPerStep = (obj.optIntOrNull("targetQuestionsPerStep") ?: 1).coerceAtLeast(1),
+                totalQuestionsAnswered = obj.optIntOrNull("totalQuestionsAnswered") ?: 0,
+                totalDistanceMeters = obj.optFloatOrNull("totalDistanceMeters") ?: 0.0f,
                 visitedNodeIds = visited.ifEmpty { setOf("hakodateyama") },
-                updatedAt = optLong(obj, "updatedAt")?.takeIf { it > 0L } ?: now,
+                updatedAt = obj.optLongOrNull("updatedAt")?.takeIf { it > 0L } ?: now,
                 lastCelebratedStepIndex = lastCelebratedStepIndex,
             )
         }
 
-        val hasArticlesField = rootObj.containsKey("sourceArticles")
-        val articlesArray = rootObj["sourceArticles"]?.jsonArray ?: JsonArray(emptyList())
+        val articlesArray = rootObj.optArrayOrNull("sourceArticles") ?: JsonArray(emptyList())
         val seenArticleIds = mutableSetOf<String>()
         val articles = articlesArray.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val articleId = optString(obj, "id").ifBlank { UUID.randomUUID().toString() }
+            val articleId = obj.optNonBlankString("id") ?: UUID.randomUUID().toString()
             if (!seenArticleIds.add(articleId)) return@mapNotNull null
-            val statusStr = optString(obj, "status")
+            val statusStr = obj.optNonBlankString("status") ?: ""
             val status = runCatching { ArticleStatus.valueOf(statusStr) }.getOrDefault(ArticleStatus.PENDING)
-            val completedSections = obj["completedSectionIndices"]?.jsonArray?.mapNotNull {
-                runCatching { it.jsonPrimitive.intOrNull }.getOrNull()
+            val completedSections = obj.optArrayOrNull("completedSectionIndices")?.mapNotNull {
+                it.asNonNullPrimitive()?.intOrNull
             }?.filter { it >= 0 }?.toSet().orEmpty()
-            val rawTargetDeckId = optNullableString(obj, "targetDeckId")
-            val rawExtractionMode = optNullableString(obj, "extractionMode")
+            val rawTargetDeckId = obj.optNonBlankString("targetDeckId")
+            val rawExtractionMode = obj.optNonBlankString("extractionMode")
             SourceArticle(
                 id = articleId,
-                url = optString(obj, "url"),
-                title = optString(obj, "title"),
-                domain = optString(obj, "domain"),
-                extractedText = optString(obj, "extractedText"),
+                url = obj.optNonBlankString("url") ?: "",
+                title = obj.optNonBlankString("title") ?: "",
+                domain = obj.optNonBlankString("domain") ?: "",
+                extractedText = obj.optNonBlankString("extractedText") ?: "",
                 status = status,
-                createdAt = optLong(obj, "createdAt")?.takeIf { it > 0L } ?: now,
-                generatedCardCount = optInt(obj, "generatedCardCount") ?: 0,
+                createdAt = obj.optLongOrNull("createdAt")?.takeIf { it > 0L } ?: now,
+                generatedCardCount = obj.optIntOrNull("generatedCardCount") ?: 0,
                 completedSectionIndices = completedSections,
                 targetDeckId = rawTargetDeckId?.takeIf { it in validDeckIds },
                 extractionMode = rawExtractionMode?.let { modeName ->
@@ -504,9 +523,10 @@ class WordsDataImporter(
             sourceArticles = articles,
         )
         repository.restoreSnapshot(snapshot)
-        if (hasArticlesField && sourceArticleRepository != null) {
-            sourceArticleRepository.replaceAllArticles(articles)
+        if (!repository.restoresSourceArticlesAtomically) {
+            sourceArticleRepository?.replaceAllArticles(articles)
         }
+        draftStore?.clearDraft()
 
         val regularDecksCount = decks.count { deck ->
             !deck.id.startsWith("bookmark_") &&
@@ -520,56 +540,21 @@ class WordsDataImporter(
             isFullRestore = true,
             studySessionsCount = sessions.size,
             studyLogsCount = logs.size,
-            sourceArticlesCount = if (hasArticlesField) articles.size else 0,
+            sourceArticlesCount = articles.size,
         )
-    }
-
-    private fun optString(obj: JsonObject, key: String): String =
-        optNullableString(obj, key) ?: ""
-
-    private fun optNullableString(obj: JsonObject, key: String): String? {
-        val elem = obj[key] ?: return null
-        if (elem is JsonNull) return null
-        return runCatching { elem.jsonPrimitive.content }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun optInt(obj: JsonObject, key: String): Int? {
-        val elem = obj[key] ?: return null
-        if (elem is JsonNull) return null
-        return runCatching { elem.jsonPrimitive.intOrNull }.getOrNull()
-    }
-
-    private fun optLong(obj: JsonObject, key: String): Long? {
-        val elem = obj[key] ?: return null
-        if (elem is JsonNull) return null
-        return runCatching { elem.jsonPrimitive.longOrNull }.getOrNull()
-    }
-
-    private fun optNullableLong(obj: JsonObject, key: String): Long? = optLong(obj, key)
-
-    private fun optFloat(obj: JsonObject, key: String): Float? {
-        val elem = obj[key] ?: return null
-        if (elem is JsonNull) return null
-        return runCatching { elem.jsonPrimitive.floatOrNull }.getOrNull()
-    }
-
-    private fun optBoolean(obj: JsonObject, key: String): Boolean? {
-        val elem = obj[key] ?: return null
-        if (elem is JsonNull) return null
-        return runCatching { elem.jsonPrimitive.booleanOrNull }.getOrNull()
     }
 
     private fun extractCardField(cardObj: JsonObject, vararg keys: String): String =
         keys.firstNotNullOfOrNull { key ->
-            runCatching { cardObj[key]?.jsonPrimitive?.content }.getOrNull()
+            cardObj.optStringOrNull(key)?.takeIf { it.isNotEmpty() }
         } ?: ""
 
     private fun parseStudyDirection(obj: JsonObject?): StudyDirection {
-        val raw = runCatching { obj?.get("studyDirection")?.jsonPrimitive?.content?.trim() }.getOrNull()
+        val raw = obj?.optNonBlankString("studyDirection")?.trim()
         if (!raw.isNullOrBlank()) {
             StudyDirection.entries.find { it.name.equals(raw, ignoreCase = true) }?.let { return it }
         }
-        val reverseMode = runCatching { obj?.get("reverseMode")?.jsonPrimitive?.booleanOrNull }.getOrNull() ?: false
+        val reverseMode = obj?.optBooleanOrNull("reverseMode") ?: false
         return if (reverseMode) StudyDirection.DESCRIPTION_TO_TERM else StudyDirection.TERM_TO_DESCRIPTION
     }
 
@@ -586,17 +571,15 @@ class WordsDataImporter(
         return newSubject
     }
 
-    private fun extractElmBookTitle(bookHeadElem: JsonElement?): String {
-        if (bookHeadElem == null) return "単語帳"
-        return when (bookHeadElem) {
-            is JsonObject -> {
-                val title = bookHeadElem["title"]?.jsonPrimitive?.content
-                cleanDeckTitle(title ?: "単語帳")
-            }
-            else -> {
-                val text = bookHeadElem.jsonPrimitive.content
-                if (text == "Bookmark") "ブックマーク帳" else cleanDeckTitle(text)
-            }
+    private fun extractElmBookTitle(bookHeadElem: JsonElement?): String = when (bookHeadElem) {
+        null, is JsonNull -> "単語帳"
+        is JsonObject -> {
+            val title = bookHeadElem.optNonBlankString("title")
+            cleanDeckTitle(title ?: "単語帳")
+        }
+        else -> {
+            val text = bookHeadElem.asNonNullString()?.takeIf { it.isNotBlank() } ?: return "単語帳"
+            if (text == "Bookmark") "ブックマーク帳" else cleanDeckTitle(text)
         }
     }
 

@@ -13,6 +13,7 @@ import com.aidomari.app.domain.model.SugorokuProgress
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
+import com.aidomari.app.domain.util.escapeSqlLikePattern
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -95,9 +96,9 @@ class DesktopWordsRepository(
             """
             SELECT * FROM decks
             WHERE subject_id = ?
-              AND id NOT LIKE 'bookmark_%'
-              AND id NOT LIKE 'random_%'
-              AND id NOT LIKE 'past_%'
+              AND id NOT LIKE 'bookmark\_%' ESCAPE '\'
+              AND id NOT LIKE 'random\_%' ESCAPE '\'
+              AND id NOT LIKE 'past\_%' ESCAPE '\'
             ORDER BY sort_order ASC, created_at ASC
             """.trimIndent(),
         ).use { ps ->
@@ -278,16 +279,16 @@ class DesktopWordsRepository(
     }
 
     override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> = db.read { conn ->
-        val pattern = "%$query%"
+        val pattern = "%${escapeSqlLikePattern(query)}%"
         conn.prepareStatement(
             """
             SELECT cards.* FROM cards
             INNER JOIN decks ON cards.deck_id = decks.id
             WHERE decks.subject_id = ? AND (
-                cards.front LIKE ?
-                OR cards.back LIKE ?
-                OR cards.user_question LIKE ?
-                OR cards.user_supplement LIKE ?
+                cards.front LIKE ? ESCAPE '\'
+                OR cards.back LIKE ? ESCAPE '\'
+                OR cards.user_question LIKE ? ESCAPE '\'
+                OR cards.user_supplement LIKE ? ESCAPE '\'
             )
             ORDER BY cards.front ASC
             """.trimIndent(),
@@ -633,13 +634,14 @@ class DesktopWordsRepository(
         conn.prepareStatement(
             """
             SELECT l.* FROM card_study_logs l
-            INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
-                FROM card_study_logs
-                GROUP BY card_id
-            ) latest ON l.card_id = latest.card_id AND l.studied_at = latest.max_studied_at
             INNER JOIN cards c ON c.id = l.card_id
             WHERE c.deck_id = ?
+              AND l.id = (
+                  SELECT l2.id FROM card_study_logs l2
+                  WHERE l2.card_id = l.card_id
+                  ORDER BY l2.studied_at DESC, l2.id DESC
+                  LIMIT 1
+              )
             """.trimIndent(),
         ).use { ps ->
             ps.setString(1, deckId)
@@ -949,6 +951,9 @@ class DesktopWordsRepository(
         )
     }
 
+    override val restoresSourceArticlesAtomically: Boolean
+        get() = true
+
     override suspend fun restoreSnapshot(snapshot: DatabaseBackupSnapshot) {
         db.write { conn ->
             conn.createStatement().use { stmt ->
@@ -1059,6 +1064,8 @@ class DesktopWordsRepository(
             snapshot.sugorokuProgress?.let { progress ->
                 upsertSugorokuProgress(conn, progress)
             }
+
+            replaceAllSourceArticles(conn, snapshot.sourceArticles)
         }
     }
 

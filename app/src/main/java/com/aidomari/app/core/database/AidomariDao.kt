@@ -11,10 +11,12 @@ import com.aidomari.app.core.database.entity.CardStudyLogEntity
 import com.aidomari.app.core.database.entity.CardWithLatestStudiedAt
 import com.aidomari.app.core.database.entity.DeckEntity
 import com.aidomari.app.core.database.entity.DeckWithCards
+import com.aidomari.app.core.database.entity.SourceArticleEntity
 import com.aidomari.app.core.database.entity.StudySessionEntity
 import com.aidomari.app.core.database.entity.SubjectEntity
 import com.aidomari.app.core.database.entity.SubjectWithDecks
 import com.aidomari.app.core.database.entity.SugorokuProgressEntity
+import com.aidomari.app.domain.util.escapeSqlLikePattern
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -47,7 +49,16 @@ interface AidomariDao {
     suspend fun deleteSubjectById(id: String)
 
     // --- Deck Operations ---
-    @Query("SELECT * FROM decks WHERE subject_id = :subjectId AND id NOT LIKE 'bookmark_%' AND id NOT LIKE 'random_%' AND id NOT LIKE 'past_%' ORDER BY sort_order ASC, created_at ASC")
+    @Query(
+        """
+        SELECT * FROM decks
+        WHERE subject_id = :subjectId
+          AND id NOT LIKE 'bookmark\_%' ESCAPE '\'
+          AND id NOT LIKE 'random\_%' ESCAPE '\'
+          AND id NOT LIKE 'past\_%' ESCAPE '\'
+        ORDER BY sort_order ASC, created_at ASC
+        """,
+    )
     fun getDecksBySubject(subjectId: String): Flow<List<DeckEntity>>
 
     @Query("SELECT * FROM decks WHERE id = :id")
@@ -116,15 +127,18 @@ interface AidomariDao {
         SELECT cards.* FROM cards
         INNER JOIN decks ON cards.deck_id = decks.id
         WHERE decks.subject_id = :subjectId AND (
-            cards.front LIKE '%' || :query || '%'
-            OR cards.back LIKE '%' || :query || '%'
-            OR cards.user_question LIKE '%' || :query || '%'
-            OR cards.user_supplement LIKE '%' || :query || '%'
+            cards.front LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+            OR cards.back LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+            OR cards.user_question LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+            OR cards.user_supplement LIKE '%' || :escapedQuery || '%' ESCAPE '\'
         )
         ORDER BY cards.front ASC
         """,
     )
-    suspend fun searchCardsInSubject(subjectId: String, query: String): List<CardEntity>
+    suspend fun searchCardsInSubjectEscaped(subjectId: String, escapedQuery: String): List<CardEntity>
+
+    suspend fun searchCardsInSubject(subjectId: String, query: String): List<CardEntity> =
+        searchCardsInSubjectEscaped(subjectId, escapeSqlLikePattern(query))
 
     @Query(
         """
@@ -252,13 +266,14 @@ interface AidomariDao {
     @Query(
         """
         SELECT l.* FROM card_study_logs l
-        INNER JOIN (
-            SELECT card_id, MAX(studied_at) as max_studied_at
-            FROM card_study_logs
-            GROUP BY card_id
-        ) latest ON l.card_id = latest.card_id AND l.studied_at = latest.max_studied_at
         INNER JOIN cards c ON c.id = l.card_id
         WHERE c.deck_id = :deckId
+          AND l.id = (
+              SELECT l2.id FROM card_study_logs l2
+              WHERE l2.card_id = l.card_id
+              ORDER BY l2.studied_at DESC, l2.id DESC
+              LIMIT 1
+          )
         """,
     )
     fun getLatestLogsForDeck(deckId: String): Flow<List<CardStudyLogEntity>>
@@ -266,13 +281,14 @@ interface AidomariDao {
     @Query(
         """
         SELECT l.* FROM card_study_logs l
-        INNER JOIN (
-            SELECT card_id, MAX(studied_at) as max_studied_at
-            FROM card_study_logs
-            GROUP BY card_id
-        ) latest ON l.card_id = latest.card_id AND l.studied_at = latest.max_studied_at
         INNER JOIN cards c ON c.id = l.card_id
         WHERE c.deck_id = :deckId
+          AND l.id = (
+              SELECT l2.id FROM card_study_logs l2
+              WHERE l2.card_id = l.card_id
+              ORDER BY l2.studied_at DESC, l2.id DESC
+              LIMIT 1
+          )
         """,
     )
     suspend fun getLatestLogsForDeckSync(deckId: String): List<CardStudyLogEntity>
@@ -438,6 +454,12 @@ interface AidomariDao {
     @Query("DELETE FROM sugoroku_progress")
     suspend fun deleteAllSugorokuProgress()
 
+    @Query("DELETE FROM source_articles")
+    suspend fun deleteAllSourceArticles()
+
+    @Upsert
+    suspend fun insertSourceArticles(articles: List<SourceArticleEntity>)
+
     @Transaction
     suspend fun replaceFullSnapshot(
         subjects: List<SubjectEntity>,
@@ -446,6 +468,7 @@ interface AidomariDao {
         sessions: List<StudySessionEntity>,
         logs: List<CardStudyLogEntity>,
         sugorokuProgress: SugorokuProgressEntity?,
+        sourceArticles: List<SourceArticleEntity>? = null,
     ) {
         deleteAllStudyLogs()
         deleteAllSessions()
@@ -453,6 +476,9 @@ interface AidomariDao {
         deleteAllDecks()
         deleteAllSubjects()
         deleteAllSugorokuProgress()
+        if (sourceArticles != null) {
+            deleteAllSourceArticles()
+        }
 
         if (subjects.isNotEmpty()) insertSubjects(subjects)
         if (decks.isNotEmpty()) insertDecks(decks)
@@ -460,5 +486,6 @@ interface AidomariDao {
         if (sessions.isNotEmpty()) insertSessions(sessions)
         if (logs.isNotEmpty()) insertStudyLogs(logs)
         if (sugorokuProgress != null) saveSugorokuProgress(sugorokuProgress)
+        if (!sourceArticles.isNullOrEmpty()) insertSourceArticles(sourceArticles)
     }
 }

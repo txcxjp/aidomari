@@ -4,6 +4,7 @@ import android.content.Context
 import com.aidomari.app.core.database.entity.CardEntity
 import com.aidomari.app.core.database.entity.CardStudyLogEntity
 import com.aidomari.app.core.database.entity.DeckEntity
+import com.aidomari.app.core.database.entity.SourceArticleEntity
 import com.aidomari.app.core.database.entity.StudySessionEntity
 import com.aidomari.app.core.database.entity.SubjectEntity
 import com.aidomari.app.core.database.entity.SugorokuProgressEntity
@@ -510,6 +511,9 @@ class WordsRepositoryImpl(
         studiedAt = studiedAt,
     )
 
+    override val restoresSourceArticlesAtomically: Boolean
+        get() = true
+
     override suspend fun exportSnapshot(): DatabaseBackupSnapshot = DatabaseBackupSnapshot(
         subjects = dao.getAllSubjectsSync().map { it.toDomain() },
         decks = dao.getAllDecksSync().map { it.toDomain() },
@@ -527,6 +531,7 @@ class WordsRepositoryImpl(
             sessions = snapshot.studySessions.map { it.toEntity() },
             logs = snapshot.cardStudyLogs.map { it.toEntity() },
             sugorokuProgress = snapshot.sugorokuProgress?.let { SugorokuProgressEntity.fromDomain(it) },
+            sourceArticles = snapshot.sourceArticles.map { SourceArticleEntity.fromDomain(it) },
         )
     }
 }

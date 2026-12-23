@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.net.URI
+import java.sql.Connection
 import java.sql.ResultSet
 import java.util.UUID
 
@@ -233,43 +234,7 @@ class DesktopSourceArticleRepository(
 
     override suspend fun replaceAllArticles(articles: List<SourceArticle>) {
         db.write { conn ->
-            conn.createStatement().use { stmt ->
-                stmt.execute("DELETE FROM source_articles")
-            }
-            if (articles.isNotEmpty()) {
-                conn.prepareStatement(
-                    """
-                    INSERT INTO source_articles (
-                        id, url, title, domain, extracted_text, status, created_at,
-                        generated_card_count, completed_section_indices, target_deck_id, extraction_mode
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """.trimIndent(),
-                ).use { ps ->
-                    for (article in articles) {
-                        ps.setString(1, article.id)
-                        ps.setString(2, article.url)
-                        ps.setString(3, article.title)
-                        ps.setString(4, article.domain)
-                        ps.setString(5, article.extractedText)
-                        ps.setString(6, article.status.name)
-                        ps.setLong(7, article.createdAt)
-                        ps.setInt(8, article.generatedCardCount)
-                        ps.setString(9, SourceArticle.encodeCompletedSectionIndices(article.completedSectionIndices))
-                        if (article.targetDeckId != null) {
-                            ps.setString(10, article.targetDeckId)
-                        } else {
-                            ps.setNull(10, java.sql.Types.VARCHAR)
-                        }
-                        if (article.extractionMode != null) {
-                            ps.setString(11, article.extractionMode!!.name)
-                        } else {
-                            ps.setNull(11, java.sql.Types.VARCHAR)
-                        }
-                        ps.executeUpdate()
-                    }
-                }
-            }
+            replaceAllSourceArticles(conn, articles)
         }
     }
 
@@ -347,4 +312,44 @@ class DesktopSourceArticleRepository(
             runCatching { CardExtractionMode.valueOf(raw) }.getOrNull()
         },
     )
+}
+
+internal fun replaceAllSourceArticles(conn: Connection, articles: List<SourceArticle>) {
+    conn.createStatement().use { stmt ->
+        stmt.execute("DELETE FROM source_articles")
+    }
+    if (articles.isEmpty()) return
+
+    conn.prepareStatement(
+        """
+        INSERT INTO source_articles (
+            id, url, title, domain, extracted_text, status, created_at,
+            generated_card_count, completed_section_indices, target_deck_id, extraction_mode
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """.trimIndent(),
+    ).use { ps ->
+        for (article in articles) {
+            ps.setString(1, article.id)
+            ps.setString(2, article.url)
+            ps.setString(3, article.title)
+            ps.setString(4, article.domain)
+            ps.setString(5, article.extractedText)
+            ps.setString(6, article.status.name)
+            ps.setLong(7, article.createdAt)
+            ps.setInt(8, article.generatedCardCount)
+            ps.setString(9, SourceArticle.encodeCompletedSectionIndices(article.completedSectionIndices))
+            if (article.targetDeckId != null) {
+                ps.setString(10, article.targetDeckId)
+            } else {
+                ps.setNull(10, java.sql.Types.VARCHAR)
+            }
+            if (article.extractionMode != null) {
+                ps.setString(11, article.extractionMode!!.name)
+            } else {
+                ps.setNull(11, java.sql.Types.VARCHAR)
+            }
+            ps.executeUpdate()
+        }
+    }
 }

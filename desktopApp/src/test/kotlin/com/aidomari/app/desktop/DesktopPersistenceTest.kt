@@ -77,6 +77,14 @@ class DesktopPersistenceTest {
         DesktopDatabase(databaseFile = seededFile, seedSampleDataIfEmpty = true).use { reopened ->
             val repo = DesktopWordsRepository(reopened)
             assertEquals(1, repo.getAllSubjects().first().size)
+            repo.deleteSubject(repo.getAllSubjects().first().single().id)
+            assertTrue(repo.getAllSubjects().first().isEmpty())
+        }
+
+        // Reopening after user intentionally deletes all subjects does NOT resurrect sample rows
+        DesktopDatabase(databaseFile = seededFile, seedSampleDataIfEmpty = true).use { reopenedAfterDelete ->
+            val repo = DesktopWordsRepository(reopenedAfterDelete)
+            assertTrue(repo.getAllSubjects().first().isEmpty())
         }
     }
 
@@ -394,5 +402,91 @@ class DesktopPersistenceTest {
             assertEquals(3, saved.lastCelebratedStepIndex)
             assertEquals(setOf("hakodateyama"), saved.visitedNodeIds)
         }
+    }
+
+    @Test
+    fun desktopSql_escapesLikeWildcardsAndTieBreaksLatestLogs() = runTest {
+        val subject = Subject(id = "sub-sql", name = "SQLテスト")
+        wordsRepo.saveSubject(subject)
+
+        val normalPastHyphenDeck = Deck(id = "past-1", subjectId = subject.id, name = "past-1通常デッキ")
+        val normalRandomHyphenDeck = Deck(id = "random-1", subjectId = subject.id, name = "random-1通常デッキ")
+        val virtualPastDeck = Deck(id = "past_TODAY_sub-sql", subjectId = subject.id, name = "仮想過去デッキ")
+        val virtualBookmarkDeck = Deck(id = "bookmark_sub-sql", subjectId = subject.id, name = "仮想ブクマ")
+        wordsRepo.saveDeck(normalPastHyphenDeck)
+        wordsRepo.saveDeck(normalRandomHyphenDeck)
+        wordsRepo.saveDeck(virtualPastDeck)
+        wordsRepo.saveDeck(virtualBookmarkDeck)
+
+        val visibleDeckIds = wordsRepo.getDecksBySubject(subject.id).first().map { it.id }.toSet()
+        assertEquals(setOf("past-1", "random-1"), visibleDeckIds)
+
+        wordsRepo.saveCards(
+            listOf(
+                Card(id = "c-pct", deckId = "past-1", term = "50%割引", description = "discount"),
+                Card(id = "c-500", deckId = "past-1", term = "500円", description = "yen"),
+                Card(id = "c-under", deckId = "past-1", term = "node_1", description = "underscore"),
+                Card(id = "c-plain", deckId = "past-1", term = "nodeX1", description = "no underscore"),
+                Card(id = "c-slash", deckId = "past-1", term = """a\b""", description = "backslash"),
+            ),
+        )
+
+        assertEquals(listOf("c-pct"), wordsRepo.searchCardsInSubject(subject.id, "%").map { it.id })
+        assertEquals(listOf("c-under"), wordsRepo.searchCardsInSubject(subject.id, "_").map { it.id })
+        assertEquals(listOf("c-slash"), wordsRepo.searchCardsInSubject(subject.id, """\""").map { it.id })
+
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at) VALUES (?, ?, ?, ?)",
+            ).use { ps ->
+                ps.setString(1, "log-tie-a")
+                ps.setString(2, "c-pct")
+                ps.setInt(3, 0)
+                ps.setLong(4, 5000L)
+                ps.executeUpdate()
+
+                ps.setString(1, "log-tie-b")
+                ps.setString(2, "c-pct")
+                ps.setInt(3, 1)
+                ps.setLong(4, 5000L)
+                ps.executeUpdate()
+            }
+        }
+        val latestLogs = wordsRepo.getLatestLogsForDeckSync("past-1")
+        assertEquals(1, latestLogs.size)
+        assertEquals("log-tie-b", latestLogs.single().id)
+    }
+
+    @Test
+    fun restoreSnapshot_replacesSourceArticlesAtomicallyInsideTransaction() = runTest {
+        articleRepo.ingestArticle("https://old.example.com", "古い記事", "古い本文").getOrThrow()
+        assertEquals(1, articleRepo.getAllArticlesSync().size)
+
+        wordsRepo.restoreSnapshot(
+            com.aidomari.app.domain.model.DatabaseBackupSnapshot(
+                subjects = emptyList(),
+                decks = emptyList(),
+                cards = emptyList(),
+                sourceArticles = emptyList(),
+            ),
+        )
+        assertTrue(articleRepo.getAllArticlesSync().isEmpty())
+    }
+
+    @Test
+    fun ingestCommandLineFiles_sameFilenameDifferentDirs_preservesBothArticles() = runTest {
+        val dirA = tempFolder.newFolder("cli-a")
+        val dirB = tempFolder.newFolder("cli-b")
+        val fileA = File(dirA, "memo.md").apply { writeText("# ノートA\n内容A") }
+        val fileB = File(dirB, "memo.md").apply { writeText("# ノートB\n内容B") }
+
+        val imported = ingestCommandLineFiles(
+            args = arrayOf(fileA.absolutePath, fileB.absolutePath),
+            repository = articleRepo,
+        )
+        assertTrue(imported)
+        val saved = articleRepo.getAllArticlesSync()
+        assertEquals(2, saved.size)
+        assertEquals(setOf("ノートA", "ノートB"), saved.map { it.title }.toSet())
     }
 }

@@ -140,6 +140,14 @@ interface WordsRepository {
         }
     }
 
+    /**
+     * Whether [restoreSnapshot] atomically replaces `sourceArticles` inside the same database
+     * transaction. When `false` (for example in split in-memory test fakes), importers fall back
+     * to [SourceArticleRepository.replaceAllArticles].
+     */
+    val restoresSourceArticlesAtomically: Boolean
+        get() = false
+
     // Full DB Backup / Restore (v2)
     suspend fun exportSnapshot(): DatabaseBackupSnapshot {
         val subjects = getAllSubjects().first()

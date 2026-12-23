@@ -677,4 +677,53 @@ class AidomariDaoTest {
             context.getDatabasePath(dbName).delete()
         }
     }
+
+    @Test
+    fun getDecksBySubject_andSearchCards_escapeLikeWildcards() = runBlocking {
+        val subject = SubjectEntity(id = "sub-like", name = "SQLテスト")
+        dao.insertSubject(subject)
+
+        val pastHyphenDeck = DeckEntity(id = "past-1", subjectId = subject.id, name = "past-1通常デッキ")
+        val randomHyphenDeck = DeckEntity(id = "random-custom", subjectId = subject.id, name = "random-custom通常デッキ")
+        val virtualPast = DeckEntity(id = "past_TODAY_sub-like", subjectId = subject.id, name = "仮想過去")
+        val virtualBookmark = DeckEntity(id = "bookmark_sub-like", subjectId = subject.id, name = "仮想ブクマ")
+        dao.insertDecks(listOf(pastHyphenDeck, randomHyphenDeck, virtualPast, virtualBookmark))
+
+        val visibleIds = dao.getDecksBySubject(subject.id).first().map { it.id }.toSet()
+        assertEquals(setOf("past-1", "random-custom"), visibleIds)
+
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "c-pct", deckId = "past-1", term = "50%還元", description = "discount"),
+                CardEntity(id = "c-500", deckId = "past-1", term = "500円", description = "yen"),
+                CardEntity(id = "c-under", deckId = "past-1", term = "node_1", description = "underscore"),
+                CardEntity(id = "c-plain", deckId = "past-1", term = "nodeX1", description = "plain"),
+                CardEntity(id = "c-slash", deckId = "past-1", term = """a\b""", description = "slash"),
+            ),
+        )
+
+        assertEquals(listOf("c-pct"), dao.searchCardsInSubject(subject.id, "%").map { it.id })
+        assertEquals(listOf("c-under"), dao.searchCardsInSubject(subject.id, "_").map { it.id })
+        assertEquals(listOf("c-slash"), dao.searchCardsInSubject(subject.id, """\""").map { it.id })
+    }
+
+    @Test
+    fun getLatestLogsForDeck_whenSameTimestampTie_returnsOneLogPerCard() = runBlocking {
+        val subject = SubjectEntity(id = "sub-tie", name = "タイテスト")
+        val deck = DeckEntity(id = "deck-tie", subjectId = subject.id, name = "デッキ")
+        val card = CardEntity(id = "card-tie", deckId = deck.id, term = "apple", description = "りんご")
+        dao.insertSubject(subject)
+        dao.insertDeck(deck)
+        dao.insertCard(card)
+
+        dao.insertStudyLog(CardStudyLogEntity(id = "log-a", cardId = card.id, isCorrect = false, studiedAt = 5000L))
+        dao.insertStudyLog(CardStudyLogEntity(id = "log-b", cardId = card.id, isCorrect = true, studiedAt = 5000L))
+
+        val syncLogs = dao.getLatestLogsForDeckSync(deck.id)
+        val flowLogs = dao.getLatestLogsForDeck(deck.id).first()
+        assertEquals(1, syncLogs.size)
+        assertEquals(1, flowLogs.size)
+        assertEquals("log-b", syncLogs.single().id)
+        assertEquals("log-b", flowLogs.single().id)
+    }
 }

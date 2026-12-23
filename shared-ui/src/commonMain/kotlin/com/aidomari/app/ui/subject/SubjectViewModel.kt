@@ -2,6 +2,7 @@ package com.aidomari.app.ui.subject
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.core.importer.ImportSummary
 import com.aidomari.app.core.importer.WordsDataExporter
 import com.aidomari.app.core.importer.WordsDataImporter
@@ -21,10 +22,11 @@ class SubjectViewModel(
     importer: WordsDataImporter? = null,
     exporter: WordsDataExporter? = null,
     private val sourceArticleRepository: SourceArticleRepository? = null,
+    draftStore: CardGenerationDraftStore? = null,
 ) : ViewModel() {
 
     private val resolvedImporter: WordsDataImporter =
-        importer ?: WordsDataImporter(repository, sourceArticleRepository)
+        importer ?: WordsDataImporter(repository, sourceArticleRepository, draftStore = draftStore)
     private val resolvedExporter: WordsDataExporter =
         exporter ?: WordsDataExporter(repository, sourceArticleRepository)
 

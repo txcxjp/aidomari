@@ -241,4 +241,30 @@ class WordsRepositoryImplTest {
 
         assertEquals(before, after, 0.001f)
     }
+
+    @Test
+    fun restoreSnapshot_atomicallyReplacesSourceArticlesInSingleTransaction() = runBlocking {
+        val articleDao = db.sourceArticleDao()
+        articleDao.insertOrUpdateArticle(
+            com.aidomari.app.core.database.entity.SourceArticleEntity(
+                id = "old-art",
+                url = "https://old.example.com",
+                title = "古い記事",
+                domain = "old.example.com",
+                extractedText = "本文",
+                status = com.aidomari.app.domain.model.article.ArticleStatus.PENDING.name,
+            ),
+        )
+        assertEquals(1, articleDao.getAllArticlesSync().size)
+
+        repository.restoreSnapshot(
+            com.aidomari.app.domain.model.DatabaseBackupSnapshot(
+                subjects = emptyList(),
+                decks = emptyList(),
+                cards = emptyList(),
+                sourceArticles = emptyList(),
+            ),
+        )
+        assertTrue(articleDao.getAllArticlesSync().isEmpty())
+    }
 }

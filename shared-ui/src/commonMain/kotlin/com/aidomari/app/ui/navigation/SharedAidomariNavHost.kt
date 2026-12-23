@@ -20,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.aidomari.app.AidomariVersion
+import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiConfigStore
@@ -65,6 +66,7 @@ fun SharedAidomariNavHost(
     sourceArticleRepository: SourceArticleRepository? = null,
     browsingDigestViewModel: BrowsingDigestViewModel? = null,
     noticeStore: AppNoticeStore? = null,
+    draftStore: CardGenerationDraftStore? = null,
     geminiApiClient: GeminiApiClient = GeminiApiClientImpl(),
     initialRoute: String? = null,
     onInitialRouteHandled: () -> Unit = {},
@@ -127,7 +129,11 @@ fun SharedAidomariNavHost(
                 viewModelStoreOwner = backStackEntry,
                 key = AidomariRoutes.SUBJECTS,
             ) {
-                SubjectViewModel(repository, sourceArticleRepository = sourceArticleRepository)
+                SubjectViewModel(
+                    repository = repository,
+                    sourceArticleRepository = sourceArticleRepository,
+                    draftStore = draftStore,
+                )
             }
             SharedSubjectListScreen(
                 viewModel = subjectViewModel,
@@ -191,6 +197,7 @@ fun SharedAidomariNavHost(
                     geminiApiClient = geminiApiClient,
                     geminiPreferences = geminiConfigStore,
                     appNoticeStore = resolvedNoticeStore,
+                    draftStore = draftStore,
                 )
             }
             BrowsingDigestScreen(

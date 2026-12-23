@@ -1,5 +1,6 @@
 package com.aidomari.app.core.importer
 
+import com.aidomari.app.core.ai.CardGenerationDraft
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
@@ -294,6 +295,92 @@ class WordsDataExporterTest {
         assertEquals(setOf("l1", "l2"), fakeRepository.studyLogs.map { it.id }.toSet())
         assertEquals(listOf("c1"), fakeRepository.sessions["deck-1"]?.queueCardIds)
         assertFalse(fakeRepository.sessions.containsKey("deck-2-deleted"))
+    }
+
+    @Test
+    fun importJson_v2WithoutSourceArticlesOrWithNullArrays_clearsExistingArticlesAndDraft() = runBlocking {
+        fakeArticleRepository.articles.add(
+            SourceArticle(
+                id = "stale-article",
+                url = "https://stale.example.com",
+                title = "古い記事",
+                domain = "stale.example.com",
+                extractedText = "残ってはいけない記事",
+            ),
+        )
+        val fakeDraftStore = com.aidomari.app.core.ai.FileCardGenerationDraftStore().apply {
+            saveDraft(
+                CardGenerationDraft(
+                    articleId = "stale-article",
+                    articleTitle = "古い記事",
+                    cards = emptyList(),
+                ),
+            )
+        }
+        val importerWithDraft = WordsDataImporter(
+            repository = fakeRepository,
+            sourceArticleRepository = fakeArticleRepository,
+            draftStore = fakeDraftStore,
+        )
+
+        val v2WithoutArticles = """
+            {
+              "version": 2,
+              "subjects": [
+                {
+                  "id": "sub-new",
+                  "name": "新教科",
+                  "decks": [
+                    {
+                      "id": "deck-new",
+                      "name": "新デッキ",
+                      "cards": [
+                        { "id": "card-new", "term": "term", "description": "desc", "userQuestion": null, "userSupplement": null }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "studySessions": null,
+              "cardStudyLogs": null,
+              "sugorokuProgress": null
+            }
+        """.trimIndent()
+
+        val summary = importerWithDraft.importJson(v2WithoutArticles).getOrThrow()
+        assertTrue(summary.isFullRestore)
+        assertEquals(0, summary.sourceArticlesCount)
+        assertTrue(fakeArticleRepository.articles.isEmpty())
+        assertEquals(null, fakeDraftStore.loadDraft())
+        assertEquals("", fakeRepository.cards.single().userQuestion)
+        assertEquals("", fakeRepository.cards.single().userSupplement)
+
+        fakeArticleRepository.articles.add(
+            SourceArticle(
+                id = "stale-article-2",
+                url = "https://stale2.example.com",
+                title = "古い記事2",
+                domain = "stale2.example.com",
+                extractedText = "残ってはいけない記事2",
+            ),
+        )
+        val v2WithNullArticles = """
+            {
+              "version": 2,
+              "subjects": [
+                {
+                  "id": "sub-null-articles",
+                  "name": "Null配列教科",
+                  "decks": null
+                }
+              ],
+              "sourceArticles": null
+            }
+        """.trimIndent()
+        val summaryNullArticles = importerWithDraft.importJson(v2WithNullArticles).getOrThrow()
+        assertTrue(summaryNullArticles.isFullRestore)
+        assertEquals(1, summaryNullArticles.subjectsCount)
+        assertTrue(fakeArticleRepository.articles.isEmpty())
     }
 
     private class FakeExportRepository : WordsRepository {

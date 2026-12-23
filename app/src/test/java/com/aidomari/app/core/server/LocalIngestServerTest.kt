@@ -170,4 +170,45 @@ class LocalIngestServerTest {
             assertTrue(statusLine != null && statusLine.contains("400"))
         }
     }
+
+    @Test
+    fun server_handlesJsonNullFields_withoutPersistingStringNull() = runBlocking {
+        delay(100)
+
+        val nullUrlPayload = """{"url":null,"title":null,"content":"本文のみ"}"""
+        val nullUrlBytes = nullUrlPayload.toByteArray(Charsets.UTF_8)
+        Socket("127.0.0.1", testPort).use { socket ->
+            val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8), true)
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+            writer.print("POST /api/ingest HTTP/1.1\r\n")
+            writer.print("Host: 127.0.0.1\r\n")
+            writer.print("Content-Type: application/json\r\n")
+            writer.print("Content-Length: ${nullUrlBytes.size}\r\n")
+            writer.print("\r\n")
+            writer.print(nullUrlPayload)
+            writer.flush()
+            val statusLine = reader.readLine()
+            assertTrue(statusLine != null && statusLine.contains("400"))
+        }
+
+        val nullTitlePayload = """{"url":"https://example.com/fallback-path","title":null,"content":"本文テスト"}"""
+        val nullTitleBytes = nullTitlePayload.toByteArray(Charsets.UTF_8)
+        Socket("127.0.0.1", testPort).use { socket ->
+            val writer = PrintWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8), true)
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+            writer.print("POST /api/ingest HTTP/1.1\r\n")
+            writer.print("Host: 127.0.0.1\r\n")
+            writer.print("Content-Type: application/json\r\n")
+            writer.print("Content-Length: ${nullTitleBytes.size}\r\n")
+            writer.print("\r\n")
+            writer.print(nullTitlePayload)
+            writer.flush()
+            val statusLine = reader.readLine()
+            assertTrue(statusLine != null && statusLine.contains("200"))
+        }
+
+        val stored = repository.getPendingArticles().first()
+        assertEquals(1, stored.size)
+        assertEquals("fallback-path", stored.single().title)
+    }
 }

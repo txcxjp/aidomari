@@ -1,5 +1,10 @@
 package com.aidomari.app.core.ai
 
+import com.aidomari.app.core.json.asNonNullString
+import com.aidomari.app.core.json.optArrayOrNull
+import com.aidomari.app.core.json.optNonBlankString
+import com.aidomari.app.core.json.optObjectOrNull
+import com.aidomari.app.core.json.optStringOrNull
 import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.ai.GeneratedCardProposal
 import kotlinx.coroutines.CancellationException
@@ -7,9 +12,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -260,14 +262,14 @@ class GeminiApiClientImpl(
             throw IllegalArgumentException(errorMsg)
         }
 
-        val root = json.parseToJsonElement(response.body).jsonObject
-        val modelsArray = root["models"]?.jsonArray ?: emptyList()
+        val root = json.parseToJsonElement(response.body) as? JsonObject
+        val modelsArray = root.optArrayOrNull("models") ?: emptyList()
 
         val extracted = modelsArray.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.content?.removePrefix("models/") ?: return@mapNotNull null
-            val methods = obj["supportedGenerationMethods"]?.jsonArray?.mapNotNull {
-                it.jsonPrimitive.content
+            val name = obj.optNonBlankString("name")?.removePrefix("models/") ?: return@mapNotNull null
+            val methods = obj.optArrayOrNull("supportedGenerationMethods")?.mapNotNull {
+                it.asNonNullString()
             } ?: emptyList()
 
             if ("generateContent" in methods && name.startsWith("gemini-")) {
@@ -1125,42 +1127,41 @@ class GeminiApiClientImpl(
         append("本文:\n").append(content)
     }
 
+    private fun extractFirstCandidateText(responseJson: String): String? {
+        val root = runCatching { json.parseToJsonElement(responseJson) as? JsonObject }.getOrNull() ?: return null
+        val candidates = root.optArrayOrNull("candidates") ?: return null
+        val firstCandidate = candidates.firstOrNull() as? JsonObject ?: return null
+        val contentObj = firstCandidate.optObjectOrNull("content") ?: return null
+        val parts = contentObj.optArrayOrNull("parts") ?: return null
+        val firstPart = parts.firstOrNull() as? JsonObject ?: return null
+        return firstPart.optStringOrNull("text")
+    }
+
     internal fun parseSmartAnalysisFromGeminiResponse(responseJson: String): SmartArticleAnalysis {
         val fallback = SmartArticleAnalysis(
             resolvedMode = CardExtractionMode.KNOWLEDGE,
             themes = emptyList(),
         )
-        val root = runCatching { json.parseToJsonElement(responseJson).jsonObject }.getOrNull() ?: return fallback
-        val candidates = root["candidates"]?.jsonArray ?: return fallback
-        if (candidates.isEmpty()) return fallback
-
-        val firstCandidate = candidates[0].jsonObject
-        val contentObj = firstCandidate["content"]?.jsonObject ?: return fallback
-        val parts = contentObj["parts"]?.jsonArray ?: return fallback
-        if (parts.isEmpty()) return fallback
-
-        val rawText = parts[0].jsonObject["text"]?.jsonPrimitive?.content ?: ""
+        val rawText = extractFirstCandidateText(responseJson) ?: return fallback
         val cleaned = cleanJsonCodeFence(rawText)
         val parsed = runCatching { json.parseToJsonElement(cleaned) }.getOrNull() ?: return fallback
 
         return when (parsed) {
             is JsonObject -> {
-                val modeStr = runCatching { parsed["recommendedMode"]?.jsonPrimitive?.content?.trim()?.uppercase() }.getOrNull()
+                val modeStr = parsed.optNonBlankString("recommendedMode")?.trim()?.uppercase()
                 val resolvedMode = when (modeStr) {
                     "CORE" -> CardExtractionMode.CORE
                     "KNOWLEDGE" -> CardExtractionMode.KNOWLEDGE
                     else -> CardExtractionMode.KNOWLEDGE
                 }
-                val themes = parsed["themes"]?.jsonArray?.mapNotNull {
-                    val str = runCatching { it.jsonPrimitive.content.trim() }.getOrNull()
-                    if (!str.isNullOrBlank()) str else null
+                val themes = parsed.optArrayOrNull("themes")?.mapNotNull {
+                    it.asNonNullString()?.trim()?.takeIf { s -> s.isNotBlank() }
                 }.orEmpty()
                 SmartArticleAnalysis(resolvedMode = resolvedMode, themes = themes)
             }
             is JsonArray -> {
                 val themes = parsed.mapNotNull {
-                    val str = runCatching { it.jsonPrimitive.content.trim() }.getOrNull()
-                    if (!str.isNullOrBlank()) str else null
+                    it.asNonNullString()?.trim()?.takeIf { s -> s.isNotBlank() }
                 }
                 SmartArticleAnalysis(resolvedMode = CardExtractionMode.KNOWLEDGE, themes = themes)
             }
@@ -1169,24 +1170,14 @@ class GeminiApiClientImpl(
     }
 
     internal fun parseThemesFromGeminiResponse(responseJson: String): List<String> {
-        val root = json.parseToJsonElement(responseJson).jsonObject
-        val candidates = root["candidates"]?.jsonArray ?: return emptyList()
-        if (candidates.isEmpty()) return emptyList()
-
-        val firstCandidate = candidates[0].jsonObject
-        val contentObj = firstCandidate["content"]?.jsonObject ?: return emptyList()
-        val parts = contentObj["parts"]?.jsonArray ?: return emptyList()
-        if (parts.isEmpty()) return emptyList()
-
-        val rawText = parts[0].jsonObject["text"]?.jsonPrimitive?.content ?: ""
+        val rawText = extractFirstCandidateText(responseJson) ?: return emptyList()
         val cleaned = cleanJsonCodeFence(rawText)
 
         val arrayElement = runCatching { json.parseToJsonElement(cleaned) }.getOrNull()
         if (arrayElement !is JsonArray) return emptyList()
 
         return arrayElement.mapNotNull {
-            val str = runCatching { it.jsonPrimitive.content.trim() }.getOrNull()
-            if (!str.isNullOrBlank()) str else null
+            it.asNonNullString()?.trim()?.takeIf { s -> s.isNotBlank() }
         }
     }
 
@@ -1240,25 +1231,27 @@ class GeminiApiClientImpl(
         sourceUrl: String,
         sourceTitle: String,
     ): List<GeneratedCardProposal> {
-        val root = json.parseToJsonElement(responseJson).jsonObject
-        val candidates = root["candidates"]?.jsonArray
+        val root = json.parseToJsonElement(responseJson) as? JsonObject
+            ?: throw IllegalStateException("Gemini応答のルートJSONがオブジェクトではありません")
+        val candidates = root.optArrayOrNull("candidates")
             ?: throw IllegalStateException("Gemini応答に候補(candidates)が含まれていません")
 
         if (candidates.isEmpty()) {
             return emptyList()
         }
 
-        val firstCandidate = candidates[0].jsonObject
-        val contentObj = firstCandidate["content"]?.jsonObject
+        val firstCandidate = candidates[0] as? JsonObject
             ?: throw IllegalStateException("Gemini応答にcontentが含まれていません")
-        val parts = contentObj["parts"]?.jsonArray
+        val contentObj = firstCandidate.optObjectOrNull("content")
+            ?: throw IllegalStateException("Gemini応答にcontentが含まれていません")
+        val parts = contentObj.optArrayOrNull("parts")
             ?: throw IllegalStateException("Gemini応答にpartsが含まれていません")
 
         if (parts.isEmpty()) {
             return emptyList()
         }
 
-        val rawText = parts[0].jsonObject["text"]?.jsonPrimitive?.content ?: ""
+        val rawText = (parts[0] as? JsonObject).optStringOrNull("text") ?: ""
         val cleanedJsonText = cleanJsonCodeFence(rawText)
 
         val arrayElement = json.parseToJsonElement(cleanedJsonText)
@@ -1269,9 +1262,9 @@ class GeminiApiClientImpl(
         val cards = mutableListOf<GeneratedCardProposal>()
         for (item in arrayElement) {
             if (item !is JsonObject) continue
-            val term = (item["term"] ?: item["front"])?.jsonPrimitive?.content?.trim() ?: ""
-            val description = (item["description"] ?: item["back"])?.jsonPrimitive?.content?.trim() ?: ""
-            val supplement = item["userSupplement"]?.jsonPrimitive?.content?.trim() ?: ""
+            val term = (item.optNonBlankString("term") ?: item.optNonBlankString("front"))?.trim() ?: ""
+            val description = (item.optNonBlankString("description") ?: item.optNonBlankString("back"))?.trim() ?: ""
+            val supplement = item.optStringOrNull("userSupplement")?.trim() ?: ""
 
             if (term.isNotBlank() && description.isNotBlank()) {
                 cards.add(
@@ -1309,11 +1302,11 @@ class GeminiApiClientImpl(
             }
         }
         return try {
-            val root = json.parseToJsonElement(response.body).jsonObject
-            val details = root["error"]?.jsonObject?.get("details")?.jsonArray ?: return null
+            val root = json.parseToJsonElement(response.body) as? JsonObject ?: return null
+            val details = root.optObjectOrNull("error")?.optArrayOrNull("details") ?: return null
             for (detail in details) {
                 val obj = detail as? JsonObject ?: continue
-                val rawDelay = obj["retryDelay"]?.jsonPrimitive?.content ?: continue
+                val rawDelay = obj.optNonBlankString("retryDelay") ?: continue
                 parseDurationToMs(rawDelay)?.let { return it }
             }
             null
@@ -1335,17 +1328,17 @@ class GeminiApiClientImpl(
     internal fun isDailyQuotaExhausted(errorBody: String): Boolean {
         if (errorBody.isBlank()) return false
         return try {
-            val root = json.parseToJsonElement(errorBody).jsonObject
-            val errorObj = root["error"]?.jsonObject ?: return false
-            val details = errorObj["details"]?.jsonArray
+            val root = json.parseToJsonElement(errorBody) as? JsonObject ?: return false
+            val errorObj = root.optObjectOrNull("error") ?: return false
+            val details = errorObj.optArrayOrNull("details")
             if (details != null) {
                 for (detail in details) {
                     val detailObj = detail as? JsonObject ?: continue
-                    val violations = detailObj["violations"]?.jsonArray ?: continue
+                    val violations = detailObj.optArrayOrNull("violations") ?: continue
                     for (violation in violations) {
                         val vObj = violation as? JsonObject ?: continue
-                        val quotaId = vObj["quotaId"]?.jsonPrimitive?.content.orEmpty()
-                        val quotaMetric = vObj["quotaMetric"]?.jsonPrimitive?.content.orEmpty()
+                        val quotaId = vObj.optStringOrNull("quotaId").orEmpty()
+                        val quotaMetric = vObj.optStringOrNull("quotaMetric").orEmpty()
                         val combined = "$quotaId $quotaMetric"
                         if (DAILY_QUOTA_REGEX.containsMatchIn(combined)) {
                             return true
@@ -1353,7 +1346,7 @@ class GeminiApiClientImpl(
                     }
                 }
             }
-            val message = errorObj["message"]?.jsonPrimitive?.content.orEmpty()
+            val message = errorObj.optStringOrNull("message").orEmpty()
             DAILY_QUOTA_MESSAGE_REGEX.containsMatchIn(message)
         } catch (_: Exception) {
             false
@@ -1361,10 +1354,10 @@ class GeminiApiClientImpl(
     }
 
     private fun parseErrorMessage(errorBody: String, statusCode: Int): String = try {
-        val root = json.parseToJsonElement(errorBody).jsonObject
-        val errorObj = root["error"]?.jsonObject
-        val message = errorObj?.get("message")?.jsonPrimitive?.content
-        val status = errorObj?.get("status")?.jsonPrimitive?.content
+        val root = json.parseToJsonElement(errorBody) as? JsonObject
+        val errorObj = root.optObjectOrNull("error")
+        val message = errorObj.optNonBlankString("message")
+        val status = errorObj.optNonBlankString("status")
         if (statusCode == 429 && isDailyQuotaExhausted(errorBody)) {
             "本日のGemini API利用上限（日次クォータ）に達しました。時間をおくか、別のモデルをご検討ください (429)"
         } else if (!message.isNullOrBlank()) {

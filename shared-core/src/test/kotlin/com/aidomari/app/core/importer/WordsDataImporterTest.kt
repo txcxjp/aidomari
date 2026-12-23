@@ -331,6 +331,106 @@ class WordsDataImporterTest {
         assertEquals("645年の改革", fakeRepository.cards[1].description)
     }
 
+    @Test
+    fun importModernFormat_withTargetSubjectId_addsDecksIntoExistingSubject() = runBlocking {
+        val existingSubject = Subject(id = "existing-target", name = "既存教科", ttsLanguage = "en-US")
+        fakeRepository.saveSubject(existingSubject)
+        fakeRepository.saveDeck(Deck(id = "existing-deck", subjectId = existingSubject.id, name = "既存デッキ", sortOrder = 0))
+
+        val v1Json = """
+            {
+              "version": 1,
+              "subjects": [
+                {
+                  "name": "別名教科",
+                  "decks": [
+                    {
+                      "name": "追加デッキ",
+                      "cards": [
+                        { "term": "ubiquitous", "description": "至る所にある" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val summary = importer.importJson(v1Json, targetSubjectId = existingSubject.id).getOrThrow()
+        assertEquals(0, summary.subjectsCount)
+        assertEquals(1, summary.decksCount)
+        assertEquals(1, summary.cardsCount)
+        assertEquals(1, fakeRepository.subjects.size)
+        val addedDeck = fakeRepository.decks.find { it.name == "追加デッキ" }!!
+        assertEquals(existingSubject.id, addedDeck.subjectId)
+        assertEquals(1, addedDeck.sortOrder)
+    }
+
+    @Test
+    fun importModernAndElm_withJsonNullFields_treatsNullAsEmptyWithoutStringNull() = runBlocking {
+        val v1WithNulls = """
+            {
+              "version": 1,
+              "subjects": [
+                {
+                  "name": null,
+                  "ttsLanguage": null,
+                  "decks": [
+                    {
+                      "name": null,
+                      "cards": [
+                        {
+                          "term": "alpha",
+                          "description": "first",
+                          "userQuestion": null,
+                          "userSupplement": null,
+                          "isBookmarked": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val v1Summary = importer.importJson(v1WithNulls).getOrThrow()
+        assertEquals(1, v1Summary.subjectsCount)
+        assertEquals("新規教科", fakeRepository.subjects.last().name)
+        assertEquals("auto", fakeRepository.subjects.last().ttsLanguage)
+        assertEquals("新規デッキ", fakeRepository.decks.last().name)
+        val v1Card = fakeRepository.cards.last()
+        assertEquals("", v1Card.userQuestion)
+        assertEquals("", v1Card.userSupplement)
+
+        val elmWithNulls = """
+            {
+              "books": [
+                {
+                  "bookHead": null,
+                  "content": [
+                    {
+                      "word": null,
+                      "term": "beta",
+                      "meaning": "second",
+                      "user_question": null,
+                      "user_supplement": null
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val elmSummary = importer.importJson(elmWithNulls).getOrThrow()
+        assertEquals(1, elmSummary.cardsCount)
+        assertEquals("単語帳", fakeRepository.decks.last().name)
+        val elmCard = fakeRepository.cards.last()
+        assertEquals("beta", elmCard.term)
+        assertEquals("", elmCard.userQuestion)
+        assertEquals("", elmCard.userSupplement)
+    }
+
     // In-memory fake repository for testing
     private class FakeWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()

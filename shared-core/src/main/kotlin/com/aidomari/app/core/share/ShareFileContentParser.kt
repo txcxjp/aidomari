@@ -196,6 +196,7 @@ object ShareFileContentParser {
     fun buildLocalImportUrl(
         fileName: String? = null,
         timestampMs: Long = System.currentTimeMillis(),
+        uniqueSuffix: String? = null,
     ): String {
         val rawName = fileName?.substringAfterLast('/')?.substringAfterLast('\\')?.trim().orEmpty()
         val safeSegment = if (rawName.isNotBlank()) {
@@ -203,7 +204,14 @@ object ShareFileContentParser {
         } else {
             "document"
         }
-        return "file://import/$timestampMs/$safeSegment"
+        val cleanSuffix = uniqueSuffix?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            URLEncoder.encode(raw, StandardCharsets.UTF_8.name())
+        }
+        return if (cleanSuffix != null) {
+            "file://import/$timestampMs/$cleanSuffix/$safeSegment"
+        } else {
+            "file://import/$timestampMs/$safeSegment"
+        }
     }
 
     private fun extractYamlFrontmatter(markdown: String): Pair<String?, String> {

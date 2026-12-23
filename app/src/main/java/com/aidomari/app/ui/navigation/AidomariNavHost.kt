@@ -12,6 +12,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.aidomari.app.AidomariApp
 import com.aidomari.app.BuildConfig
+import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiPreferences
 import com.aidomari.app.core.debug.SugorokuDebugPreferences
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
@@ -33,6 +34,7 @@ fun AidomariNavHost(
     geminiPreferences: GeminiPreferences? = null,
     sugorokuDebugPreferences: SugorokuDebugPreferences? = null,
     sourceArticleRepository: SourceArticleRepository? = null,
+    draftStore: CardGenerationDraftStore? = null,
     initialRoute: String? = null,
     onInitialRouteHandled: () -> Unit = {},
 ) {
@@ -52,6 +54,7 @@ fun AidomariNavHost(
         sourceArticleRepository = sourceArticleRepository,
         browsingDigestViewModel = app?.browsingDigestViewModel,
         noticeStore = app?.noticeStore,
+        draftStore = draftStore ?: app?.cardGenerationDraftStore,
         initialRoute = initialRoute,
         onInitialRouteHandled = onInitialRouteHandled,
         appVersion = BuildConfig.VERSION_NAME,

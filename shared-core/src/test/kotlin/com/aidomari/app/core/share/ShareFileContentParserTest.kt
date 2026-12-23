@@ -166,4 +166,21 @@ class ShareFileContentParserTest {
         assertEquals("import", uri.host)
         assertFalse(PrivacyFilter.isExcluded(url, uri.host))
     }
+
+    @Test
+    fun buildLocalImportUrl_withUniqueSuffix_preventsSameMillisecondCollision() {
+        val urlA = ShareFileContentParser.buildLocalImportUrl(
+            fileName = "memo.md",
+            timestampMs = 123456789L,
+            uniqueSuffix = "0-abcd1234",
+        )
+        val urlB = ShareFileContentParser.buildLocalImportUrl(
+            fileName = "memo.md",
+            timestampMs = 123456789L,
+            uniqueSuffix = "1-abcd1234",
+        )
+        assertFalse(urlA == urlB)
+        assertEquals("file", URI(urlA).scheme)
+        assertEquals("import", URI(urlB).host)
+    }
 }

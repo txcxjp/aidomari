@@ -1,5 +1,6 @@
 package com.aidomari.app.core.server
 
+import com.aidomari.app.core.json.optStringOrNull
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,9 +9,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -166,10 +166,11 @@ class LocalIngestServer(
 
                     val requestBody = String(bodyBytes, Charsets.UTF_8)
                     try {
-                        val root = json.parseToJsonElement(requestBody).jsonObject
-                        val url = root["url"]?.jsonPrimitive?.content ?: ""
-                        val title = root["title"]?.jsonPrimitive?.content ?: ""
-                        val content = root["content"]?.jsonPrimitive?.content ?: ""
+                        val root = json.parseToJsonElement(requestBody) as? JsonObject
+                            ?: throw IllegalArgumentException("Request body must be a JSON object")
+                        val url = root.optStringOrNull("url") ?: ""
+                        val title = root.optStringOrNull("title") ?: ""
+                        val content = root.optStringOrNull("content") ?: ""
 
                         if (url.isBlank() || content.isBlank()) {
                             val errorBody = buildJsonObject {
