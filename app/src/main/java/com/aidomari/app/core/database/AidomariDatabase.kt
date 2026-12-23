@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -143,24 +143,91 @@ abstract class AidomariDatabase : RoomDatabase() {
 
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "ALTER TABLE source_articles ADD COLUMN target_deck_id TEXT",
+                ensureColumnExists(
+                    db = db,
+                    tableName = "source_articles",
+                    columnName = "target_deck_id",
+                    alterSql = "ALTER TABLE source_articles ADD COLUMN target_deck_id TEXT",
                 )
-                db.execSQL(
-                    "ALTER TABLE source_articles ADD COLUMN extraction_mode TEXT",
+                ensureColumnExists(
+                    db = db,
+                    tableName = "source_articles",
+                    columnName = "extraction_mode",
+                    alterSql = "ALTER TABLE source_articles ADD COLUMN extraction_mode TEXT",
                 )
             }
         }
 
         val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "ALTER TABLE sugoroku_progress ADD COLUMN last_celebrated_step_index INTEGER NOT NULL DEFAULT 0",
-                )
+                ensureSugorokuLastCelebratedColumn(db)
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Recover v12 databases created before #120 appended extraction_mode in-place at v12.
+                ensureSourceArticleUpgradeColumns(db)
+                ensureSugorokuLastCelebratedColumn(db)
+            }
+        }
+
+        private fun ensureSourceArticleUpgradeColumns(db: SupportSQLiteDatabase) {
+            ensureColumnExists(
+                db = db,
+                tableName = "source_articles",
+                columnName = "completed_section_indices",
+                alterSql = "ALTER TABLE source_articles ADD COLUMN completed_section_indices TEXT NOT NULL DEFAULT ''",
+            )
+            ensureColumnExists(
+                db = db,
+                tableName = "source_articles",
+                columnName = "target_deck_id",
+                alterSql = "ALTER TABLE source_articles ADD COLUMN target_deck_id TEXT",
+            )
+            ensureColumnExists(
+                db = db,
+                tableName = "source_articles",
+                columnName = "extraction_mode",
+                alterSql = "ALTER TABLE source_articles ADD COLUMN extraction_mode TEXT",
+            )
+        }
+
+        private fun ensureSugorokuLastCelebratedColumn(db: SupportSQLiteDatabase) {
+            val added = ensureColumnExists(
+                db = db,
+                tableName = "sugoroku_progress",
+                columnName = "last_celebrated_step_index",
+                alterSql = "ALTER TABLE sugoroku_progress ADD COLUMN last_celebrated_step_index INTEGER NOT NULL DEFAULT 0",
+            )
+            if (added) {
                 db.execSQL(
                     "UPDATE sugoroku_progress SET last_celebrated_step_index = current_step_index",
                 )
             }
+        }
+
+        private fun ensureColumnExists(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            columnName: String,
+            alterSql: String,
+        ): Boolean {
+            val exists = db.query("PRAGMA table_info($tableName)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (nameIndex >= 0 && cursor.getString(nameIndex) == columnName) {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!exists) {
+                db.execSQL(alterSql)
+            }
+            return !exists
         }
 
         @Volatile
@@ -190,6 +257,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

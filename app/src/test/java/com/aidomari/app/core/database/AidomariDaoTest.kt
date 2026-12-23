@@ -726,4 +726,132 @@ class AidomariDaoTest {
         assertEquals("log-b", syncLogs.single().id)
         assertEquals("log-b", flowLogs.single().id)
     }
+
+    private fun openRealMigrationDb(
+        context: Context,
+        dbName: String,
+        initialVersion: Int,
+        seedSql: (androidx.sqlite.db.SupportSQLiteDatabase) -> Unit,
+    ): AidomariDatabase {
+        context.getDatabasePath(dbName).delete()
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(initialVersion) {
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            seedSql(db)
+                        }
+
+                        override fun onUpgrade(
+                            db: androidx.sqlite.db.SupportSQLiteDatabase,
+                            oldVersion: Int,
+                            newVersion: Int,
+                        ) = Unit
+                    },
+                )
+                .build(),
+        )
+        helper.writableDatabase
+        helper.close()
+
+        return androidx.room.Room.databaseBuilder(context, AidomariDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .addMigrations(
+                AidomariDatabase.MIGRATION_1_2,
+                AidomariDatabase.MIGRATION_2_3,
+                AidomariDatabase.MIGRATION_3_4,
+                AidomariDatabase.MIGRATION_4_5,
+                AidomariDatabase.MIGRATION_5_6,
+                AidomariDatabase.MIGRATION_6_7,
+                AidomariDatabase.MIGRATION_7_8,
+                AidomariDatabase.MIGRATION_8_9,
+                AidomariDatabase.MIGRATION_9_10,
+                AidomariDatabase.MIGRATION_10_11,
+                AidomariDatabase.MIGRATION_11_12,
+                AidomariDatabase.MIGRATION_12_13,
+                AidomariDatabase.MIGRATION_13_14,
+            )
+            .build()
+    }
+
+    private fun createBaseV12Tables(
+        db: androidx.sqlite.db.SupportSQLiteDatabase,
+        includeExtractionMode: Boolean,
+        includeLastCelebrated: Boolean,
+    ) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `subjects` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `tts_language` TEXT NOT NULL, `sort_order` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `is_archived` INTEGER NOT NULL, `color_theme` TEXT, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `decks` (`id` TEXT NOT NULL, `subject_id` TEXT NOT NULL, `name` TEXT NOT NULL, `split_size` INTEGER NOT NULL, `auto_continue` INTEGER NOT NULL, `shuffle_mode` INTEGER NOT NULL, `reverse_mode` INTEGER NOT NULL, `auto_speak` INTEGER NOT NULL, `speech_rate` REAL NOT NULL, `sort_order` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`subject_id`) REFERENCES `subjects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_decks_subject_id` ON `decks` (`subject_id`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `cards` (`id` TEXT NOT NULL, `deck_id` TEXT NOT NULL, `front` TEXT NOT NULL, `back` TEXT NOT NULL, `user_question` TEXT NOT NULL, `user_supplement` TEXT NOT NULL, `is_bookmarked` INTEGER NOT NULL, `order_index` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `snoozed_until` INTEGER, `snooze_level` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), FOREIGN KEY(`deck_id`) REFERENCES `decks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_deck_id` ON `cards` (`deck_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_front` ON `cards` (`front`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_snoozed_until` ON `cards` (`snoozed_until`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `study_sessions` (`deck_id` TEXT NOT NULL, `part_index` INTEGER NOT NULL, `current_card_index` INTEGER NOT NULL, `queue_card_ids_json` TEXT NOT NULL, `retry_card_ids_json` TEXT NOT NULL, `is_completed` INTEGER NOT NULL, `last_studied_at` INTEGER NOT NULL, `completed_part_indices_json` TEXT NOT NULL, PRIMARY KEY(`deck_id`), FOREIGN KEY(`deck_id`) REFERENCES `decks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `card_study_logs` (`id` TEXT NOT NULL, `card_id` TEXT NOT NULL, `is_correct` INTEGER NOT NULL, `studied_at` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`card_id`) REFERENCES `cards`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_card_study_logs_card_id` ON `card_study_logs` (`card_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_card_study_logs_studied_at` ON `card_study_logs` (`studied_at`)")
+        val lastCelebratedCol = if (includeLastCelebrated) ", `last_celebrated_step_index` INTEGER NOT NULL" else ""
+        db.execSQL("CREATE TABLE IF NOT EXISTS `sugoroku_progress` (`id` TEXT NOT NULL, `current_step_index` INTEGER NOT NULL, `current_progress_in_step` INTEGER NOT NULL, `target_questions_per_step` INTEGER NOT NULL, `total_questions_answered` INTEGER NOT NULL, `total_distance_meters` REAL NOT NULL, `visited_node_ids_json` TEXT NOT NULL, `updated_at` INTEGER NOT NULL$lastCelebratedCol, PRIMARY KEY(`id`))")
+        val extractionModeCol = if (includeExtractionMode) ", `extraction_mode` TEXT" else ""
+        db.execSQL("CREATE TABLE IF NOT EXISTS `source_articles` (`id` TEXT NOT NULL, `url` TEXT NOT NULL, `title` TEXT NOT NULL, `domain` TEXT NOT NULL, `extracted_text` TEXT NOT NULL, `status` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `generated_card_count` INTEGER NOT NULL, `completed_section_indices` TEXT NOT NULL DEFAULT '', `target_deck_id` TEXT$extractionModeCol, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_source_articles_url` ON `source_articles` (`url`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_source_articles_status` ON `source_articles` (`status`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_source_articles_created_at` ON `source_articles` (`created_at`)")
+    }
+
+    @Test
+    fun upgradeFromLegacyV12WithoutExtractionMode_toV14_succeedsAndPreservesData() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "upgrade_legacy_v12_no_mode.db"
+        val upgraded = openRealMigrationDb(context, dbName, initialVersion = 12) { db ->
+            createBaseV12Tables(db, includeExtractionMode = false, includeLastCelebrated = false)
+            db.execSQL("INSERT INTO subjects VALUES ('sub-1', '英語', 'en-US', 0, 1000, 0, 'INDIGO')")
+            db.execSQL("INSERT INTO sugoroku_progress VALUES ('default_progress', 9, 0, 1, 9, 4500.0, '[\"hakodateyama\"]', 1000)")
+            db.execSQL("INSERT INTO source_articles VALUES ('art-1', 'https://example.com', '記事', 'example.com', '本文', 'PENDING', 1000, 2, '0,1', 'deck-locked')")
+        }
+        try {
+            val articles = upgraded.sourceArticleDao().getAllArticlesSync()
+            assertEquals(1, articles.size)
+            assertEquals("deck-locked", articles.single().targetDeckId)
+            assertEquals(null, articles.single().extractionMode)
+            val progress = upgraded.aidomariDao().getSugorokuProgressSync()
+            assertEquals(9, progress?.lastCelebratedStepIndex)
+            assertEquals(1, upgraded.aidomariDao().getAllSubjectsSync().size)
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(dbName).delete()
+        }
+    }
+
+    @Test
+    fun upgradeFromCleanV12AndV13_toV14_isIdempotentAndPreservesExistingColumns() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val v12Name = "upgrade_clean_v12.db"
+        val upgradedV12 = openRealMigrationDb(context, v12Name, initialVersion = 12) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = false)
+            db.execSQL("INSERT INTO source_articles VALUES ('art-2', 'https://example.com/2', '記事2', 'example.com', '本文2', 'PENDING', 1000, 1, '0', 'deck-2', 'CORE')")
+        }
+        try {
+            val art = upgradedV12.sourceArticleDao().getArticleById("art-2")
+            assertEquals("CORE", art?.extractionMode)
+        } finally {
+            upgradedV12.close()
+            context.getDatabasePath(v12Name).delete()
+        }
+
+        val v13Name = "upgrade_v13.db"
+        val upgradedV13 = openRealMigrationDb(context, v13Name, initialVersion = 13) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
+            db.execSQL("INSERT INTO sugoroku_progress VALUES ('default_progress', 6, 0, 1, 6, 3000.0, '[\"hakodateyama\"]', 1000, 3)")
+        }
+        try {
+            val progress = upgradedV13.aidomariDao().getSugorokuProgressSync()
+            assertEquals(6, progress?.currentStepIndex)
+            assertEquals(3, progress?.lastCelebratedStepIndex)
+        } finally {
+            upgradedV13.close()
+            context.getDatabasePath(v13Name).delete()
+        }
+    }
 }
