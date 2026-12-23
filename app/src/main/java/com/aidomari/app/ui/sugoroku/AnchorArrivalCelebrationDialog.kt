@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -286,7 +287,8 @@ fun AnchorArrivalCelebrationDialog(
                     // Next Anchor Preview
                     val nextNode = HokkaidoAct1Route.getNodeByStepIndex(node.stepIndex + 1)
                     if (nextNode != null) {
-                        val leg = remember(node.stepIndex) { Act1TravelRoute.getLegs().getOrNull(node.stepIndex) }
+                        val context = LocalContext.current
+                        val leg = remember(node.stepIndex, context) { Act1TravelRoute.getLegs(context).getOrNull(node.stepIndex) }
                         val legKm = (leg?.distanceMeters ?: 0f) / 1000f
 
                         Surface(

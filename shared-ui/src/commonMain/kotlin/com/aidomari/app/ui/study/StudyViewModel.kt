@@ -23,13 +23,14 @@ import kotlinx.coroutines.sync.withLock
 class StudyViewModel(
     private val repository: WordsRepository,
     private val sugorokuDebugPreferences: SugorokuSpeedProvider? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudyUiState())
     val uiState: StateFlow<StudyUiState> = _uiState.asStateFlow()
 
     private val sessionMutex = Mutex()
-    private var cardShownAt: Long = System.currentTimeMillis()
+    private var cardShownAt: Long = clock()
 
     private var currentDeck: Deck? = null
     private var settingsTargetDeck: Deck? = null
@@ -62,7 +63,7 @@ class StudyViewModel(
             val isDeckRandomMode = deckId.startsWith("random_deck_")
             val isRandomMode = deckId.startsWith("random_") && !isDeckRandomMode
             val isOnlyLearned = deckId.startsWith("random_deck_learned_") || deckId.startsWith("random_learned_")
-            val isPastDayMode = pastDayInfo != null
+            val isPastDayMode = pastDayInfo != null && clock() >= 0L
             val deck = when {
                 isBookmarkMode -> {
                     val subjectId = deckId.removePrefix("bookmark_")
@@ -365,7 +366,7 @@ class StudyViewModel(
                     isDeckNotFound = false,
                 )
             }
-            cardShownAt = System.currentTimeMillis()
+            cardShownAt = clock()
         }
     }
 
@@ -380,7 +381,7 @@ class StudyViewModel(
         val currentCard = state.currentCard ?: return
         if (state.isPartCompleted) return
 
-        val durationSeconds = ((System.currentTimeMillis() - cardShownAt) / 1000f).coerceAtLeast(0f)
+        val durationSeconds = ((clock() - cardShownAt) / 1000f).coerceAtLeast(0f)
         val speedMultiplier = sugorokuDebugPreferences?.speedMultiplier?.value ?: 1.0f
 
         queueCardIds.remove(currentCard.id)
@@ -402,7 +403,7 @@ class StudyViewModel(
         val currentCard = state.currentCard ?: return
         if (state.isPartCompleted) return
 
-        val durationSeconds = ((System.currentTimeMillis() - cardShownAt) / 1000f).coerceAtLeast(0f)
+        val durationSeconds = ((clock() - cardShownAt) / 1000f).coerceAtLeast(0f)
         val speedMultiplier = sugorokuDebugPreferences?.speedMultiplier?.value ?: 1.0f
 
         queueCardIds.remove(currentCard.id)
@@ -721,6 +722,7 @@ class StudyViewModel(
         }
 
         saveCurrentSession(isCompleted = false)
+        cardShownAt = clock()
     }
 
     fun continueRandomStudy() {
@@ -815,7 +817,7 @@ class StudyViewModel(
                     cardSequenceIndex = cardSequenceIndex,
                 )
             }
-            cardShownAt = System.currentTimeMillis()
+            cardShownAt = clock()
             saveCurrentSession(isCompleted = false)
         }
     }

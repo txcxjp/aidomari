@@ -160,6 +160,39 @@ class SugorokuMapViewModelTest {
         assertNull(state.arrivalCelebrationNode)
     }
 
+    @Test
+    fun initialLoad_whenOutOfMapProgressCrossedAnchor_celebratesOnceAndPersists() = runTest {
+        // マップ画面を開く前に別画面の学習で Step 1 (558m以上) に到達済み、かつ未祝い状態
+        fakeRepository.recordSugorokuDistance(600f)
+
+        val reopenedVm = SugorokuMapViewModel(fakeRepository)
+        advanceUntilIdle()
+
+        val firstState = reopenedVm.uiState.value
+        assertEquals("柳川熊吉翁の碑", firstState.arrivalCelebrationNode?.name)
+        assertEquals(1, fakeRepository.getSugorokuProgressSync().lastCelebratedStepIndex)
+
+        // ダイアログを閉じてマップを開き直しても再表示されない
+        reopenedVm.dismissCelebration()
+        val secondVm = SugorokuMapViewModel(fakeRepository)
+        advanceUntilIdle()
+        assertNull(secondVm.uiState.value.arrivalCelebrationNode)
+    }
+
+    @Test
+    fun initialLoad_whenGoalReachedOutOfMap_celebratesGoalAndPersists() = runTest {
+        val totalDistance = Act1TravelRoute.getLegs().sumOf { it.distanceMeters.toDouble() }.toFloat()
+        fakeRepository.recordSugorokuDistance(totalDistance + 50f)
+
+        val goalVm = SugorokuMapViewModel(fakeRepository)
+        advanceUntilIdle()
+
+        val state = goalVm.uiState.value
+        assertTrue(state.isAct1Finished)
+        assertEquals(HokkaidoAct1Route.goalNode.id, state.arrivalCelebrationNode?.id)
+        assertEquals(HokkaidoAct1Route.maxStepIndex, fakeRepository.getSugorokuProgressSync().lastCelebratedStepIndex)
+    }
+
     private class FakeSugorokuWordsRepository : WordsRepository {
         private val progressFlow = MutableStateFlow(SugorokuProgress(targetQuestionsPerStep = 1))
 

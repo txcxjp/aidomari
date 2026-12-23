@@ -1162,6 +1162,29 @@ class StudyViewModelTest {
         assertTrue(fakeRepository.lastSavedSession?.isCompleted == true)
     }
 
+    @Test
+    fun restartPart_resetsCardShownAtSoIdleWaitDoesNotInflateWalkingDistance() = runTest {
+        var nowMillis = 10_000L
+        val clockVm = StudyViewModel(fakeRepository, clock = { nowMillis })
+        clockVm.loadDeckAndPart("deck-1", 0)
+        advanceUntilIdle()
+
+        // パート完了まで進む
+        clockVm.markDone()
+        clockVm.markDone()
+        clockVm.markDone()
+        advanceUntilIdle()
+
+        // 完了画面で 60 秒放置してから「もう一度学習」を押し、2 秒後に回答する
+        nowMillis += 60_000L
+        clockVm.restartPart()
+        nowMillis += 2_000L
+        clockVm.markDone()
+        advanceUntilIdle()
+
+        assertEquals(2.0f, fakeRepository.lastWalkingDurationSeconds, 0.01f)
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()

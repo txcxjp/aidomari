@@ -8,6 +8,7 @@ import com.aidomari.app.core.database.entity.StudySessionEntity
 import com.aidomari.app.core.database.entity.SubjectEntity
 import com.aidomari.app.core.database.entity.SugorokuProgressEntity
 import com.aidomari.app.domain.model.Act1TravelRoute
+import com.aidomari.app.domain.model.Act1TravelRouteProgressCalculator
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
@@ -26,6 +27,8 @@ import com.aidomari.app.domain.util.PastDayDecksCalculator
 import com.aidomari.app.domain.util.SugorokuWalkingCalculator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.UUID
 
@@ -33,6 +36,8 @@ class WordsRepositoryImpl(
     private val dao: AidomariDao,
     private val context: Context? = null,
 ) : WordsRepository {
+
+    private val sugorokuMutex = Mutex()
 
     override fun getAllSubjects(): Flow<List<Subject>> =
         dao.getAllSubjects().map { list -> list.map { it.toDomain() } }
@@ -284,20 +289,21 @@ class WordsRepositoryImpl(
             entity?.toDomain() ?: SugorokuProgress()
         }
 
-    override suspend fun getSugorokuProgressSync(): SugorokuProgress =
-        dao.getSugorokuProgressSync()?.toDomain() ?: SugorokuProgress().also {
-            saveSugorokuProgress(it)
-        }
-
-    override suspend fun saveSugorokuProgress(progress: SugorokuProgress) {
-        dao.saveSugorokuProgress(SugorokuProgressEntity.fromDomain(progress))
+    override suspend fun getSugorokuProgressSync(): SugorokuProgress = sugorokuMutex.withLock {
+        getSugorokuProgressSyncLocked()
     }
 
-    override suspend fun recordSugorokuProgress(questionsDelta: Int): SugorokuProgress {
-        val current = getSugorokuProgressSync()
+    override suspend fun saveSugorokuProgress(progress: SugorokuProgress) {
+        sugorokuMutex.withLock {
+            saveSugorokuProgressLocked(progress)
+        }
+    }
+
+    override suspend fun recordSugorokuProgress(questionsDelta: Int): SugorokuProgress = sugorokuMutex.withLock {
+        val current = getSugorokuProgressSyncLocked()
         val updated = current.advanceByQuestions(questionsDelta)
-        saveSugorokuProgress(updated)
-        return updated
+        saveSugorokuProgressLocked(updated)
+        updated
     }
 
     override suspend fun recordStudyWalkingProgress(
@@ -315,29 +321,62 @@ class WordsRepositoryImpl(
         distanceMetersDelta: Float,
     ): SugorokuProgress = applyDistanceProgress(distanceMetersDelta, questionsAnsweredDelta = 0)
 
-    override suspend fun advanceToNextAnchor(): SugorokuProgress {
-        val current = getSugorokuProgressSync()
+    override suspend fun advanceToNextAnchor(): SugorokuProgress = sugorokuMutex.withLock {
+        val current = getSugorokuProgressSyncLocked()
         val legs = Act1TravelRoute.getLegs(context)
-        val nextStepIndex = (current.currentStepIndex + 1).coerceAtMost(legs.size)
+        if (legs.isEmpty()) return@withLock current
+
+        val totalRouteDistance = legs.sumOf { it.distanceMeters.toDouble() }.toFloat()
+        val routeProgress = Act1TravelRouteProgressCalculator.calculateProgress(
+            totalDistanceMeters = current.totalDistanceMeters,
+            legs = legs,
+            anchors = HokkaidoAct1Route.anchors,
+        )
+        if (routeProgress.isAct1Finished || current.totalDistanceMeters >= totalRouteDistance) {
+            return@withLock current
+        }
+
+        val nextStepIndex = (routeProgress.currentAnchorIndex + 1).coerceAtMost(legs.size)
         var targetDistance = 0.0f
-        for (i in 0 until nextStepIndex.coerceAtMost(legs.size)) {
+        for (i in 0 until nextStepIndex) {
             targetDistance += legs[i].distanceMeters
         }
         val neededDelta = (targetDistance - current.totalDistanceMeters).coerceAtLeast(1.0f)
-        return applyDistanceProgress(neededDelta, questionsAnsweredDelta = 0)
+        val updated = current.advanceByDistance(
+            distanceMetersDelta = neededDelta,
+            legs = legs,
+            anchors = HokkaidoAct1Route.anchors,
+            questionsAnsweredDelta = 0,
+        )
+        saveSugorokuProgressLocked(updated)
+        updated
     }
 
-    override suspend fun resetSugorokuProgress(): SugorokuProgress {
+    override suspend fun resetSugorokuProgress(): SugorokuProgress = sugorokuMutex.withLock {
         val reset = SugorokuProgress().resetProgress()
-        saveSugorokuProgress(reset)
-        return reset
+        saveSugorokuProgressLocked(reset)
+        reset
+    }
+
+    override suspend fun markSugorokuAnchorCelebrated(stepIndex: Int) {
+        sugorokuMutex.withLock {
+            val current = getSugorokuProgressSyncLocked()
+            if (stepIndex > current.lastCelebratedStepIndex) {
+                saveSugorokuProgressLocked(
+                    current.copy(
+                        lastCelebratedStepIndex = stepIndex,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
     }
 
     private suspend fun applyDistanceProgress(
         distanceMetersDelta: Float,
         questionsAnsweredDelta: Int,
-    ): SugorokuProgress {
-        val current = getSugorokuProgressSync()
+    ): SugorokuProgress = sugorokuMutex.withLock {
+        val current = getSugorokuProgressSyncLocked()
         val legs = Act1TravelRoute.getLegs(context)
         val updated = current.advanceByDistance(
             distanceMetersDelta = distanceMetersDelta,
@@ -345,8 +384,17 @@ class WordsRepositoryImpl(
             anchors = HokkaidoAct1Route.anchors,
             questionsAnsweredDelta = questionsAnsweredDelta,
         )
-        saveSugorokuProgress(updated)
-        return updated
+        saveSugorokuProgressLocked(updated)
+        updated
+    }
+
+    private suspend fun getSugorokuProgressSyncLocked(): SugorokuProgress =
+        dao.getSugorokuProgressSync()?.toDomain() ?: SugorokuProgress().also {
+            saveSugorokuProgressLocked(it)
+        }
+
+    private suspend fun saveSugorokuProgressLocked(progress: SugorokuProgress) {
+        dao.saveSugorokuProgress(SugorokuProgressEntity.fromDomain(progress))
     }
 
     // --- Mappers ---

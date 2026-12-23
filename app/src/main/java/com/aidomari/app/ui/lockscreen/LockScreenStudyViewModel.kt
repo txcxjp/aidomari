@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 
 data class LockScreenUiState(
     val isLoading: Boolean = true,
+    val isSubmitting: Boolean = false,
     val card: Card? = null,
     val isFlipped: Boolean = false,
     val studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
@@ -40,7 +41,7 @@ class LockScreenStudyViewModel(
 
     fun loadRandomCard() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, isFlipped = false) }
+            _uiState.update { it.copy(isLoading = true, isSubmitting = false, isFlipped = false) }
             val config = preferences.config.value
             val card = when (config.target) {
                 LockScreenTarget.BOOKMARK_ONLY -> repository.getRandomCard(bookmarkOnly = true)
@@ -69,6 +70,7 @@ class LockScreenStudyViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isSubmitting = false,
                     card = card,
                     isFlipped = false,
                     studyDirection = studyDirection,
@@ -85,23 +87,29 @@ class LockScreenStudyViewModel(
     }
 
     fun markDone(onFinish: () -> Unit) {
-        val durationSeconds = ((System.currentTimeMillis() - cardShownAt) / 1000f).coerceAtLeast(0f)
-        viewModelScope.launch {
-            uiState.value.card?.let { card ->
-                repository.recordStudyLog(card.id, isCorrect = true)
-                repository.recordStudyWalkingProgress(durationSeconds)
-            }
-            onFinish()
-        }
+        submitAnswer(isCorrect = true, onFinish = onFinish)
     }
 
     fun markRetry(onFinish: () -> Unit) {
+        submitAnswer(isCorrect = false, onFinish = onFinish)
+    }
+
+    private fun submitAnswer(isCorrect: Boolean, onFinish: () -> Unit) {
+        val state = _uiState.value
+        val card = state.card ?: return
+        if (state.isLoading || state.isSubmitting) return
+
+        _uiState.update { it.copy(isSubmitting = true) }
         val durationSeconds = ((System.currentTimeMillis() - cardShownAt) / 1000f).coerceAtLeast(0f)
         viewModelScope.launch {
-            uiState.value.card?.let { card ->
-                repository.recordStudyLog(card.id, isCorrect = false)
-                repository.setBookmark(card.id, true)
+            try {
+                repository.recordStudyLog(card.id, isCorrect = isCorrect)
+                if (!isCorrect) {
+                    repository.setBookmark(card.id, true)
+                }
                 repository.recordStudyWalkingProgress(durationSeconds)
+            } finally {
+                _uiState.update { it.copy(isSubmitting = false) }
             }
             onFinish()
         }

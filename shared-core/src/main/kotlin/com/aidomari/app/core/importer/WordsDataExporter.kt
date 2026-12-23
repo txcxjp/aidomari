@@ -79,6 +79,7 @@ data class ExportSugorokuProgress(
     val totalDistanceMeters: Float = 0.0f,
     val visitedNodeIds: List<String> = emptyList(),
     val updatedAt: Long = 0L,
+    val lastCelebratedStepIndex: Int = 0,
 )
 
 @Serializable
@@ -202,6 +203,7 @@ class WordsDataExporter(
                 totalDistanceMeters = progress.totalDistanceMeters,
                 visitedNodeIds = progress.visitedNodeIds.sorted(),
                 updatedAt = progress.updatedAt,
+                lastCelebratedStepIndex = progress.lastCelebratedStepIndex,
             )
         }
 

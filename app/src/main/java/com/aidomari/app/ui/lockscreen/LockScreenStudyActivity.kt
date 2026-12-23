@@ -1,5 +1,6 @@
 package com.aidomari.app.ui.lockscreen
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -82,6 +83,12 @@ class LockScreenStudyActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel.loadRandomCard()
     }
 
     override fun onDestroy() {

@@ -1,6 +1,8 @@
 package com.aidomari.app.ui.lockscreen
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import androidx.test.core.app.ApplicationProvider
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
 import com.aidomari.app.core.lockscreen.LockScreenTarget
@@ -9,6 +11,7 @@ import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -229,6 +232,42 @@ class LockScreenStudyViewModelTest {
         assertEquals("card-2", state.card?.id)
     }
 
+    @Test
+    fun markDone_and_markRetry_ignoreDoubleTapWhileSubmitting() = runTest {
+        val card = Card(id = "card-dup", deckId = "deck-1", term = "dup", description = "重複")
+        fakeRepository.cards.add(card)
+        val gate = CompletableDeferred<Unit>()
+        fakeRepository.recordLogGate = gate
+
+        viewModel = LockScreenStudyViewModel(fakeRepository, preferences)
+        advanceUntilIdle()
+
+        var finishCount = 0
+        viewModel.markDone { finishCount++ }
+        viewModel.markDone { finishCount++ }
+        viewModel.markRetry { finishCount++ }
+        testScheduler.runCurrent()
+
+        assertTrue(viewModel.uiState.value.isSubmitting)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSubmitting)
+        assertEquals(1, finishCount)
+        assertEquals(listOf("card-dup" to true), fakeRepository.recordedLogs)
+    }
+
+    @Test
+    fun lockScreenActivity_hasIsolatedTaskAffinityAndSingleTopLaunchMode() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val info = context.packageManager.getActivityInfo(
+            ComponentName(context, LockScreenStudyActivity::class.java),
+            0,
+        )
+        assertEquals("com.aidomari.app.lockscreen", info.taskAffinity)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+    }
+
     private class FakeLockScreenRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
@@ -238,6 +277,7 @@ class LockScreenStudyViewModelTest {
         var cardOverDaysAgo: Card? = null
         var oldestStudiedCard: Card? = null
         var lastCutoffTimestamp: Long? = null
+        var recordLogGate: CompletableDeferred<Unit>? = null
 
         override fun getAllSubjects(): Flow<List<Subject>> = MutableStateFlow(subjects)
         override suspend fun getSubjectById(id: String): Subject? = subjects.find { it.id == id }
@@ -282,6 +322,7 @@ class LockScreenStudyViewModelTest {
             cardId: String,
             isCorrect: Boolean,
         ): com.aidomari.app.domain.model.CardStudyLog {
+            recordLogGate?.await()
             recordedLogs.add(cardId to isCorrect)
             return com.aidomari.app.domain.model.CardStudyLog(
                 id = "log-id",

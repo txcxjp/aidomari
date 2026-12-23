@@ -897,6 +897,21 @@ class DesktopWordsRepository(
         }
     }
 
+    override suspend fun markSugorokuAnchorCelebrated(stepIndex: Int) {
+        db.write { conn ->
+            val current = querySugorokuProgress(conn) ?: SugorokuProgress()
+            if (stepIndex > current.lastCelebratedStepIndex) {
+                upsertSugorokuProgress(
+                    conn,
+                    current.copy(
+                        lastCelebratedStepIndex = stepIndex,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
     override suspend fun exportSnapshot(): DatabaseBackupSnapshot = db.read { conn ->
         val subjects = conn.prepareStatement("SELECT * FROM subjects ORDER BY sort_order ASC, created_at ASC").use { ps ->
             ps.executeQuery().use { rs ->
@@ -1052,15 +1067,9 @@ class DesktopWordsRepository(
             ps.setString(1, "default_progress")
             ps.executeQuery().use { rs ->
                 if (!rs.next()) return@use null
-                val visitedRaw = rs.getString("visited_node_ids_json").orEmpty()
-                val visitedIds = runCatching {
-                    val trimmed = visitedRaw.trim().removePrefix("[").removeSuffix("]")
-                    if (trimmed.isBlank()) {
-                        emptySet()
-                    } else {
-                        trimmed.split(",").map { it.trim().removeSurrounding("\"") }.filter { it.isNotBlank() }.toSet()
-                    }
-                }.getOrDefault(emptySet())
+                val visitedIds = SugorokuProgress.parseVisitedNodeIdsJson(
+                    rs.getString("visited_node_ids_json").orEmpty(),
+                )
                 SugorokuProgress(
                     id = rs.getString("id"),
                     currentStepIndex = rs.getInt("current_step_index"),
@@ -1070,19 +1079,21 @@ class DesktopWordsRepository(
                     totalDistanceMeters = rs.getFloat("total_distance_meters"),
                     visitedNodeIds = visitedIds.ifEmpty { setOf("hakodateyama") },
                     updatedAt = rs.getLong("updated_at"),
+                    lastCelebratedStepIndex = rs.getInt("last_celebrated_step_index"),
                 )
             }
         }
 
     private fun upsertSugorokuProgress(conn: Connection, progress: SugorokuProgress) {
-        val visitedJson = progress.visitedNodeIds.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+        val visitedJson = SugorokuProgress.serializeVisitedNodeIdsJson(progress.visitedNodeIds)
         conn.prepareStatement(
             """
             INSERT INTO sugoroku_progress (
                 id, current_step_index, current_progress_in_step, target_questions_per_step,
-                total_questions_answered, total_distance_meters, visited_node_ids_json, updated_at
+                total_questions_answered, total_distance_meters, visited_node_ids_json, updated_at,
+                last_celebrated_step_index
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 current_step_index = excluded.current_step_index,
                 current_progress_in_step = excluded.current_progress_in_step,
@@ -1090,7 +1101,8 @@ class DesktopWordsRepository(
                 total_questions_answered = excluded.total_questions_answered,
                 total_distance_meters = excluded.total_distance_meters,
                 visited_node_ids_json = excluded.visited_node_ids_json,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                last_celebrated_step_index = excluded.last_celebrated_step_index
             """.trimIndent(),
         ).use { ps ->
             ps.setString(1, progress.id)
@@ -1101,6 +1113,7 @@ class DesktopWordsRepository(
             ps.setFloat(6, progress.totalDistanceMeters)
             ps.setString(7, visitedJson)
             ps.setLong(8, progress.updatedAt)
+            ps.setInt(9, progress.lastCelebratedStepIndex)
             ps.executeUpdate()
         }
     }

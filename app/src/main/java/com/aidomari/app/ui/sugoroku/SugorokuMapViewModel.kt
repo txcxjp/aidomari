@@ -1,5 +1,6 @@
 package com.aidomari.app.ui.sugoroku
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aidomari.app.core.debug.SugorokuDebugPreferences
@@ -20,9 +21,11 @@ import kotlinx.coroutines.launch
 class SugorokuMapViewModel(
     private val repository: WordsRepository,
     private val sugorokuDebugPreferences: SugorokuDebugPreferences? = null,
+    context: Context? = null,
 ) : ViewModel() {
 
-    private var lastCelebratedAnchorIndex: Int? = null
+    private val appContext = context?.applicationContext
+    private var lastCelebratedAnchorRequested: Int? = null
 
     private val _uiState = MutableStateFlow(
         SugorokuMapUiState(
@@ -39,7 +42,7 @@ class SugorokuMapViewModel(
 
     private fun loadProgress() {
         _uiState.update { it.copy(isLoading = true) }
-        val legs = Act1TravelRoute.getLegs()
+        val legs = Act1TravelRoute.getLegs(appContext)
         repository.getSugorokuProgress()
             .onEach { progress ->
                 val routeProgress = Act1TravelRouteProgressCalculator.calculateProgress(
@@ -56,13 +59,20 @@ class SugorokuMapViewModel(
                     dx * dx + dy * dy <= 2.25f
                 }
 
-                val isFirstEmission = (lastCelebratedAnchorIndex == null)
-                val prevAnchorIndex = lastCelebratedAnchorIndex ?: routeProgress.currentAnchorIndex
-                lastCelebratedAnchorIndex = routeProgress.currentAnchorIndex
-
-                val newlyReachedNode = if (!isFirstEmission && routeProgress.currentAnchorIndex > prevAnchorIndex) {
+                // 永続化されたお祝い済みアンカーを超えている場合、マップを開いた初回読み込み時でもお祝いを表示する
+                val celebratedInDb = progress.lastCelebratedStepIndex
+                val alreadyRequested = lastCelebratedAnchorRequested != null &&
+                    routeProgress.currentAnchorIndex <= lastCelebratedAnchorRequested!!
+                val newlyReachedNode = if (routeProgress.currentAnchorIndex > celebratedInDb && !alreadyRequested) {
+                    lastCelebratedAnchorRequested = routeProgress.currentAnchorIndex
+                    viewModelScope.launch {
+                        repository.markSugorokuAnchorCelebrated(routeProgress.currentAnchorIndex)
+                    }
                     node
                 } else {
+                    if (routeProgress.currentAnchorIndex <= celebratedInDb) {
+                        lastCelebratedAnchorRequested = celebratedInDb
+                    }
                     null
                 }
 
@@ -126,7 +136,7 @@ class SugorokuMapViewModel(
     }
 
     fun resetProgress() {
-        lastCelebratedAnchorIndex = 0
+        lastCelebratedAnchorRequested = 0
         _uiState.update { it.copy(arrivalCelebrationNode = null) }
         viewModelScope.launch {
             repository.resetSugorokuProgress()

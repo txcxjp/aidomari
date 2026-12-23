@@ -9,6 +9,7 @@ data class SugorokuProgress(
     val totalDistanceMeters: Float = 0.0f,
     val visitedNodeIds: Set<String> = setOf("hakodateyama"),
     val updatedAt: Long = System.currentTimeMillis(),
+    val lastCelebratedStepIndex: Int = 0,
 ) {
     val progressRatioInStep: Float
         get() = if (targetQuestionsPerStep > 0) {
@@ -24,6 +25,7 @@ data class SugorokuProgress(
         totalQuestionsAnswered = 0,
         visitedNodeIds = setOf(HokkaidoAct1Route.startNode.id),
         updatedAt = System.currentTimeMillis(),
+        lastCelebratedStepIndex = 0,
     )
 
     fun advanceByQuestions(
@@ -55,5 +57,28 @@ data class SugorokuProgress(
             visitedNodeIds = newVisited,
             updatedAt = System.currentTimeMillis(),
         )
+    }
+
+    companion object {
+        fun serializeVisitedNodeIdsJson(ids: Set<String>): String =
+            if (ids.isEmpty()) {
+                "[]"
+            } else {
+                ids.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+            }
+
+        fun parseVisitedNodeIdsJson(raw: String): Set<String> = try {
+            val trimmed = raw.trim().removePrefix("[").removeSuffix("]")
+            if (trimmed.isBlank()) {
+                emptySet()
+            } else {
+                trimmed.split(",")
+                    .map { it.trim().removeSurrounding("\"") }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
     }
 }

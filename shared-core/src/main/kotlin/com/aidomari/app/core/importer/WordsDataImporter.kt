@@ -447,15 +447,19 @@ class WordsDataImporter(
             val visited = obj["visitedNodeIds"]?.jsonArray?.mapNotNull {
                 runCatching { it.jsonPrimitive.content }.getOrNull()?.takeIf { id -> id.isNotBlank() }
             }?.toSet().orEmpty()
+            val currentStepIndex = optInt(obj, "currentStepIndex") ?: 0
+            val lastCelebratedStepIndex = (optInt(obj, "lastCelebratedStepIndex") ?: currentStepIndex)
+                .coerceAtLeast(0)
             SugorokuProgress(
                 id = optString(obj, "id").ifBlank { "default_progress" },
-                currentStepIndex = optInt(obj, "currentStepIndex") ?: 0,
+                currentStepIndex = currentStepIndex,
                 currentProgressInStep = optInt(obj, "currentProgressInStep") ?: 0,
                 targetQuestionsPerStep = (optInt(obj, "targetQuestionsPerStep") ?: 1).coerceAtLeast(1),
                 totalQuestionsAnswered = optInt(obj, "totalQuestionsAnswered") ?: 0,
                 totalDistanceMeters = optFloat(obj, "totalDistanceMeters") ?: 0.0f,
                 visitedNodeIds = visited.ifEmpty { setOf("hakodateyama") },
                 updatedAt = optLong(obj, "updatedAt")?.takeIf { it > 0L } ?: now,
+                lastCelebratedStepIndex = lastCelebratedStepIndex,
             )
         }
 

@@ -623,4 +623,58 @@ class AidomariDaoTest {
         assertEquals(350.5f, domain.totalDistanceMeters, 0.001f)
         assertEquals(setOf("node_0000", "node_0001", "node_0005"), domain.visitedNodeIds)
     }
+
+    @Test
+    fun migration12To13_addsLastCelebratedColumnAndBackfillsFromCurrentStep() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_12_13_test.db"
+        context.getDatabasePath(dbName).delete()
+
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(13) {
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL(
+                                """
+                                CREATE TABLE sugoroku_progress (
+                                    id TEXT NOT NULL PRIMARY KEY,
+                                    current_step_index INTEGER NOT NULL DEFAULT 0,
+                                    current_progress_in_step INTEGER NOT NULL DEFAULT 0,
+                                    target_questions_per_step INTEGER NOT NULL DEFAULT 1,
+                                    total_questions_answered INTEGER NOT NULL DEFAULT 0,
+                                    total_distance_meters REAL NOT NULL DEFAULT 0.0,
+                                    visited_node_ids_json TEXT NOT NULL DEFAULT '["hakodateyama"]',
+                                    updated_at INTEGER NOT NULL
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                "INSERT INTO sugoroku_progress VALUES ('default_progress', 12, 0, 1, 12, 8500.0, '[\"hakodateyama\"]', 1000)",
+                            )
+                            AidomariDatabase.MIGRATION_12_13.migrate(db)
+                        }
+
+                        override fun onUpgrade(
+                            db: androidx.sqlite.db.SupportSQLiteDatabase,
+                            oldVersion: Int,
+                            newVersion: Int,
+                        ) = Unit
+                    },
+                )
+                .build(),
+        )
+
+        try {
+            val writable = helper.writableDatabase
+            writable.query("SELECT last_celebrated_step_index FROM sugoroku_progress WHERE id = 'default_progress'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(12, cursor.getInt(0))
+            }
+        } finally {
+            helper.close()
+            context.getDatabasePath(dbName).delete()
+        }
+    }
 }

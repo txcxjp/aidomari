@@ -128,6 +128,17 @@ interface WordsRepository {
     suspend fun recordSugorokuDistance(distanceMetersDelta: Float): SugorokuProgress = SugorokuProgress()
     suspend fun advanceToNextAnchor(): SugorokuProgress = SugorokuProgress()
     suspend fun resetSugorokuProgress(): SugorokuProgress = SugorokuProgress()
+    suspend fun markSugorokuAnchorCelebrated(stepIndex: Int) {
+        val current = getSugorokuProgressSync()
+        if (stepIndex > current.lastCelebratedStepIndex) {
+            saveSugorokuProgress(
+                current.copy(
+                    lastCelebratedStepIndex = stepIndex,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
 
     // Full DB Backup / Restore (v2)
     suspend fun exportSnapshot(): DatabaseBackupSnapshot {

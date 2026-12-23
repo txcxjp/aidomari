@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -152,6 +152,17 @@ abstract class AidomariDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE sugoroku_progress ADD COLUMN last_celebrated_step_index INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    "UPDATE sugoroku_progress SET last_celebrated_step_index = current_step_index",
+                )
+            }
+        }
+
         @Volatile
         private var instance: AidomariDatabase? = null
 
@@ -178,6 +189,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

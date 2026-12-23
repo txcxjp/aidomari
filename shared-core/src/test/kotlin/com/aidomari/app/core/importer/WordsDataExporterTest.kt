@@ -105,6 +105,7 @@ class WordsDataExporterTest {
             totalDistanceMeters = 3500.5f,
             visitedNodeIds = setOf("hakodateyama", "goryokaku"),
             updatedAt = 6000L,
+            lastCelebratedStepIndex = 5,
         )
         val article = SourceArticle(
             id = "art-1",

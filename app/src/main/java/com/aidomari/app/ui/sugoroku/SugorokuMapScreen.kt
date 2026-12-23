@@ -399,8 +399,8 @@ fun SugorokuMapContent(
             val containerWidth = constraints.maxWidth.toFloat()
             val containerHeight = constraints.maxHeight.toFloat()
 
-            val currentStep = uiState.progress.currentStepIndex
             val currentNode = uiState.currentNode
+            val currentStep = currentNode.stepIndex
 
             // Clamp pan offset so camera cannot scroll too far outside Hokkaido
             fun clampPan(offset: Offset, scale: Float): Offset {
@@ -1021,7 +1021,7 @@ fun SugorokuMapContent(
 
     // Step Detail Dialog when tapping any visible step
     uiState.selectedNode?.let { node ->
-        val isReached = node.stepIndex <= uiState.progress.currentStepIndex
+        val isReached = node.stepIndex <= uiState.currentNode.stepIndex
         AlertDialog(
             onDismissRequest = onDismissDialog,
             title = {

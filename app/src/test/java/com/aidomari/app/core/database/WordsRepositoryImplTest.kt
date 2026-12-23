@@ -3,6 +3,9 @@ package com.aidomari.app.core.database
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -25,7 +28,7 @@ class WordsRepositoryImplTest {
         db = Room.inMemoryDatabaseBuilder(context, AidomariDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        repository = WordsRepositoryImpl(db.aidomariDao())
+        repository = WordsRepositoryImpl(db.aidomariDao(), context)
     }
 
     @After
@@ -207,5 +210,35 @@ class WordsRepositoryImplTest {
 
         assertEquals(listOf("c-y"), groups[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
         assertEquals(listOf("c-y"), syncCards.map { it.id })
+    }
+
+    @Test
+    fun recordStudyWalkingProgress_concurrentCalls_doNotLoseUpdates() = runBlocking {
+        coroutineScope {
+            List(12) {
+                async {
+                    repository.recordStudyWalkingProgress(durationSeconds = 10f, speedMultiplier = 1.0f)
+                }
+            }.awaitAll()
+        }
+
+        val progress = repository.getSugorokuProgressSync()
+        assertEquals(12, progress.totalQuestionsAnswered)
+        val expectedOne = com.aidomari.app.domain.util.SugorokuWalkingCalculator.calculateDistanceMeters(10f, 1.0f)
+        assertEquals(expectedOne * 12f, progress.totalDistanceMeters, 0.05f)
+    }
+
+    @Test
+    fun advanceToNextAnchor_whenGoalAlreadyReached_doesNotAddExtraMeters() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val legs = com.aidomari.app.domain.model.Act1TravelRoute.getLegs(context)
+        val totalRouteMeters = legs.sumOf { it.distanceMeters.toDouble() }.toFloat()
+        assertTrue(totalRouteMeters > 0f)
+
+        repository.recordSugorokuDistance(totalRouteMeters)
+        val before = repository.getSugorokuProgressSync().totalDistanceMeters
+        val after = repository.advanceToNextAnchor().totalDistanceMeters
+
+        assertEquals(before, after, 0.001f)
     }
 }

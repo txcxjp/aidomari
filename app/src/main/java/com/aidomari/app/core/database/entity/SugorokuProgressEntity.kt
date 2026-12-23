@@ -23,18 +23,11 @@ data class SugorokuProgressEntity(
     val visitedNodeIdsJson: String = "[\"hakodateyama\"]",
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "last_celebrated_step_index")
+    val lastCelebratedStepIndex: Int = 0,
 ) {
     fun toDomain(): SugorokuProgress {
-        val visitedIds = try {
-            val trimmed = visitedNodeIdsJson.trim().removePrefix("[").removeSuffix("]")
-            if (trimmed.isBlank()) {
-                emptySet()
-            } else {
-                trimmed.split(",").map { it.trim().removeSurrounding("\"") }.toSet()
-            }
-        } catch (_: Exception) {
-            emptySet()
-        }
+        val visitedIds = SugorokuProgress.parseVisitedNodeIdsJson(visitedNodeIdsJson)
         return SugorokuProgress(
             id = id,
             currentStepIndex = currentStepIndex,
@@ -44,12 +37,13 @@ data class SugorokuProgressEntity(
             totalDistanceMeters = totalDistanceMeters,
             visitedNodeIds = visitedIds.ifEmpty { setOf("hakodateyama") },
             updatedAt = updatedAt,
+            lastCelebratedStepIndex = lastCelebratedStepIndex,
         )
     }
 
     companion object {
         fun fromDomain(progress: SugorokuProgress): SugorokuProgressEntity {
-            val json = progress.visitedNodeIds.joinToString(prefix = "[\"", separator = "\",\"", postfix = "\"]")
+            val json = SugorokuProgress.serializeVisitedNodeIdsJson(progress.visitedNodeIds)
             return SugorokuProgressEntity(
                 id = progress.id,
                 currentStepIndex = progress.currentStepIndex,
@@ -59,6 +53,7 @@ data class SugorokuProgressEntity(
                 totalDistanceMeters = progress.totalDistanceMeters,
                 visitedNodeIdsJson = json,
                 updatedAt = progress.updatedAt,
+                lastCelebratedStepIndex = progress.lastCelebratedStepIndex,
             )
         }
     }

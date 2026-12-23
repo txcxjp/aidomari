@@ -316,8 +316,10 @@ class DesktopPersistenceTest {
                     totalQuestionsAnswered = 20,
                     totalDistanceMeters = 1234.5f,
                     visitedNodeIds = setOf("hakodateyama", "goryokaku"),
+                    lastCelebratedStepIndex = 4,
                 ),
             )
+            wordsRepo.markSugorokuAnchorCelebrated(5)
             val art = articleRepo.ingestArticle("https://example.com/phil", "哲学記事", "本文").getOrThrow()
             articleRepo.updateCompletedSectionIndices(
                 id = art.id,
@@ -347,8 +349,50 @@ class DesktopPersistenceTest {
             assertEquals(2, restoredCard?.snoozeLevel)
             assertEquals(1, wordsRepo.getAllStudyLogsSync().size)
             assertEquals(5, wordsRepo.getSugorokuProgressSync().currentStepIndex)
+            assertEquals(5, wordsRepo.getSugorokuProgressSync().lastCelebratedStepIndex)
             assertEquals(1234.5f, wordsRepo.getSugorokuProgressSync().totalDistanceMeters, 0.01f)
             assertEquals("deck-desk", articleRepo.getAllArticlesSync().single().targetDeckId)
+        }
+    }
+
+    @Test
+    fun sugorokuProgress_persistsLastCelebratedAndMigratesLegacyColumn() = runTest {
+        val dbFile = File(tempFolder.root, "sugoroku-migrate.db")
+        dbFile.delete()
+
+        // Create legacy table without last_celebrated_step_index first
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE sugoroku_progress (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        current_step_index INTEGER NOT NULL DEFAULT 0,
+                        current_progress_in_step INTEGER NOT NULL DEFAULT 0,
+                        target_questions_per_step INTEGER NOT NULL DEFAULT 1,
+                        total_questions_answered INTEGER NOT NULL DEFAULT 0,
+                        total_distance_meters REAL NOT NULL DEFAULT 0.0,
+                        visited_node_ids_json TEXT NOT NULL DEFAULT '["hakodateyama"]',
+                        updated_at INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        DesktopDatabase(dbFile, seedSampleDataIfEmpty = false).use { db ->
+            val wordsRepo = DesktopWordsRepository(db)
+            wordsRepo.saveSugorokuProgress(
+                com.aidomari.app.domain.model.SugorokuProgress(
+                    currentStepIndex = 3,
+                    visitedNodeIds = emptySet(),
+                    lastCelebratedStepIndex = 2,
+                ),
+            )
+            wordsRepo.markSugorokuAnchorCelebrated(3)
+            val saved = wordsRepo.getSugorokuProgressSync()
+            assertEquals(3, saved.lastCelebratedStepIndex)
+            assertEquals(setOf("hakodateyama"), saved.visitedNodeIds)
         }
     }
 }

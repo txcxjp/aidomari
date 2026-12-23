@@ -170,9 +170,16 @@ class DesktopDatabase(
                     total_questions_answered INTEGER NOT NULL DEFAULT 0,
                     total_distance_meters REAL NOT NULL DEFAULT 0.0,
                     visited_node_ids_json TEXT NOT NULL DEFAULT '["hakodateyama"]',
-                    updated_at INTEGER NOT NULL
+                    updated_at INTEGER NOT NULL,
+                    last_celebrated_step_index INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent(),
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "sugoroku_progress",
+                columnName = "last_celebrated_step_index",
+                columnDefinition = "INTEGER NOT NULL DEFAULT 0",
             )
             stmt.execute(
                 """

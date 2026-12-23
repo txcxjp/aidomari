@@ -105,6 +105,7 @@ class SugorokuProgressTest {
             totalQuestionsAnswered = 10,
             visitedNodeIds = setOf("hakodateyama", "goryokaku_park", "oshamambe", "raiden_onsen"),
             updatedAt = 123456789L,
+            lastCelebratedStepIndex = 8,
         )
 
         val entity = SugorokuProgressEntity.fromDomain(domain)
@@ -117,6 +118,15 @@ class SugorokuProgressTest {
         assertEquals(domain.totalQuestionsAnswered, backToDomain.totalQuestionsAnswered)
         assertEquals(domain.visitedNodeIds, backToDomain.visitedNodeIds)
         assertEquals(domain.updatedAt, backToDomain.updatedAt)
+        assertEquals(domain.lastCelebratedStepIndex, backToDomain.lastCelebratedStepIndex)
+    }
+
+    @Test
+    fun serializeAndParseVisitedNodeIdsJson_handlesEmptySetWithoutBlankElement() {
+        val emptyJson = SugorokuProgress.serializeVisitedNodeIdsJson(emptySet())
+        assertEquals("[]", emptyJson)
+        assertTrue(SugorokuProgress.parseVisitedNodeIdsJson(emptyJson).isEmpty())
+        assertTrue(SugorokuProgress.parseVisitedNodeIdsJson("[\"\"]").isEmpty())
     }
 
     @Test

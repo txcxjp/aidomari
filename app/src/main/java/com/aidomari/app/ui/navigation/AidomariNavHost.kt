@@ -75,7 +75,7 @@ fun AidomariNavHost(
                     viewModelStoreOwner = backStackEntry,
                     key = "sugoroku_map",
                 ) {
-                    SugorokuMapViewModel(repository, sugorokuDebugPreferences)
+                    SugorokuMapViewModel(repository, sugorokuDebugPreferences, context)
                 }
                 SugorokuMapScreen(
                     viewModel = mapViewModel,
