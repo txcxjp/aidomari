@@ -59,6 +59,8 @@ class DeckViewModel(
     private val _isSubjectArchived = MutableStateFlow(false)
     val isSubjectArchived: StateFlow<Boolean> = _isSubjectArchived.asStateFlow()
 
+    private val pastDayRefreshTrigger = MutableStateFlow(0L)
+
     private val _subject = MutableStateFlow<Subject?>(null)
     val subject: StateFlow<Subject?> = _subject.asStateFlow()
 
@@ -308,7 +310,9 @@ class DeckViewModel(
             combine(
                 repository.getPastDayCardsBySubject(subjectId),
                 sessionTriggerFlow,
-            ) { groups, _ ->
+                repository.getPastDayDecksFlow(subjectId).onStart { emit(emptyList()) },
+                pastDayRefreshTrigger,
+            ) { groups, _, _, _ ->
                 groups
             }.collect { groups ->
                 val today = LocalDate.now()
@@ -428,6 +432,9 @@ class DeckViewModel(
             repository.saveDeck(deck)
             if (previousDeck != null && previousDeck.splitSize != deck.splitSize) {
                 repository.deleteSession(deck.id)
+            }
+            if (PastDayDeckType.fromDeckId(deck.id) != null) {
+                pastDayRefreshTrigger.value += 1
             }
         }
     }

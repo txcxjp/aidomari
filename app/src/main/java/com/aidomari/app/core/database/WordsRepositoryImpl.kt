@@ -57,6 +57,9 @@ class WordsRepositoryImpl(
     override fun getDecksBySubject(subjectId: String): Flow<List<Deck>> =
         dao.getDecksBySubject(subjectId).map { list -> list.map { it.toDomain() } }
 
+    override fun getPastDayDecksFlow(subjectId: String): Flow<List<Deck>> =
+        dao.getPastDayDecksBySubject(subjectId).map { list -> list.map { it.toDomain() } }
+
     override suspend fun getDeckById(deckId: String): Deck? =
         dao.getDeckById(deckId)?.toDomain()
 

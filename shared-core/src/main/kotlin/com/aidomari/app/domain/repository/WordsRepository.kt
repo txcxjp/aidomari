@@ -98,6 +98,7 @@ interface WordsRepository {
     suspend fun getLearnedCardsByDeckSync(deckId: String): List<Card> = emptyList()
     fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> = emptyFlow()
     suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> = emptyList()
+    fun getPastDayDecksFlow(subjectId: String): Flow<List<Deck>> = flowOf(emptyList())
     suspend fun getRandomCard(bookmarkOnly: Boolean = false): Card? = null
     suspend fun getRandomCardOverDaysAgo(cutoffTimestamp: Long): Card? = null
     suspend fun getOldestStudiedCard(): Card? = null

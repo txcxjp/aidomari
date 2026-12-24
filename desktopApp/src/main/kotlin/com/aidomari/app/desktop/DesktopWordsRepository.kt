@@ -92,14 +92,39 @@ class DesktopWordsRepository(
     }
 
     override fun getDecksBySubject(subjectId: String): Flow<List<Deck>> = reactiveQuery { conn ->
+        queryDecksBySubject(
+            conn = conn,
+            subjectId = subjectId,
+            extraWhereClause = """
+                AND id NOT LIKE 'bookmark\_%' ESCAPE '\'
+                AND id NOT LIKE 'random\_%' ESCAPE '\'
+                AND id NOT LIKE 'past\_%' ESCAPE '\'
+            """.trimIndent(),
+            orderByClause = "sort_order ASC, created_at ASC",
+        )
+    }
+
+    override fun getPastDayDecksFlow(subjectId: String): Flow<List<Deck>> = reactiveQuery { conn ->
+        queryDecksBySubject(
+            conn = conn,
+            subjectId = subjectId,
+            extraWhereClause = "AND id LIKE 'past\\_%' ESCAPE '\\'",
+            orderByClause = "id ASC",
+        )
+    }
+
+    private fun queryDecksBySubject(
+        conn: Connection,
+        subjectId: String,
+        extraWhereClause: String,
+        orderByClause: String,
+    ): List<Deck> =
         conn.prepareStatement(
             """
             SELECT * FROM decks
             WHERE subject_id = ?
-              AND id NOT LIKE 'bookmark\_%' ESCAPE '\'
-              AND id NOT LIKE 'random\_%' ESCAPE '\'
-              AND id NOT LIKE 'past\_%' ESCAPE '\'
-            ORDER BY sort_order ASC, created_at ASC
+              $extraWhereClause
+            ORDER BY $orderByClause
             """.trimIndent(),
         ).use { ps ->
             ps.setString(1, subjectId)
@@ -109,7 +134,6 @@ class DesktopWordsRepository(
                 }
             }
         }
-    }
 
     override suspend fun getDeckById(deckId: String): Deck? = db.read { conn ->
         queryDeckById(conn, deckId)

@@ -2,12 +2,14 @@ package com.aidomari.app.ui.deck.components
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.aidomari.app.domain.model.Deck
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,6 +82,37 @@ class DeckDialogsTest {
         composeTestRule.onNodeWithText("30").performTextReplacement("15")
         composeTestRule.onNodeWithText("※分割枚数を変更すると、このデッキの学習進行状況（完了・途中再開）がリセットされます。")
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun editDeckDialog_whenRenameDisallowed_hidesNameFieldAndUpdatesAutoContinueAndSplitSize() {
+        val deck = Deck(
+            id = "past_yesterday_sub-1",
+            subjectId = "sub-1",
+            name = "昨日のカード",
+            splitSize = 50,
+            autoContinue = true,
+        )
+        var updatedDeck: Deck? = null
+
+        composeTestRule.setContent {
+            EditDeckDialog(
+                deck = deck,
+                allowRename = false,
+                onDismissRequest = {},
+                onConfirm = { updatedDeck = it },
+            )
+        }
+
+        composeTestRule.onNodeWithText("「昨日のカード」の設定").assertIsDisplayed()
+        composeTestRule.onNodeWithText("デッキ名").assertDoesNotExist()
+        composeTestRule.onNodeWithText("50").performTextReplacement("20")
+        composeTestRule.onNodeWithTag("EditDeckAutoContinueSwitch").performClick()
+        composeTestRule.onNodeWithText("保存").performClick()
+
+        assertEquals("昨日のカード", updatedDeck?.name)
+        assertEquals(20, updatedDeck?.splitSize)
+        assertFalse(updatedDeck?.autoContinue == true)
     }
 
     @Test

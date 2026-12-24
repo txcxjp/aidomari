@@ -790,6 +790,91 @@ class DeckViewModelTest {
         assertNull(fakeRepository.getSession(deck.id))
     }
 
+    @Test
+    fun updateDeck_onPastDayDeck_refreshesPastDayUiModels_andTracksAutoContinueAndSplitSize() = runTest {
+        val c1 = Card(id = "c-y1", deckId = "d-1", term = "A", description = "あ")
+        val c2 = Card(id = "c-y2", deckId = "d-1", term = "B", description = "い")
+        val c3 = Card(id = "c-y3", deckId = "d-1", term = "C", description = "う")
+        fakeRepository.cardsList.addAll(listOf(c1, c2, c3))
+        fakeRepository.saveDeck(
+            Deck(
+                id = "past_yesterday_sub-1",
+                subjectId = "sub-1",
+                name = "昨日のカード",
+                splitSize = 50,
+                autoContinue = true,
+            ),
+        )
+        fakeRepository.pastDayFlow.value = mapOf(
+            PastDayDeckType.YESTERDAY to PastDayGroup(
+                type = PastDayDeckType.YESTERDAY,
+                targetDate = LocalDate.now().minusDays(1),
+                daysAgo = 1,
+                cards = listOf(c1, c2, c3),
+            ),
+        )
+        advanceUntilIdle()
+
+        var model = viewModel.pastDayDecks.value.single()
+        assertTrue(model.deck.autoContinue)
+        assertEquals(1, model.parts.size)
+        assertEquals(0, model.startPartIndex)
+        assertFalse(model.hasResumableSession)
+
+        // 自動継続OFF・分割枚数2・シャッフルON・説明→ことばへ更新
+        viewModel.updateDeck(
+            model.deck.copy(
+                splitSize = 2,
+                autoContinue = false,
+                shuffleMode = true,
+                studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+        )
+        advanceUntilIdle()
+
+        model = viewModel.pastDayDecks.value.single()
+        assertFalse(model.deck.autoContinue)
+        assertTrue(model.deck.shuffleMode)
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, model.deck.studyDirection)
+        assertEquals(2, model.parts.size)
+        assertEquals(0, model.startPartIndex)
+        assertFalse(model.hasResumableSession)
+
+        // Part 0 完了後にPart 1 が残っている場合は startPartIndex=1 / hasResumableSession=true
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_yesterday_sub-1",
+                partIndex = 0,
+                currentCardIndex = 2,
+                isCompleted = true,
+                completedPartIndices = setOf(0),
+                lastStudiedAt = System.currentTimeMillis(),
+            ),
+        )
+        advanceUntilIdle()
+
+        model = viewModel.pastDayDecks.value.single()
+        assertEquals(1, model.startPartIndex)
+        assertTrue(model.hasResumableSession)
+
+        // 全パート完了後は先頭(0)に戻り hasResumableSession=false
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_yesterday_sub-1",
+                partIndex = 1,
+                currentCardIndex = 1,
+                isCompleted = true,
+                completedPartIndices = setOf(0, 1),
+                lastStudiedAt = System.currentTimeMillis(),
+            ),
+        )
+        advanceUntilIdle()
+
+        model = viewModel.pastDayDecks.value.single()
+        assertEquals(0, model.startPartIndex)
+        assertFalse(model.hasResumableSession)
+    }
+
     private class FakeDeckRepository : WordsRepository {
         val subjectsList = mutableListOf<Subject>()
         val decksList = mutableListOf<Deck>()

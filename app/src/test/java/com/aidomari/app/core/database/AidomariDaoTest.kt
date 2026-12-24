@@ -479,6 +479,12 @@ class AidomariDaoTest {
         val decks = dao.getDecksBySubject("sub-virtual").first()
         assertEquals(1, decks.size)
         assertEquals("deck-normal", decks[0].id)
+
+        val pastDayDecks = dao.getPastDayDecksBySubject("sub-virtual").first()
+        assertEquals(
+            setOf("past_yesterday_sub-virtual", "past_week_sub-virtual", "past_month_sub-virtual"),
+            pastDayDecks.map { it.id }.toSet(),
+        )
     }
 
     @Test

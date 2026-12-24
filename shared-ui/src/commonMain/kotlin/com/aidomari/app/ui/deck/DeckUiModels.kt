@@ -98,4 +98,15 @@ data class PastDayDeckUiModel(
         } else {
             0f
         }
+
+    val startPartIndex: Int
+        get() = parts.firstOrNull { it.isInProgress }?.part?.partIndex
+            ?: parts.firstOrNull { !it.isCompleted && it.activeCount > 0 }?.part?.partIndex
+            ?: parts.firstOrNull { !it.isCompleted }?.part?.partIndex
+            ?: parts.firstOrNull { it.activeCount > 0 }?.part?.partIndex
+            ?: parts.firstOrNull()?.part?.partIndex
+            ?: 0
+
+    val hasResumableSession: Boolean
+        get() = parts.any { it.isInProgress } || (parts.any { it.isCompleted } && !isAllCompleted)
 }

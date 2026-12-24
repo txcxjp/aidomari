@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aidomari.app.domain.model.Deck
@@ -83,7 +86,11 @@ fun AddDeckDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(text = "自動継続（終了時に次のPartへ）")
-                    Switch(checked = autoContinue, onCheckedChange = { autoContinue = it })
+                    Switch(
+                        checked = autoContinue,
+                        onCheckedChange = { autoContinue = it },
+                        modifier = Modifier.testTag("EditDeckAutoContinueSwitch"),
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
@@ -172,6 +179,7 @@ fun EditDeckDialog(
     deck: Deck,
     onDismissRequest: () -> Unit,
     onConfirm: (updated: Deck) -> Unit,
+    allowRename: Boolean = true,
 ) {
     var deckName by remember(deck) { mutableStateOf(deck.name) }
     var splitSizeText by remember(deck) { mutableStateOf(deck.splitSize.toString()) }
@@ -186,17 +194,21 @@ fun EditDeckDialog(
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(text = "デッキ設定の変更") },
+        title = { Text(text = if (allowRename) "デッキ設定の変更" else "「${deck.name}」の設定") },
         text = {
-            Column {
-                OutlinedTextField(
-                    value = deckName,
-                    onValueChange = { deckName = it },
-                    label = { Text(text = "デッキ名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                if (allowRename) {
+                    OutlinedTextField(
+                        value = deckName,
+                        onValueChange = { deckName = it },
+                        label = { Text(text = "デッキ名") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 OutlinedTextField(
                     value = splitSizeText,
                     onValueChange = { splitSizeText = it },
@@ -219,7 +231,11 @@ fun EditDeckDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(text = "自動継続（終了時に次のPartへ）")
-                    Switch(checked = autoContinue, onCheckedChange = { autoContinue = it })
+                    Switch(
+                        checked = autoContinue,
+                        onCheckedChange = { autoContinue = it },
+                        modifier = Modifier.testTag("EditDeckAutoContinueSwitch"),
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
@@ -277,10 +293,11 @@ fun EditDeckDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (deckName.isNotBlank()) {
+                    val resolvedName = if (allowRename) deckName.trim() else deck.name
+                    if (resolvedName.isNotBlank()) {
                         val splitSize = splitSizeText.toIntOrNull()?.coerceAtLeast(1) ?: deck.splitSize
                         val updated = deck.copy(
-                            name = deckName.trim(),
+                            name = resolvedName,
                             splitSize = splitSize,
                             autoContinue = autoContinue,
                             shuffleMode = shuffleMode,

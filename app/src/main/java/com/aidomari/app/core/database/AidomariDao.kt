@@ -61,6 +61,16 @@ interface AidomariDao {
     )
     fun getDecksBySubject(subjectId: String): Flow<List<DeckEntity>>
 
+    @Query(
+        """
+        SELECT * FROM decks
+        WHERE subject_id = :subjectId
+          AND id LIKE 'past\_%' ESCAPE '\'
+        ORDER BY id ASC
+        """,
+    )
+    fun getPastDayDecksBySubject(subjectId: String): Flow<List<DeckEntity>>
+
     @Query("SELECT * FROM decks WHERE id = :id")
     suspend fun getDeckById(id: String): DeckEntity?
 

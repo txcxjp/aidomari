@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.ui.deck.components.AddDeckDialog
 import com.aidomari.app.ui.deck.components.BookmarkDeckCard
 import com.aidomari.app.ui.deck.components.DeckItemCard
@@ -219,8 +220,11 @@ fun DeckListScreen(
     }
 
     if (deckToEdit != null) {
+        val editingDeck = deckToEdit!!
+        val isPastDayDeck = PastDayDeckType.fromDeckId(editingDeck.id) != null
         EditDeckDialog(
-            deck = deckToEdit!!,
+            deck = editingDeck,
+            allowRename = !isPastDayDeck,
             onDismissRequest = { deckToEdit = null },
             onConfirm = { updated ->
                 viewModel.updateDeck(updated)
@@ -487,6 +491,7 @@ fun DeckListContent(
                             PastDayDecksCard(
                                 decks = pastDayDecks,
                                 onPartClick = onPartClick,
+                                onEditDeck = onEditDeck,
                             )
                         }
                     }

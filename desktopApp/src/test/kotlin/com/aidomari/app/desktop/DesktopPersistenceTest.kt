@@ -161,6 +161,16 @@ class DesktopPersistenceTest {
         assertEquals(listOf("c-2"), updatedPastGroups[PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
         assertEquals(listOf("c-2"), wordsRepo.getCardsForPastDayDeckSync("sub-1", PastDayDeckType.YESTERDAY).map { it.id })
 
+        // PastDay virtual deck settings persist via saveDeck and emit via getPastDayDecksFlow without leaking into getDecksBySubject
+        val pastDeck = wordsRepo.getOrCreatePastDayDeck("sub-1", PastDayDeckType.YESTERDAY)
+        assertTrue(pastDeck.autoContinue)
+        wordsRepo.saveDeck(pastDeck.copy(splitSize = 25, autoContinue = false))
+        val pastDecks = wordsRepo.getPastDayDecksFlow("sub-1").first()
+        assertEquals(1, pastDecks.size)
+        assertEquals(25, pastDecks.single().splitSize)
+        assertFalse(pastDecks.single().autoContinue)
+        assertEquals(listOf("deck-1"), wordsRepo.getDecksBySubject("sub-1").first().map { it.id })
+
         // Deleting subject cascades to decks, cards, sessions, and logs
         wordsRepo.deleteSubject("sub-1")
         assertNull(wordsRepo.getDeckById("deck-1"))
