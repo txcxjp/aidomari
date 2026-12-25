@@ -1,5 +1,6 @@
 package com.aidomari.app.ui.study
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -140,9 +141,45 @@ class CardFaceReverseTest {
         }
 
         composeTestRule.onNodeWithText("関連項目 (1)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("関連項目 (1)").performClick()
         composeTestRule.onNodeWithText("Prospect").assertIsDisplayed().performClick()
         assertEquals("c2", clickedCard?.id)
+    }
+
+    @Test
+    fun cardFaceBack_resetsRelatedItemsExpanded_whenCardChanges() {
+        val relatedCard = Card(
+            id = "c2",
+            deckId = "d1",
+            term = "Prospect",
+            description = "見通し・展望 (shares root with perspective and respect)",
+        )
+        val secondCard = Card(
+            id = "c3",
+            deckId = "d1",
+            term = "Respect",
+            description = "敬意・尊重",
+        )
+        val activeCard = mutableStateOf(testCard)
+
+        composeTestRule.setContent {
+            CardFaceBack(
+                card = activeCard.value,
+                onDone = {},
+                onRetry = {},
+                candidateCards = listOf(testCard, relatedCard, secondCard),
+                onKeywordClick = {},
+            )
+        }
+
+        // Collapse on first card
+        composeTestRule.onNodeWithText("Prospect").assertIsDisplayed()
+        composeTestRule.onNodeWithText("関連項目 (1)").performClick()
+        composeTestRule.onNodeWithText("Prospect").assertDoesNotExist()
+
+        // Switch to second card -> related items start expanded again
+        activeCard.value = secondCard
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Prospect").assertIsDisplayed()
     }
 
     @Test

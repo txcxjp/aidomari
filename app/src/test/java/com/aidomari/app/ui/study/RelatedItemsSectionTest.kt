@@ -46,16 +46,17 @@ class RelatedItemsSectionTest {
             )
         }
 
-        // Header shows count
+        // Header shows count and chips are initially expanded by default
         composeTestRule.onNodeWithText("関連項目 (2)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Eloquent").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Eloquence").assertIsDisplayed()
 
-        // Chips are hidden before expansion
+        // Click to collapse
+        composeTestRule.onNodeWithText("関連項目 (2)").performClick()
         composeTestRule.onNodeWithText("Eloquent").assertDoesNotExist()
 
-        // Click to expand
+        // Click to expand again
         composeTestRule.onNodeWithText("関連項目 (2)").performClick()
-
-        // Chips appear
         composeTestRule.onNodeWithText("Eloquent").assertIsDisplayed()
         composeTestRule.onNodeWithText("Eloquence").assertIsDisplayed()
 
