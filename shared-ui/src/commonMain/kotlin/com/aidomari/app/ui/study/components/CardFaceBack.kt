@@ -140,12 +140,29 @@ fun CardFaceBack(
                     textAlign = secondaryTextAlign,
                 )
             } else {
+                // When term is shown first, display prompt term subtly above the description answer
+                val (promptTermFontSize, promptTermLineHeight) = if (card.term.length <= 24) {
+                    15.sp to 22.sp
+                } else {
+                    13.5.sp to 20.sp
+                }
                 val (descFontSize, descLineHeight) = when {
                     card.description.length <= 24 -> 24.sp to 32.sp
                     card.description.length <= 60 -> 20.sp to 28.sp
                     else -> 17.sp to 25.sp
                 }
                 val descTextAlign = if (card.description.length > 60) TextAlign.Start else TextAlign.Center
+                Text(
+                    text = card.term,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = promptTermFontSize,
+                        lineHeight = promptTermLineHeight,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 KeywordText(
                     text = card.description,
                     candidateCards = candidateCards,

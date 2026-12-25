@@ -97,7 +97,7 @@ class CardFaceReverseTest {
     }
 
     @Test
-    fun cardFaceBack_normalMode_displaysSpeaker() {
+    fun cardFaceBack_normalMode_displaysPromptTermMeaningAndSpeaker() {
         var spoken = false
         composeTestRule.setContent {
             CardFaceBack(
@@ -109,7 +109,9 @@ class CardFaceReverseTest {
             )
         }
 
+        composeTestRule.onNodeWithText("Perspective").assertIsDisplayed()
         composeTestRule.onNodeWithText("視点・観点").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Point of view").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Speak").assertIsDisplayed().performClick()
         assertTrue(spoken)
     }
@@ -185,6 +187,35 @@ class CardFaceReverseTest {
             )
         }
         composeTestRule.onNodeWithText("機会費用").assertIsDisplayed()
+        composeTestRule.onNodeWithText(longDescription).assertIsDisplayed()
+        composeTestRule.onNodeWithText("覚えた").assertIsDisplayed()
+        composeTestRule.onNodeWithText("もう一度").assertIsDisplayed()
+    }
+
+    @Test
+    fun cardFaceBack_longTermAndDescriptionInTermFirstDirection_displaysBothPromptTermAndAnswer() {
+        val longTerm = "Marginal Rate of Technical Substitution"
+        val longDescription =
+            "生産量を一定に保ったまま、ある生産要素の投入量を1単位減らしたときに必要となる他方の生産要素の増加分を表す比率。"
+        val longCard = Card(
+            id = "c-long-term-first",
+            deckId = "d1",
+            term = longTerm,
+            description = longDescription,
+            userSupplement = "等量曲線の傾きの絶対値に相当する。",
+        )
+
+        composeTestRule.setContent {
+            CardFaceBack(
+                card = longCard,
+                onDone = {},
+                onRetry = {},
+                studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+                onSpeak = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText(longTerm).assertIsDisplayed()
         composeTestRule.onNodeWithText(longDescription).assertIsDisplayed()
         composeTestRule.onNodeWithText("覚えた").assertIsDisplayed()
         composeTestRule.onNodeWithText("もう一度").assertIsDisplayed()
