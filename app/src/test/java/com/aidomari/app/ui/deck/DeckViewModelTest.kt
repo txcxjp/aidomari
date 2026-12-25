@@ -625,6 +625,57 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun pastDayDecks_excludesSnoozedCards_hidesAllSnoozedGroups_andUpdatesOnUnsnooze() = runTest {
+        val future = System.currentTimeMillis() + 86_400_000L
+        val yActive = Card(id = "c-y-act", deckId = "d-1", term = "apple", description = "りんご")
+        val ySnoozed = Card(
+            id = "c-y-snz",
+            deckId = "d-1",
+            term = "banana",
+            description = "バナナ",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+        val wSnoozed = Card(
+            id = "c-w-snz",
+            deckId = "d-1",
+            term = "cherry",
+            description = "さくらんぼ",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+        fakeRepository.saveCards(listOf(yActive, ySnoozed, wSnoozed))
+        fakeRepository.pastDayFlow.value = mapOf(
+            PastDayDeckType.YESTERDAY to PastDayGroup(
+                type = PastDayDeckType.YESTERDAY,
+                targetDate = LocalDate.now().minusDays(1),
+                daysAgo = 1,
+                cards = listOf(yActive, ySnoozed),
+            ),
+            PastDayDeckType.WEEK to PastDayGroup(
+                type = PastDayDeckType.WEEK,
+                targetDate = LocalDate.now().minusDays(7),
+                daysAgo = 7,
+                cards = listOf(wSnoozed),
+            ),
+        )
+        advanceUntilIdle()
+
+        var models = viewModel.pastDayDecks.value
+        assertEquals(listOf(PastDayDeckType.YESTERDAY), models.map { it.type })
+        assertEquals(1, models.single().totalCount)
+        assertEquals(1, models.single().parts.single().activeCount)
+
+        // スヌーズ解除で WEEK グループが再表示される
+        viewModel.unsnoozeCard(wSnoozed)
+        advanceUntilIdle()
+
+        models = viewModel.pastDayDecks.value
+        assertEquals(listOf(PastDayDeckType.YESTERDAY, PastDayDeckType.WEEK), models.map { it.type })
+        assertEquals(1, models[1].totalCount)
+    }
+
+    @Test
     fun loadDecks_populatesStudiedCardCount() = runTest {
         val deck = Deck(id = "d1", subjectId = "sub-1", name = "Deck 1", splitSize = 50)
         fakeRepository.decksList.add(deck)
@@ -845,12 +896,14 @@ class DeckViewModelTest {
         )
         val c4 = Card(id = "c4", deckId = "d-1", term = "W4", description = "4")
         val c5 = Card(id = "c5", deckId = "d-1", term = "W5", description = "5")
+        val c6 = Card(id = "c6", deckId = "d-1", term = "W6", description = "6")
         val entries = listOf(
             PastDayCardEntry(c1, StudyDirection.TERM_TO_DESCRIPTION),
             PastDayCardEntry(c2, StudyDirection.TERM_TO_DESCRIPTION),
             PastDayCardEntry(c3Snoozed, StudyDirection.TERM_TO_DESCRIPTION),
             PastDayCardEntry(c4, StudyDirection.TERM_TO_DESCRIPTION),
             PastDayCardEntry(c5, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c6, StudyDirection.TERM_TO_DESCRIPTION),
             PastDayCardEntry(c1, StudyDirection.DESCRIPTION_TO_TERM),
         )
         fakeRepository.pastDayFlow.value = mapOf(
@@ -862,7 +915,8 @@ class DeckViewModelTest {
                 entries = entries,
             ),
         )
-        // Part 1: c1(DESC)本体1件 + Part 0からの持ち越し(c1(TERM)有効, c2(TERM)有効, c3(TERM)スヌーズ中, c1(DESC)重複)
+        // スヌーズ中の c3 を除外した残り6件が Part 0 (5件) / Part 1 (c1(DESC) 1件) に分割される
+        // Part 1 再開セッションには Part 0 からの持ち越し (c1(TERM)有効, c2(TERM)有効, c3(TERM)スヌーズ中, c1(DESC)重複) を含む
         fakeRepository.saveSession(
             StudySession(
                 deckId = pastDeck.id,
@@ -884,7 +938,8 @@ class DeckViewModelTest {
         advanceUntilIdle()
 
         val yesterdayModel = viewModel.pastDayDecks.value.single()
-        assertEquals(4, yesterdayModel.parts[0].activeCount)
+        assertEquals(6, yesterdayModel.totalCount)
+        assertEquals(5, yesterdayModel.parts[0].activeCount)
         assertEquals(3, yesterdayModel.parts[1].activeCount)
         assertEquals(6, yesterdayModel.learnedCardCount)
     }
@@ -1207,6 +1262,14 @@ class DeckViewModelTest {
             val current = cardsList[idx]
             val next = com.aidomari.app.domain.util.CardSnoozeCalculator.calculateNextSnooze(current.snoozeLevel)
             val updated = current.copy(snoozedUntil = next.snoozedUntil, snoozeLevel = next.newLevel)
+            cardsList[idx] = updated
+            syncCardsFlow()
+            return updated
+        }
+        override suspend fun unsnoozeCard(cardId: String): Card? {
+            val idx = cardsList.indexOfFirst { it.id == cardId }
+            if (idx == -1) return null
+            val updated = cardsList[idx].copy(snoozedUntil = null, snoozeLevel = 0)
             cardsList[idx] = updated
             syncCardsFlow()
             return updated

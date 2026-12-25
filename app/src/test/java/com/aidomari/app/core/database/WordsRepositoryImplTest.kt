@@ -458,4 +458,71 @@ class WordsRepositoryImplTest {
         assertEquals(20, migrated.splitSize)
         assertEquals("ブックマーク", repository.getDeckById(migrated.id)?.name)
     }
+
+    @Test
+    fun pastDayCardsAndEntries_excludeSnoozedCards_andReactToSnoozeAndUnsnooze() = runBlocking {
+        val subject = com.aidomari.app.domain.model.Subject(id = "sub-pd-sn", name = "過去日スヌーズ")
+        val deck = com.aidomari.app.domain.model.Deck(id = "deck-pd-sn", subjectId = subject.id, name = "基本")
+        val startOfToday = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis()
+        val yesterdayMillis = startOfToday - 43_200_000L
+        val eightDaysAgoMillis = startOfToday - (8L * 86_400_000L) + 43_200_000L
+        val future = System.currentTimeMillis() + 86_400_000L
+
+        val cYestActive = com.aidomari.app.domain.model.Card(id = "pd-y-act", deckId = deck.id, term = "A", description = "あ")
+        val cYestSnoozed = com.aidomari.app.domain.model.Card(
+            id = "pd-y-snz",
+            deckId = deck.id,
+            term = "B",
+            description = "い",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+        val cWeekSnoozed = com.aidomari.app.domain.model.Card(
+            id = "pd-w-snz",
+            deckId = deck.id,
+            term = "C",
+            description = "う",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+
+        repository.saveSubject(subject)
+        repository.saveDeck(deck)
+        repository.saveCards(listOf(cYestActive, cYestSnoozed, cWeekSnoozed))
+        db.aidomariDao().insertStudyLogs(
+            listOf(
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y1", cYestActive.id, true, yesterdayMillis),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y2", cYestSnoozed.id, false, yesterdayMillis + 1000L),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-w1", cWeekSnoozed.id, true, eightDaysAgoMillis),
+            ),
+        )
+
+        val initialGroups = repository.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(
+            listOf(cYestActive.id),
+            initialGroups[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY]?.cards?.map { it.id },
+        )
+        assertEquals(null, initialGroups[com.aidomari.app.domain.model.PastDayDeckType.WEEK])
+        assertEquals(
+            listOf(cYestActive.id),
+            repository.getPastDayEntriesSync(subject.id, com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY).map { it.card.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            repository.getCardsForPastDayDeckSync(subject.id, com.aidomari.app.domain.model.PastDayDeckType.WEEK).map { it.id },
+        )
+
+        // Unsnooze week card -> WEEK appears
+        repository.unsnoozeCard(cWeekSnoozed.id)
+        val afterUnsnooze = repository.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(
+            listOf(cWeekSnoozed.id),
+            afterUnsnooze[com.aidomari.app.domain.model.PastDayDeckType.WEEK]?.cards?.map { it.id },
+        )
+
+        // Snooze remaining yesterday card -> YESTERDAY disappears
+        repository.snoozeCard(cYestActive.id)
+        val afterSnooze = repository.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(null, afterSnooze[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY])
+    }
 }
