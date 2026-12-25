@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.aidomari.app.AidomariApp
 import com.aidomari.app.MainActivity
+import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.ui.lockscreen.LockScreenStudyActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,37 +84,18 @@ class LockScreenStudyService : Service() {
                 if (intent?.action == Intent.ACTION_SCREEN_ON && context != null) {
                     val keyguardManager =
                         context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                    if (keyguardManager?.isKeyguardLocked == true) {
-                        val app = context.applicationContext as? AidomariApp
-                        val repo = app?.repository
-                        val prefs = app?.lockScreenPreferences
-                        if (repo != null && prefs != null) {
-                            serviceScope.launch(Dispatchers.IO) {
-                                val config = prefs.config.value
-                                val card = when (config.target) {
-                                    LockScreenTarget.BOOKMARK_ONLY -> repo.getRandomCard(bookmarkOnly = true)
-                                    LockScreenTarget.DAYS_AGO -> {
-                                        val cutoffTimestamp = System.currentTimeMillis() -
-                                            (config.daysThreshold.toLong() * MILLIS_PER_DAY)
-                                        repo.getRandomCardOverDaysAgo(cutoffTimestamp)
-                                            ?: repo.getOldestStudiedCard()
-                                    }
-                                    LockScreenTarget.ALL -> repo.getRandomCard(bookmarkOnly = false)
-                                }
-                                if (card != null) {
-                                    withContext(Dispatchers.Main) {
-                                        val activityIntent =
-                                            Intent(context, LockScreenStudyActivity::class.java).apply {
-                                                addFlags(
-                                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                                                )
-                                            }
-                                        context.startActivity(activityIntent)
-                                    }
-                                }
-                            }
+                    val keyguardLocked = keyguardManager?.isKeyguardLocked == true
+                    val app = context.applicationContext as? AidomariApp
+                    val repo = app?.repository
+                    val prefs = app?.lockScreenPreferences
+                    if (keyguardLocked && repo != null && prefs != null && !prefs.isWithinCooldown()) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            handleScreenOnLocked(
+                                context = context,
+                                keyguardLocked = keyguardLocked,
+                                repo = repo,
+                                prefs = prefs,
+                            )
                         }
                     }
                 }
@@ -158,6 +140,42 @@ class LockScreenStudyService : Service() {
         const val CHANNEL_ID = "lock_screen_study_channel"
         const val NOTIFICATION_ID = 2001
         private const val MILLIS_PER_DAY = 24L * 60L * 60L * 1000L
+
+        internal suspend fun handleScreenOnLocked(
+            context: Context,
+            keyguardLocked: Boolean,
+            repo: WordsRepository?,
+            prefs: LockScreenPreferences?,
+            nowMillis: Long = System.currentTimeMillis(),
+            launchActivity: (Context, Intent) -> Unit = { ctx, intent -> ctx.startActivity(intent) },
+        ): Boolean {
+            if (!keyguardLocked || repo == null || prefs == null) return false
+            if (prefs.isWithinCooldown(nowMillis)) return false
+
+            val config = prefs.config.value
+            val card = when (config.target) {
+                LockScreenTarget.BOOKMARK_ONLY -> repo.getRandomCard(bookmarkOnly = true)
+                LockScreenTarget.DAYS_AGO -> {
+                    val cutoffTimestamp = nowMillis - (config.daysThreshold.toLong() * MILLIS_PER_DAY)
+                    repo.getRandomCardOverDaysAgo(cutoffTimestamp)
+                        ?: repo.getOldestStudiedCard()
+                }
+                LockScreenTarget.ALL -> repo.getRandomCard(bookmarkOnly = false)
+            }
+            if (card == null) return false
+
+            withContext(Dispatchers.Main) {
+                val activityIntent = Intent(context, LockScreenStudyActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    )
+                }
+                launchActivity(context, activityIntent)
+            }
+            return true
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, LockScreenStudyService::class.java)
