@@ -381,9 +381,7 @@ fun StudyContent(
             StudyTopBar(
                 title = uiState.deck?.name ?: "学習",
                 subtitle = partTitle,
-                isBookmarked = uiState.currentCard?.isBookmarked ?: false,
                 onBack = onNavigateBack,
-                onToggleBookmark = onToggleBookmark,
                 onRestart = onRestartPart,
                 autoSpeakEnabled = autoSpeak,
                 onOpenTtsSettings = onOpenTtsSettings,
@@ -511,6 +509,7 @@ fun StudyContent(
                                                 onSpeakText(frontText)
                                             },
                                             studyDirection = studyDirection,
+                                            onToggleBookmark = onToggleBookmark,
                                             onEditNotes = onEditNotes,
                                             onSnoozeCard = onSnoozeCard,
                                             snoozeDurationLabel = snoozeDurationLabel,
@@ -533,6 +532,7 @@ fun StudyContent(
                                                 }
                                                 onSpeakText(backText)
                                             },
+                                            onToggleBookmark = onToggleBookmark,
                                             onEditNotes = onEditNotes,
                                             onSnoozeCard = onSnoozeCard,
                                             snoozeDurationLabel = snoozeDurationLabel,

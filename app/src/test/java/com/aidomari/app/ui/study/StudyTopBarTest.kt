@@ -26,9 +26,7 @@ class StudyTopBarTest {
             StudyTopBar(
                 title = "基本情報技術者試験対策",
                 subtitle = "Part 1 (1〜50)",
-                isBookmarked = false,
                 onBack = {},
-                onToggleBookmark = {},
                 onRestart = {},
             )
         }
@@ -38,24 +36,22 @@ class StudyTopBarTest {
     }
 
     @Test
-    fun studyTopBar_compactActions_displaysOnlyDirectSearchBookmarkAndMore() {
+    fun studyTopBar_compactActions_displaysOnlyDirectSearchAndMore_withoutBookmark() {
         composeTestRule.setContent {
             StudyTopBar(
                 title = "テストデッキ",
                 subtitle = "Part 1",
-                isBookmarked = true,
                 onBack = {},
-                onToggleBookmark = {},
                 onRestart = {},
                 onSearchClick = {},
                 onOpenTtsSettings = {},
             )
         }
 
-        // Direct actions present in top bar
+        // Direct actions present in top bar (Bookmark toggle moved inside card)
         composeTestRule.onNodeWithContentDescription("Back").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Search Words").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("More Options").assertIsDisplayed()
 
         // Secondary actions should NOT be directly visible before opening menu
@@ -74,9 +70,7 @@ class StudyTopBarTest {
             StudyTopBar(
                 title = "テストデッキ",
                 subtitle = "Part 1",
-                isBookmarked = false,
                 onBack = {},
-                onToggleBookmark = {},
                 onRestart = { restartClicked = true },
                 onSearchClick = {},
                 onOpenTtsSettings = { ttsClicked = true },

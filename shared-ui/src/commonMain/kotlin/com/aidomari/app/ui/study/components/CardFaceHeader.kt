@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -37,6 +38,7 @@ internal fun CardFaceHeader(
     isBookmarked: Boolean,
     onSpeak: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onToggleBookmark: (() -> Unit)? = null,
     onEditNotes: (() -> Unit)? = null,
     onSnoozeCard: (() -> Unit)? = null,
     snoozeDurationLabel: String? = null,
@@ -53,7 +55,7 @@ internal fun CardFaceHeader(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (onToggleBookmark != null) 0.dp else 4.dp),
         ) {
             if (onSpeak != null) {
                 IconButton(onClick = onSpeak) {
@@ -64,7 +66,23 @@ internal fun CardFaceHeader(
                     )
                 }
             }
-            if (isBookmarked) {
+            if (onToggleBookmark != null) {
+                IconButton(onClick = onToggleBookmark) {
+                    Icon(
+                        imageVector = if (isBookmarked) {
+                            Icons.Default.Star
+                        } else {
+                            Icons.Outlined.StarBorder
+                        },
+                        contentDescription = "Bookmark",
+                        tint = if (isBookmarked) {
+                            Color(0xFFFFB300)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            } else if (isBookmarked) {
                 Icon(
                     imageVector = Icons.Default.Star,
                     contentDescription = "Bookmarked",

@@ -656,6 +656,43 @@ class StudyScreenTest {
     }
 
     @Test
+    fun studyScreen_bookmarkToggle_livesInsideCard_notInTopBar() {
+        val deck = deckWithoutAutoContinue.copy(id = "deck-bm-card")
+        val card = Card(
+            id = "bm-1",
+            deckId = deck.id,
+            term = "Star",
+            description = "星",
+            isBookmarked = false,
+        )
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.add(card)
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = deck.id,
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Exactly one Bookmark toggle exists (inside the card, not in TopBar)
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.uiState.value.currentCard?.isBookmarked == true)
+
+        // Toggles back off on back face too
+        composeTestRule.runOnUiThread { viewModel.flipCard() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(viewModel.uiState.value.currentCard?.isBookmarked == true)
+    }
+
+    @Test
     fun studyScreen_menusAreSeparated_andTappingNotesDoesNotOpenEditDialog() {
         val deck = deckWithoutAutoContinue.copy(id = "deck-menus")
         val card = Card(

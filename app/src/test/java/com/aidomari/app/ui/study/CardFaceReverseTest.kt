@@ -226,15 +226,17 @@ class CardFaceReverseTest {
 
     @Test
     fun cardFaces_placeSpeakerAndStarTopLeft_pencilMenuTopRight_hideSnoozeButton_andDisableNotesTap() {
-        val bookmarkedCard = testCard.copy(isBookmarked = true)
+        val unbookmarkedCard = testCard.copy(isBookmarked = false)
+        var bookmarkToggleCount = 0
         var editNotesCount = 0
         var snoozeCount = 0
         var deleteCount = 0
 
         composeTestRule.setContent {
             CardFaceFront(
-                card = bookmarkedCard,
+                card = unbookmarkedCard,
                 onSpeak = {},
+                onToggleBookmark = { bookmarkToggleCount++ },
                 onEditNotes = { editNotesCount++ },
                 onSnoozeCard = { snoozeCount++ },
                 snoozeDurationLabel = "1日",
@@ -242,12 +244,14 @@ class CardFaceReverseTest {
             )
         }
 
-        // Front: Speaker & Bookmark are on top-left; Pencil menu is on top-right; userQuestion is not clickable
+        // Front: Speaker & Bookmark toggle are on top-left; Pencil menu is on top-right; userQuestion is not clickable
         val speakBounds = composeTestRule.onNodeWithContentDescription("Speak").getUnclippedBoundsInRoot()
-        val starBounds = composeTestRule.onNodeWithContentDescription("Bookmarked").getUnclippedBoundsInRoot()
+        val starBounds = composeTestRule.onNodeWithContentDescription("Bookmark").getUnclippedBoundsInRoot()
         val menuBounds = composeTestRule.onNodeWithContentDescription("Card Options").getUnclippedBoundsInRoot()
         assertTrue(speakBounds.left < starBounds.left)
         assertTrue(starBounds.right < menuBounds.left)
+        composeTestRule.onNodeWithContentDescription("Bookmark").performClick()
+        assertEquals(1, bookmarkToggleCount)
         composeTestRule.onNodeWithText("How do you use it?").assertHasNoClickAction()
         assertEquals(0, editNotesCount)
 
@@ -258,8 +262,9 @@ class CardFaceReverseTest {
     }
 
     @Test
-    fun cardFaceBack_hidesSnoozeButton_disablesSupplementTap_andOpensCardMenu() {
+    fun cardFaceBack_hidesSnoozeButton_disablesSupplementTap_togglesBookmark_andOpensCardMenu() {
         val bookmarkedCard = testCard.copy(isBookmarked = true)
+        var bookmarkToggled = false
         var editNotesClicked = false
         var snoozeClicked = false
         var deleteClicked = false
@@ -270,6 +275,7 @@ class CardFaceReverseTest {
                 onDone = {},
                 onRetry = {},
                 onSpeak = {},
+                onToggleBookmark = { bookmarkToggled = true },
                 onEditNotes = { editNotesClicked = true },
                 onSnoozeCard = { snoozeClicked = true },
                 snoozeDurationLabel = "1日",
@@ -277,6 +283,8 @@ class CardFaceReverseTest {
             )
         }
 
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        assertTrue(bookmarkToggled)
         composeTestRule.onNodeWithText("休眠").assertDoesNotExist()
         composeTestRule.onNodeWithText("Point of view").assertHasNoClickAction()
         composeTestRule.onNodeWithText("補足メモ").assertHasNoClickAction()

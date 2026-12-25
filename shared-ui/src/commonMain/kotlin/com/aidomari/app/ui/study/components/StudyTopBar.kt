@@ -8,8 +8,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.ThemePreviews
@@ -34,9 +31,7 @@ import com.aidomari.app.ui.theme.ThemePreviews
 fun StudyTopBar(
     title: String,
     subtitle: String,
-    isBookmarked: Boolean,
     onBack: () -> Unit,
-    onToggleBookmark: () -> Unit,
     onRestart: () -> Unit,
     modifier: Modifier = Modifier,
     autoSpeakEnabled: Boolean = false,
@@ -78,22 +73,6 @@ fun StudyTopBar(
                         contentDescription = "Search Words",
                     )
                 }
-            }
-
-            IconButton(onClick = onToggleBookmark) {
-                Icon(
-                    imageVector = if (isBookmarked) {
-                        Icons.Default.Star
-                    } else {
-                        Icons.Outlined.StarBorder
-                    },
-                    contentDescription = "Bookmark",
-                    tint = if (isBookmarked) {
-                        Color(0xFFFFB300)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
             }
 
             var showMenu by remember { mutableStateOf(false) }
@@ -155,9 +134,7 @@ private fun StudyTopBarPreview() {
         StudyTopBar(
             title = "日常英会話・基本単語",
             subtitle = "Part 1",
-            isBookmarked = true,
             onBack = {},
-            onToggleBookmark = {},
             onRestart = {},
             autoSpeakEnabled = true,
             onOpenTtsSettings = {},
