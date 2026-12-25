@@ -96,6 +96,8 @@ class WordsDataExporterTest {
             lastStudiedAt = 5000L,
             completedPartIndices = setOf(0),
             studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+            isRetryRound = true,
+            carriedOverCardIds = listOf("card-1"),
         )
         val log1 = CardStudyLog(
             id = "log-1",
@@ -308,6 +310,8 @@ class WordsDataExporterTest {
         // Study logs for c2 (moved from deck-2) are preserved; orphan log & deleted deck session are dropped
         assertEquals(setOf("l1", "l2"), fakeRepository.studyLogs.map { it.id }.toSet())
         assertEquals(listOf("c1"), fakeRepository.sessions["deck-1"]?.queueCardIds)
+        assertFalse(fakeRepository.sessions["deck-1"]?.isRetryRound == true)
+        assertTrue(fakeRepository.sessions["deck-1"]?.carriedOverCardIds.orEmpty().isEmpty())
         assertFalse(fakeRepository.sessions.containsKey("deck-2-deleted"))
     }
 

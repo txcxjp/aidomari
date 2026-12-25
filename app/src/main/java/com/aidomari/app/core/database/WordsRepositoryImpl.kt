@@ -546,6 +546,8 @@ class WordsRepositoryImpl(
             deckId = deckId,
             studyDirection = StudyDirection.fromStorage(studyDirection),
         ),
+        isRetryRound = isRetryRound,
+        carriedOverCardIds = StudySession.parseCardIds(carriedOverCardIdsJson),
     )
 
     private fun StudySession.toEntity() = StudySessionEntity(
@@ -558,6 +560,8 @@ class WordsRepositoryImpl(
         lastStudiedAt = lastStudiedAt,
         completedPartIndicesJson = completedPartIndicesJson(),
         studyDirection = StudyDirection.canonicalSessionDirection(deckId, studyDirection).name,
+        isRetryRound = isRetryRound,
+        carriedOverCardIdsJson = carriedOverCardIdsJson(),
     )
 
     private fun CardStudyLogEntity.toDomain() = CardStudyLog(

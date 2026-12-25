@@ -457,6 +457,9 @@ class WordsDataImporter(
                     ?: decksById[deckId]?.studyDirection
                     ?: StudyDirection.TERM_TO_DESCRIPTION,
             )
+            val carriedIds = obj.optArrayOrNull("carriedOverCardIds")?.mapNotNull {
+                it.asNonNullString()
+            }?.filter { StudySession.extractCardId(it) in validCardIds }.orEmpty()
             StudySession(
                 deckId = deckId,
                 partIndex = obj.optIntOrNull("partIndex") ?: 0,
@@ -467,6 +470,8 @@ class WordsDataImporter(
                 lastStudiedAt = obj.optLongOrNull("lastStudiedAt")?.takeIf { it > 0L } ?: now,
                 completedPartIndices = completedParts,
                 studyDirection = resolvedDirection,
+                isRetryRound = obj.optBooleanOrNull("isRetryRound") ?: false,
+                carriedOverCardIds = carriedIds,
             )
         }.distinctBy { it.deckId to it.studyDirection }
 

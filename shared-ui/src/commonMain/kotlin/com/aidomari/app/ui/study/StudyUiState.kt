@@ -20,6 +20,8 @@ data class StudyUiState(
     val retryCount: Int = 0,
     val isPartCompleted: Boolean = false,
     val hasNextPart: Boolean = false,
+    val nextPartIndex: Int = partIndex + 1,
+    val carriedOverCount: Int = 0,
     val subjectCards: List<Card> = emptyList(),
     val isRandomMode: Boolean = false,
     val searchQuery: String = "",

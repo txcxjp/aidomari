@@ -574,10 +574,87 @@ class StudyScreenTest {
         assertTrue(navigatedBack)
     }
 
+    @Test
+    fun studyScreen_retryCarryOver_navigatesToNextPartWhenRetriesDropToFour() {
+        val carryDeck = Deck(
+            id = "deck-screen-carry",
+            subjectId = "sub-1",
+            name = "UI持ち越しテスト",
+            splitSize = 5,
+            autoContinue = true,
+        )
+        val carryCards = (1..10).map { i ->
+            Card(id = "c$i", deckId = carryDeck.id, term = "Term $i", description = "Desc $i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(carryDeck)
+        fakeRepository.cards.addAll(carryCards)
+
+        var navigatedToPart: Int? = null
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = carryDeck.id,
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = { navigatedToPart = it },
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnUiThread {
+            viewModel.markRetry()
+            repeat(4) { viewModel.markDone() }
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, navigatedToPart)
+        assertEquals(1, fakeRepository.savedSession?.partIndex)
+        assertEquals(listOf("c1"), fakeRepository.savedSession?.carriedOverCardIds)
+    }
+
+    @Test
+    fun studyScreen_withCarriedOverCards_displaysCarryOverBadge() {
+        val carryDeck = Deck(
+            id = "deck-screen-badge",
+            subjectId = "sub-1",
+            name = "持ち越しバッジテスト",
+            splitSize = 5,
+            autoContinue = true,
+        )
+        val carryCards = (1..10).map { i ->
+            Card(id = "c$i", deckId = carryDeck.id, term = "Term $i", description = "Desc $i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(carryDeck)
+        fakeRepository.cards.addAll(carryCards)
+        fakeRepository.savedSession = StudySession(
+            deckId = carryDeck.id,
+            partIndex = 1,
+            currentCardIndex = 0,
+            queueCardIds = listOf("c6", "c1", "c7", "c2", "c8", "c9", "c10"),
+            isCompleted = false,
+            completedPartIndices = setOf(0),
+            carriedOverCardIds = listOf("c1", "c2"),
+        )
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = carryDeck.id,
+                partIndex = 1,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("前のパートから持ち越した復習 2枚を含む").assertIsDisplayed()
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
         val cards = mutableListOf<Card>()
+        var savedSession: StudySession? = null
 
         override fun getAllSubjects(): Flow<List<Subject>> = flowOf(subjects)
         override suspend fun getSubjectById(id: String): Subject? = subjects.find { it.id == id }
@@ -636,15 +713,37 @@ class StudyScreenTest {
         override suspend fun getSession(
             deckId: String,
             studyDirection: com.aidomari.app.domain.model.StudyDirection,
-        ): StudySession? = null
+        ): StudySession? {
+            val canonicalDir = com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                deckId,
+                studyDirection,
+            )
+            return savedSession?.takeIf { it.deckId == deckId && it.studyDirection == canonicalDir }
+        }
         override fun getSessionFlow(
             deckId: String,
             studyDirection: com.aidomari.app.domain.model.StudyDirection,
-        ): Flow<StudySession?> = flowOf(null)
-        override suspend fun saveSession(session: StudySession) {}
+        ): Flow<StudySession?> = flowOf(
+            savedSession?.takeIf {
+                it.deckId == deckId &&
+                    it.studyDirection == com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                        deckId,
+                        studyDirection,
+                    )
+            },
+        )
+        override suspend fun saveSession(session: StudySession) {
+            savedSession = session
+        }
         override suspend fun deleteSession(
             deckId: String,
             studyDirection: com.aidomari.app.domain.model.StudyDirection?,
-        ) {}
+        ) {
+            if (savedSession?.deckId == deckId &&
+                (studyDirection == null || savedSession?.studyDirection == studyDirection)
+            ) {
+                savedSession = null
+            }
+        }
     }
 }
