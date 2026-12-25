@@ -49,8 +49,6 @@ class StudyTopBarTest {
                 onRestart = {},
                 onSearchClick = {},
                 onOpenTtsSettings = {},
-                onEditNotes = {},
-                onDeleteCard = {},
             )
         }
 
@@ -68,11 +66,9 @@ class StudyTopBarTest {
     }
 
     @Test
-    fun studyTopBar_moreMenu_opensAndInvokesCallbacks() {
+    fun studyTopBar_moreMenu_opensOnlyDeckWideActionsAndInvokesCallbacks() {
         var ttsClicked = false
-        var editClicked = false
         var restartClicked = false
-        var deleteClicked = false
 
         composeTestRule.setContent {
             StudyTopBar(
@@ -84,21 +80,23 @@ class StudyTopBarTest {
                 onRestart = { restartClicked = true },
                 onSearchClick = {},
                 onOpenTtsSettings = { ttsClicked = true },
-                onEditNotes = { editClicked = true },
-                onDeleteCard = { deleteClicked = true },
             )
         }
 
         // Open More Options dropdown menu
         composeTestRule.onNodeWithContentDescription("More Options").performClick()
 
-        // Menu items appear
+        // Only deck/study-wide menu items remain in StudyTopBar
         composeTestRule.onNodeWithText("音声読み上げ設定").assertIsDisplayed()
-        composeTestRule.onNodeWithText("メモ・疑問点を編集").assertIsDisplayed()
         composeTestRule.onNodeWithText("最初からやり直す").assertIsDisplayed()
-        composeTestRule.onNodeWithText("カードを削除").assertIsDisplayed()
+        composeTestRule.onNodeWithText("メモ・疑問点を編集").assertDoesNotExist()
+        composeTestRule.onNodeWithText("しばらく表示しない", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("カードを削除").assertDoesNotExist()
 
-        // Click a menu item
+        composeTestRule.onNodeWithText("音声読み上げ設定").performClick()
+        assertTrue(ttsClicked)
+
+        composeTestRule.onNodeWithContentDescription("More Options").performClick()
         composeTestRule.onNodeWithText("最初からやり直す").performClick()
         assertTrue(restartClicked)
     }

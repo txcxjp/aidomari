@@ -2,6 +2,7 @@ package com.aidomari.app.ui.lockscreen
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -117,5 +118,30 @@ class LockScreenStudyContentTest {
         }
         composeTestRule.waitForIdle()
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun lockScreenContent_doesNotShowCardMenuOrSnoozeButton() {
+        composeTestRule.setContent {
+            LockScreenStudyContent(
+                uiState = LockScreenUiState(
+                    isLoading = false,
+                    card = sampleCard.copy(isBookmarked = true, userSupplement = "メモ"),
+                    isFlipped = true,
+                    studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+                ),
+                onFlip = {},
+                onDone = {},
+                onRetry = {},
+                onSpeak = {},
+                onDismiss = {},
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Speak").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Bookmarked").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Card Options").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("CardMenuButton").assertDoesNotExist()
+        composeTestRule.onNodeWithText("休眠").assertDoesNotExist()
     }
 }
