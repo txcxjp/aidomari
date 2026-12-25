@@ -239,6 +239,52 @@ fun LockScreenSettingsDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "再表示しない時間（閉じた後）:",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (config.cooldownMinutes == 0) {
+                        "制限なし（画面点灯のたびに毎回表示）"
+                    } else {
+                        "回答または閉じた後、${config.cooldownMinutes}分間は再表示しません"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (config.isEnabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    },
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("CooldownMinutesRow")
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LockScreenConfig.COOLDOWN_MINUTE_OPTIONS.forEach { minutes ->
+                        FilterChip(
+                            selected = config.cooldownMinutes == minutes,
+                            onClick = {
+                                if (config.isEnabled) {
+                                    onConfigChanged(config.copy(cooldownMinutes = minutes))
+                                }
+                            },
+                            label = {
+                                Text(if (minutes == 0) "毎回表示" else "${minutes}分")
+                            },
+                            enabled = config.isEnabled,
+                            modifier = Modifier.testTag("CooldownMinutesChip_$minutes"),
+                        )
+                    }
+                }
+
                 if (config.isEnabled) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(

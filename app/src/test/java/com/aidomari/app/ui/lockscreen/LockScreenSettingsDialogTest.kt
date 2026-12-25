@@ -112,4 +112,51 @@ class LockScreenSettingsDialogTest {
         composeTestRule.onNodeWithText("閉じる").performClick()
         assertTrue(dismissed)
     }
+
+    @Test
+    fun cooldownOptions_displayAndUpdateCooldownMinutes() {
+        var currentConfig by mutableStateOf(
+            LockScreenConfig(isEnabled = true, cooldownMinutes = 15),
+        )
+        composeTestRule.setContent {
+            LockScreenSettingsDialog(
+                config = currentConfig,
+                onConfigChanged = { currentConfig = it },
+                onDismissRequest = {},
+            )
+        }
+
+        composeTestRule.onNodeWithTag("CooldownMinutesRow").performScrollTo()
+        composeTestRule.onNodeWithText("回答または閉じた後、15分間は再表示しません").assertExists()
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_0").assertExists()
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_5").assertExists()
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_15").assertExists()
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_30").assertExists()
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_60").assertExists()
+
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_30").performClick()
+        assertEquals(30, currentConfig.cooldownMinutes)
+        composeTestRule.onNodeWithText("回答または閉じた後、30分間は再表示しません").assertExists()
+
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_0").performClick()
+        assertEquals(0, currentConfig.cooldownMinutes)
+        composeTestRule.onNodeWithText("制限なし（画面点灯のたびに毎回表示）").assertExists()
+    }
+
+    @Test
+    fun cooldownOptions_areDisabledWhenLockScreenStudyIsOff() {
+        var currentConfig by mutableStateOf(
+            LockScreenConfig(isEnabled = false, cooldownMinutes = 15),
+        )
+        composeTestRule.setContent {
+            LockScreenSettingsDialog(
+                config = currentConfig,
+                onConfigChanged = { currentConfig = it },
+                onDismissRequest = {},
+            )
+        }
+
+        composeTestRule.onNodeWithTag("CooldownMinutesChip_30").performScrollTo().performClick()
+        assertEquals(15, currentConfig.cooldownMinutes)
+    }
 }

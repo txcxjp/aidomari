@@ -34,6 +34,9 @@ class LockScreenPreferencesTest {
         assertFalse(config.isEnabled)
         assertEquals(LockScreenTarget.ALL, config.target)
         assertEquals(3, config.daysThreshold)
+        assertEquals(15, config.cooldownMinutes)
+        assertEquals(0L, preferences.getLastCardClosedAt())
+        assertFalse(preferences.isWithinCooldown(nowMillis = 1_000_000L))
     }
 
     @Test
@@ -67,11 +70,46 @@ class LockScreenPreferencesTest {
     }
 
     @Test
+    fun setCooldownMinutes_updatesConfigCooldownMinutes() {
+        preferences.setCooldownMinutes(30)
+        assertEquals(30, preferences.config.value.cooldownMinutes)
+
+        preferences.setCooldownMinutes(0)
+        assertEquals(0, preferences.config.value.cooldownMinutes)
+
+        preferences.setCooldownMinutes(-5)
+        assertEquals(0, preferences.config.value.cooldownMinutes)
+    }
+
+    @Test
+    fun isWithinCooldown_respectsElapsedTimeAndZeroOption() {
+        val closedAt = 10_000_000L
+        val oneMinuteMillis = 60_000L
+        preferences.setCooldownMinutes(15)
+        preferences.recordCardClosed(closedAt)
+
+        assertTrue(preferences.isWithinCooldown(nowMillis = closedAt))
+        assertTrue(preferences.isWithinCooldown(nowMillis = closedAt + 14 * oneMinuteMillis))
+        assertTrue(preferences.isWithinCooldown(nowMillis = closedAt + 15 * oneMinuteMillis - 1L))
+        assertFalse(preferences.isWithinCooldown(nowMillis = closedAt + 15 * oneMinuteMillis))
+        assertFalse(preferences.isWithinCooldown(nowMillis = closedAt - 1_000L))
+
+        // Persist across re-created instance and react immediately when set to 0 minutes
+        val reloaded = LockScreenPreferences(context)
+        assertEquals(15, reloaded.config.value.cooldownMinutes)
+        assertTrue(reloaded.isWithinCooldown(nowMillis = closedAt + 5 * oneMinuteMillis))
+
+        reloaded.setCooldownMinutes(0)
+        assertFalse(reloaded.isWithinCooldown(nowMillis = closedAt + oneMinuteMillis))
+    }
+
+    @Test
     fun updateConfig_updatesAllFields() {
         val newConfig = LockScreenConfig(
             isEnabled = true,
             target = LockScreenTarget.DAYS_AGO,
             daysThreshold = 7,
+            cooldownMinutes = 60,
         )
         preferences.updateConfig(newConfig)
 

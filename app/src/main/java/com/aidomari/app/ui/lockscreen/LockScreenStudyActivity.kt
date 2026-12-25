@@ -20,6 +20,7 @@ import com.aidomari.app.ui.theme.AidomariTheme
 class LockScreenStudyActivity : ComponentActivity() {
 
     private var ttsManager: TtsManager? = null
+    private var isClosingRecorded = false
 
     private val viewModel: LockScreenStudyViewModel by viewModels {
         viewModelFactory {
@@ -50,15 +51,15 @@ class LockScreenStudyActivity : ComponentActivity() {
             }
 
             BackHandler {
-                finish()
+                closeStudyScreen()
             }
 
             AidomariTheme {
                 LockScreenStudyContent(
                     uiState = uiState,
                     onFlip = { viewModel.flipCard() },
-                    onDone = { viewModel.markDone { finish() } },
-                    onRetry = { viewModel.markRetry { finish() } },
+                    onDone = { viewModel.markDone { closeStudyScreen() } },
+                    onRetry = { viewModel.markRetry { closeStudyScreen() } },
                     onSpeak = { text ->
                         ttsManager?.speak(
                             text = text,
@@ -66,10 +67,18 @@ class LockScreenStudyActivity : ComponentActivity() {
                             speechRate = uiState.speechRate,
                         )
                     },
-                    onDismiss = { finish() },
+                    onDismiss = { closeStudyScreen() },
                 )
             }
         }
+    }
+
+    private fun closeStudyScreen() {
+        if (!isClosingRecorded && viewModel.uiState.value.card != null) {
+            isClosingRecorded = true
+            (application as? AidomariApp)?.lockScreenPreferences?.recordCardClosed()
+        }
+        finish()
     }
 
     private fun setupLockScreenFlags() {
@@ -88,6 +97,7 @@ class LockScreenStudyActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        isClosingRecorded = false
         viewModel.loadRandomCard()
     }
 
