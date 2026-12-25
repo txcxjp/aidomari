@@ -3,6 +3,7 @@ package com.aidomari.app.ui.deck
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
 import com.aidomari.app.domain.model.StudyDirection
@@ -757,6 +758,135 @@ class DeckViewModelTest {
         assertFalse(parts[0].isCompleted)
         assertTrue(parts[0].isInProgress)
         assertTrue(parts[1].isCompleted)
+    }
+
+    @Test
+    fun loadDecks_partActiveCount_includesActiveCarriedOverCardsOnlyForActiveSessionPart() = runTest {
+        val deck = Deck(id = "d-carry-count", subjectId = "sub-1", name = "持ち越し件数", splitSize = 5)
+        fakeRepository.decksList.add(deck)
+        fakeRepository.cardsList.addAll(
+            listOf(
+                Card(id = "c1", deckId = deck.id, term = "W1", description = "1"),
+                Card(
+                    id = "c2",
+                    deckId = deck.id,
+                    term = "W2",
+                    description = "2",
+                    snoozedUntil = System.currentTimeMillis() + 86_400_000L,
+                    snoozeLevel = 1,
+                ),
+                Card(id = "c3", deckId = deck.id, term = "W3", description = "3"),
+                Card(id = "c4", deckId = deck.id, term = "W4", description = "4"),
+                Card(id = "c5", deckId = deck.id, term = "W5", description = "5"),
+                Card(id = "c6", deckId = deck.id, term = "W6", description = "6"),
+                Card(id = "c7", deckId = deck.id, term = "W7", description = "7"),
+                Card(id = "c8", deckId = deck.id, term = "W8", description = "8"),
+                Card(id = "c9", deckId = deck.id, term = "W9", description = "9"),
+                Card(id = "c10", deckId = deck.id, term = "W10", description = "10"),
+            ),
+        )
+        // Part 1 再開セッションに c1 (有効) と c2 (スヌーズ中) と c6 (Part 1内重複) が含まれる場合
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 1,
+                currentCardIndex = 0,
+                queueCardIds = listOf("c6", "c1", "c7", "c8", "c9", "c10"),
+                isCompleted = false,
+                completedPartIndices = setOf(0),
+                carriedOverCardIds = listOf("c1", "c2", "c6"),
+            ),
+        )
+        fakeRepository.triggerDecksUpdate()
+        advanceUntilIdle()
+
+        val parts = viewModel.decksWithParts.value.single().parts
+        assertEquals(4, parts[0].activeCount)
+        assertEquals(6, parts[1].activeCount)
+        assertTrue(parts[1].isInProgress)
+
+        // Part 1 が完了済みの場合は持ち越し加算しない
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 1,
+                currentCardIndex = 6,
+                isCompleted = true,
+                completedPartIndices = setOf(0, 1),
+                carriedOverCardIds = listOf("c1"),
+            ),
+        )
+        advanceUntilIdle()
+
+        val completedParts = viewModel.decksWithParts.value.single().parts
+        assertEquals(5, completedParts[1].activeCount)
+    }
+
+    @Test
+    fun observePastDayDecks_partActiveCount_countsDirectionEncodedCarriedOverCardsCorrectly() = runTest {
+        val pastDeck = Deck(
+            id = "${PastDayDeckType.YESTERDAY.idPrefix}sub-1",
+            subjectId = "sub-1",
+            name = PastDayDeckType.YESTERDAY.title,
+            splitSize = 5,
+            autoContinue = true,
+        )
+        fakeRepository.decksList.add(pastDeck)
+
+        val c1 = Card(id = "c1", deckId = "d-1", term = "W1", description = "1")
+        val c2 = Card(id = "c2", deckId = "d-1", term = "W2", description = "2")
+        val c3Snoozed = Card(
+            id = "c3",
+            deckId = "d-1",
+            term = "W3",
+            description = "3",
+            snoozedUntil = System.currentTimeMillis() + 86_400_000L,
+            snoozeLevel = 1,
+        )
+        val c4 = Card(id = "c4", deckId = "d-1", term = "W4", description = "4")
+        val c5 = Card(id = "c5", deckId = "d-1", term = "W5", description = "5")
+        val entries = listOf(
+            PastDayCardEntry(c1, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c2, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c3Snoozed, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c4, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c5, StudyDirection.TERM_TO_DESCRIPTION),
+            PastDayCardEntry(c1, StudyDirection.DESCRIPTION_TO_TERM),
+        )
+        fakeRepository.pastDayFlow.value = mapOf(
+            PastDayDeckType.YESTERDAY to PastDayGroup(
+                type = PastDayDeckType.YESTERDAY,
+                targetDate = LocalDate.now().minusDays(1),
+                daysAgo = 1L,
+                cards = entries.map { it.card },
+                entries = entries,
+            ),
+        )
+        // Part 1: c1(DESC)本体1件 + Part 0からの持ち越し(c1(TERM)有効, c2(TERM)有効, c3(TERM)スヌーズ中, c1(DESC)重複)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = pastDeck.id,
+                partIndex = 1,
+                currentCardIndex = 2,
+                queueCardIds = listOf("${c1.id}|${StudyDirection.TERM_TO_DESCRIPTION.name}"),
+                isCompleted = false,
+                lastStudiedAt = System.currentTimeMillis(),
+                completedPartIndices = setOf(0),
+                studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+                carriedOverCardIds = listOf(
+                    "${c1.id}|${StudyDirection.TERM_TO_DESCRIPTION.name}",
+                    "${c2.id}|${StudyDirection.TERM_TO_DESCRIPTION.name}",
+                    "${c3Snoozed.id}|${StudyDirection.TERM_TO_DESCRIPTION.name}",
+                    "${c1.id}|${StudyDirection.DESCRIPTION_TO_TERM.name}",
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        val yesterdayModel = viewModel.pastDayDecks.value.single()
+        assertEquals(4, yesterdayModel.parts[0].activeCount)
+        assertEquals(3, yesterdayModel.parts[1].activeCount)
+        assertEquals(6, yesterdayModel.learnedCardCount)
     }
 
     @Test

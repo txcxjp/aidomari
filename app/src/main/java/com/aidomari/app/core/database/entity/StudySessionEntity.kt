@@ -36,4 +36,8 @@ data class StudySessionEntity(
     val completedPartIndicesJson: String = "[]",
     @ColumnInfo(name = "study_direction", defaultValue = "TERM_TO_DESCRIPTION")
     val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
+    @ColumnInfo(name = "is_retry_round")
+    val isRetryRound: Boolean = false,
+    @ColumnInfo(name = "carried_over_card_ids_json")
+    val carriedOverCardIdsJson: String = "[]",
 )

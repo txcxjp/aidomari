@@ -1,6 +1,8 @@
 package com.aidomari.app.ui.deck.components
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -159,5 +161,48 @@ class DeckDialogsTest {
         composeTestRule.onNodeWithText("デッキの削除").assertIsDisplayed()
         composeTestRule.onNodeWithText("削除する").performClick()
         assertTrue(confirmed)
+    }
+
+    @Test
+    fun addDeckDialog_splitSizeBelowFive_displaysErrorAndDisablesCreateButton() {
+        composeTestRule.setContent {
+            AddDeckDialog(
+                onDismissRequest = {},
+                onConfirm = { _, _, _, _, _, _, _ -> },
+            )
+        }
+
+        composeTestRule.onNodeWithText("デッキ名").performTextInput("制約テスト")
+        composeTestRule.onNodeWithText("50").performTextReplacement("4")
+        composeTestRule.onNodeWithText("5枚以上を指定してください").assertIsDisplayed()
+        composeTestRule.onNodeWithText("作成").assertIsNotEnabled()
+
+        composeTestRule.onNodeWithText("4").performTextReplacement("0")
+        composeTestRule.onNodeWithText("5枚以上を指定してください").assertIsDisplayed()
+        composeTestRule.onNodeWithText("作成").assertIsNotEnabled()
+
+        composeTestRule.onNodeWithText("0").performTextReplacement("5")
+        composeTestRule.onNodeWithText("5枚以上を指定してください").assertDoesNotExist()
+        composeTestRule.onNodeWithText("作成").assertIsEnabled()
+    }
+
+    @Test
+    fun editDeckDialog_splitSizeBelowFive_displaysErrorAndDisablesSaveButton() {
+        val deck = Deck(id = "deck-min", subjectId = "sub-1", name = "下限テスト", splitSize = 30)
+        composeTestRule.setContent {
+            EditDeckDialog(
+                deck = deck,
+                onDismissRequest = {},
+                onConfirm = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText("30").performTextReplacement("4")
+        composeTestRule.onNodeWithText("5枚以上を指定してください").assertIsDisplayed()
+        composeTestRule.onNodeWithText("保存").assertIsNotEnabled()
+
+        composeTestRule.onNodeWithText("4").performTextReplacement("5")
+        composeTestRule.onNodeWithText("5枚以上を指定してください").assertDoesNotExist()
+        composeTestRule.onNodeWithText("保存").assertIsEnabled()
     }
 }

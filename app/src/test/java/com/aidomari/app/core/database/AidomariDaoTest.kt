@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -801,6 +802,7 @@ class AidomariDaoTest {
                 AidomariDatabase.MIGRATION_12_13,
                 AidomariDatabase.MIGRATION_13_14,
                 AidomariDatabase.MIGRATION_14_15,
+                AidomariDatabase.MIGRATION_15_16,
             )
             .build()
     }
@@ -886,14 +888,14 @@ class AidomariDaoTest {
     }
 
     @Test
-    fun upgradeFromV14_toV15_backfillsDirectionsAndSupportsDualDirectionSessions() = runBlocking {
+    fun upgradeFromV14_toV16_backfillsDirectionsSupportsDualSessionsAndAddsCarryOverColumns() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbName = "upgrade_v14_to_v15.db"
+        val dbName = "upgrade_v14_to_v16.db"
         val upgraded = openRealMigrationDb(context, dbName, initialVersion = 14) { db ->
             createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
             db.execSQL("INSERT INTO subjects VALUES ('sub-1', '人文学', 'ja-JP', 0, 1000, 0, 'INDIGO')")
             db.execSQL("INSERT INTO decks VALUES ('deck-term', 'sub-1', '正順', 50, 0, 0, 0, 0, 1.0, 0, 1000)")
-            db.execSQL("INSERT INTO decks VALUES ('deck-desc', 'sub-1', '逆順', 7, 0, 0, 1, 0, 1.0, 1, 1000)")
+            db.execSQL("INSERT INTO decks VALUES ('deck-desc', 'sub-1', '逆順', 7, 1, 0, 1, 0, 1.0, 1, 1000)")
             db.execSQL("INSERT INTO decks VALUES ('past_yesterday_sub-1', 'sub-1', '昨日のカード', 50, 1, 0, 1, 0, 1.0, 0, 1000)")
             db.execSQL("INSERT INTO decks VALUES ('bookmark_sub-1', 'sub-1', '苦手単語（ブックマーク）', 50, 1, 0, 0, 0, 1.0, 0, 1000)")
 
@@ -920,21 +922,65 @@ class AidomariDaoTest {
             val migratedDescSession = dao.getSession("deck-desc", "DESCRIPTION_TO_TERM")
             assertNotNull(migratedDescSession)
             assertEquals(setOf(0), com.aidomari.app.domain.model.StudySession.parsePartIndices(migratedDescSession!!.completedPartIndicesJson))
+            assertFalse(migratedDescSession.isRetryRound)
+            assertEquals("[]", migratedDescSession.carriedOverCardIdsJson)
 
             val migratedPastSession = dao.getSession("past_yesterday_sub-1", "TERM_TO_DESCRIPTION")
             assertNotNull(migratedPastSession)
 
-            // Same deck can now persist independent sessions for BOTH directions
+            // Same deck can persist independent sessions for BOTH directions AND carry-over fields
             dao.insertOrUpdateSession(
                 StudySessionEntity(
                     deckId = "deck-desc",
                     partIndex = 1,
                     completedPartIndicesJson = "[1]",
                     studyDirection = "TERM_TO_DESCRIPTION",
+                    isRetryRound = true,
+                    carriedOverCardIdsJson = "[\"c-desc-bm\"]",
                 ),
             )
-            assertNotNull(dao.getSession("deck-desc", "TERM_TO_DESCRIPTION"))
+            val termSession = dao.getSession("deck-desc", "TERM_TO_DESCRIPTION")!!
+            assertTrue(termSession.isRetryRound)
+            assertEquals("[\"c-desc-bm\"]", termSession.carriedOverCardIdsJson)
             assertNotNull(dao.getSession("deck-desc", "DESCRIPTION_TO_TERM"))
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(dbName).delete()
+        }
+    }
+
+    @Test
+    fun upgradeFromV15_toV16_addsCarryOverColumnsPreservingDualDirectionSessions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "upgrade_v15_to_v16.db"
+        val upgraded = openRealMigrationDb(context, dbName, initialVersion = 15) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
+            AidomariDatabase.MIGRATION_14_15.migrate(db)
+            db.execSQL("INSERT INTO subjects VALUES ('sub-1', '英語', 'en-US', 0, 1000, 0, 'INDIGO')")
+            db.execSQL("INSERT INTO decks VALUES ('deck-1', 'sub-1', '単語帳', 50, 1, 0, 0, 0, 1.0, 0, 1000)")
+            db.execSQL(
+                "INSERT INTO study_sessions VALUES ('deck-1', 0, 2, '[\"c1\",\"c2\"]', '[\"c3\"]', 0, 5000, '[0]', 'TERM_TO_DESCRIPTION')",
+            )
+            db.execSQL(
+                "INSERT INTO study_sessions VALUES ('deck-1', 1, 0, '[\"c2\"]', '[]', 0, 5100, '[]', 'DESCRIPTION_TO_TERM')",
+            )
+        }
+        try {
+            val migratedSession = upgraded.aidomariDao().getSession("deck-1", "TERM_TO_DESCRIPTION")!!
+            assertFalse(migratedSession.isRetryRound)
+            assertEquals("[]", migratedSession.carriedOverCardIdsJson)
+            assertNotNull(upgraded.aidomariDao().getSession("deck-1", "DESCRIPTION_TO_TERM"))
+
+            upgraded.aidomariDao().insertOrUpdateSession(
+                migratedSession.copy(
+                    partIndex = 1,
+                    isRetryRound = true,
+                    carriedOverCardIdsJson = "[\"c3\"]",
+                ),
+            )
+            val updated = upgraded.aidomariDao().getSession("deck-1", "TERM_TO_DESCRIPTION")!!
+            assertTrue(updated.isRetryRound)
+            assertEquals("[\"c3\"]", updated.carriedOverCardIdsJson)
         } finally {
             upgraded.close()
             context.getDatabasePath(dbName).delete()

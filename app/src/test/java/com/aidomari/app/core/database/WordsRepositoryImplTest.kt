@@ -131,6 +131,8 @@ class WordsRepositoryImplTest {
                 currentCardIndex = 1,
                 queueCardIds = listOf(card.id),
                 completedPartIndices = setOf(0),
+                isRetryRound = true,
+                carriedOverCardIds = listOf(card.id),
             ),
         )
         repository.recordSugorokuDistance(600f)
@@ -162,7 +164,10 @@ class WordsRepositoryImplTest {
         assertEquals(1234567890L, restoredCard?.snoozedUntil)
         assertEquals(1, restoredCard?.snoozeLevel)
         assertEquals(2, repository.getAllStudyLogsSync().size)
-        assertEquals(setOf(0), repository.getSession(deck.id)?.completedPartIndices)
+        val restoredSession = repository.getSession(deck.id)
+        assertEquals(setOf(0), restoredSession?.completedPartIndices)
+        assertEquals(true, restoredSession?.isRetryRound)
+        assertEquals(listOf(card.id), restoredSession?.carriedOverCardIds)
         assertTrue(repository.getSugorokuProgressSync().totalDistanceMeters >= 600f)
         val restoredArticle = articleRepo.getArticleById(ingested.id)
         assertEquals(setOf(0, 1), restoredArticle?.completedSectionIndices)

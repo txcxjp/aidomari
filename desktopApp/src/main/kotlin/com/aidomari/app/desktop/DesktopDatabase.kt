@@ -177,6 +177,8 @@ class DesktopDatabase(
                     last_studied_at INTEGER NOT NULL,
                     completed_part_indices_json TEXT NOT NULL DEFAULT '[]',
                     study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
+                    is_retry_round INTEGER NOT NULL DEFAULT 0,
+                    carried_over_card_ids_json TEXT NOT NULL DEFAULT '[]',
                     PRIMARY KEY(deck_id, study_direction),
                     FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
                 )
@@ -229,6 +231,18 @@ class DesktopDatabase(
                 stmt.execute("DROP TABLE study_sessions")
                 stmt.execute("ALTER TABLE study_sessions_new RENAME TO study_sessions")
             }
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "study_sessions",
+                columnName = "is_retry_round",
+                columnDefinition = "INTEGER NOT NULL DEFAULT 0",
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "study_sessions",
+                columnName = "carried_over_card_ids_json",
+                columnDefinition = "TEXT NOT NULL DEFAULT '[]'",
+            )
             stmt.execute(
                 """
                 CREATE TABLE IF NOT EXISTS card_study_logs (

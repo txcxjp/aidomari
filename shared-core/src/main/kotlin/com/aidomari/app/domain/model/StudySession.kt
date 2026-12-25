@@ -13,10 +13,13 @@ data class StudySession(
     val lastStudiedAt: Long = System.currentTimeMillis(),
     val completedPartIndices: Set<Int> = emptySet(),
     val studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+    val isRetryRound: Boolean = false,
+    val carriedOverCardIds: List<String> = emptyList(),
 ) {
     fun queueCardIdsJson(): String = Json.encodeToString(queueCardIds)
     fun retryCardIdsJson(): String = Json.encodeToString(retryCardIds)
     fun completedPartIndicesJson(): String = Json.encodeToString(completedPartIndices.toList())
+    fun carriedOverCardIdsJson(): String = Json.encodeToString(carriedOverCardIds)
 
     companion object {
         private const val DIRECTION_SEPARATOR = "|"

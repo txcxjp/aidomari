@@ -349,7 +349,16 @@ class DeckViewModel(
                     val session = repository.getSession(deck.id, StudyDirection.TERM_TO_DESCRIPTION)?.takeIf {
                         PastDayDecksCalculator.isSameLocalDay(it.lastStudiedAt, today = today)
                     }
-                    val partModels = buildPartModels(deck.id, parts, group.cards, session)
+                    val cardTokens = group.entries.map { entry ->
+                        StudySession.encodeQueueEntry(entry.card.id, entry.studyDirection)
+                    }
+                    val partModels = buildPartModels(
+                        deckId = deck.id,
+                        parts = parts,
+                        cards = group.cards,
+                        session = session,
+                        cardTokens = cardTokens,
+                    )
                     // 当日の復習進捗（セッション完了パート＋進行中パートの解答数）を基準にする
                     val learnedCardCount = partModels.sumOf { partModel ->
                         val partCount = partModel.activeCount
@@ -405,8 +414,10 @@ class DeckViewModel(
         parts: List<DeckPart>,
         cards: List<Card>,
         session: StudySession?,
+        cardTokens: List<String> = cards.map { it.id },
     ): List<DeckPartWithSession> {
         val completedParts = session?.completedPartIndices ?: emptySet()
+        val cardsById = cards.associateBy { it.id }
         return parts.map { part ->
             // 完了済みパートを再度開始して未完了セッションが保存された場合、「再開」を優先する
             val isActiveSessionForPart = session?.partIndex == part.partIndex && !session.isCompleted
@@ -431,7 +442,27 @@ class DeckViewModel(
             } else {
                 emptyList()
             }
-            val activeCount = partCards.count { !it.isSnoozed }
+            val partCardIds = partCards.map { it.id }.toSet()
+            val partTokens = if (part.startIndex < cardTokens.size) {
+                cardTokens.subList(part.startIndex, part.endIndex.coerceAtMost(cardTokens.size)).toSet()
+            } else {
+                emptySet()
+            }
+            val carriedActiveCount = if (isActiveSessionForPart) {
+                session!!.carriedOverCardIds.distinct().count { token ->
+                    val cardId = StudySession.extractCardId(token)
+                    val isExplicitDirection = StudySession.decodeQueueEntry(token).second != null
+                    val alreadyInPart = if (isExplicitDirection && cardTokens.size == cards.size) {
+                        token in partTokens
+                    } else {
+                        cardId in partCardIds
+                    }
+                    !alreadyInPart && cardsById[cardId]?.isSnoozed == false
+                }
+            } else {
+                0
+            }
+            val activeCount = partCards.count { !it.isSnoozed } + carriedActiveCount
             DeckPartWithSession(
                 part = part,
                 session = matchingSession,

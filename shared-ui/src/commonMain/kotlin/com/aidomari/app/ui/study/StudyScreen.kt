@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,7 +117,7 @@ fun StudyScreen(
     val isAutoContinue = uiState.deck?.autoContinue == true
     val isPartCompleted = uiState.isPartCompleted
     val hasNextPart = uiState.hasNextPart
-    val nextPartIndex = uiState.partIndex + 1
+    val nextPartIndex = uiState.nextPartIndex
 
     // Automatically advance to next part if autoContinue is enabled and there is a next part
     LaunchedEffect(uiState.isLoading, isPartCompleted, isAutoContinue, hasNextPart, nextPartIndex) {
@@ -387,7 +388,7 @@ fun StudyContent(
                             partName = "Part ${uiState.partIndex + 1}",
                             totalCards = uiState.totalInPart,
                             hasNextPart = uiState.hasNextPart,
-                            onNextPart = { onNavigateToPart(uiState.partIndex + 1) },
+                            onNextPart = { onNavigateToPart(uiState.nextPartIndex) },
                             onRestartPart = onRestartPart,
                             onBackToDecks = onNavigateBack,
                             isRandomMode = uiState.isRandomMode,
@@ -403,6 +404,22 @@ fun StudyContent(
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
+                        if (uiState.carriedOverCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                            ) {
+                                Text(
+                                    text = "前のパートから持ち越した復習 ${uiState.carriedOverCount}枚を含む",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
                         StudyProgressBar(
                             completedCount = uiState.completedCount,
                             totalInPart = uiState.totalInPart,

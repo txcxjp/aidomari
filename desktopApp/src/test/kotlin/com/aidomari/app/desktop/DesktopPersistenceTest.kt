@@ -133,9 +133,14 @@ class DesktopPersistenceTest {
             currentCardIndex = 1,
             queueCardIds = listOf("c-2"),
             completedPartIndices = setOf(0),
+            isRetryRound = true,
+            carriedOverCardIds = listOf("c-1"),
         )
         wordsRepo.saveSession(session)
-        assertEquals(setOf(0), wordsRepo.getSession("deck-1")?.completedPartIndices)
+        val loadedSession = wordsRepo.getSession("deck-1")
+        assertEquals(setOf(0), loadedSession?.completedPartIndices)
+        assertTrue(loadedSession?.isRetryRound == true)
+        assertEquals(listOf("c-1"), loadedSession?.carriedOverCardIds)
 
         wordsRepo.recordStudyLog("c-1", isCorrect = true, studyDirection = StudyDirection.DESCRIPTION_TO_TERM)
         assertEquals(1, wordsRepo.getLatestLogsForDeckSync("deck-1").size)
@@ -358,6 +363,8 @@ class DesktopPersistenceTest {
                     partIndex = 0,
                     queueCardIds = listOf(card.id),
                     completedPartIndices = setOf(0),
+                    isRetryRound = true,
+                    carriedOverCardIds = listOf(card.id),
                 ),
             )
             wordsRepo.saveSugorokuProgress(
@@ -397,6 +404,9 @@ class DesktopPersistenceTest {
             val restoredCard = wordsRepo.getCardById("card-desk-1")
             assertEquals(987654321L, restoredCard?.snoozedUntil)
             assertEquals(2, restoredCard?.snoozeLevel)
+            val restoredSession = wordsRepo.getSession("deck-desk")
+            assertTrue(restoredSession?.isRetryRound == true)
+            assertEquals(listOf("card-desk-1"), restoredSession?.carriedOverCardIds)
             assertEquals(1, wordsRepo.getAllStudyLogsSync().size)
             assertEquals(5, wordsRepo.getSugorokuProgressSync().currentStepIndex)
             assertEquals(5, wordsRepo.getSugorokuProgressSync().lastCelebratedStepIndex)
@@ -621,6 +631,90 @@ class DesktopPersistenceTest {
             assertEquals(setOf(0), upgradedRepo.getSession("d1", StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices)
         } finally {
             upgradedDb.close()
+        }
+    }
+
+    @Test
+    fun studySessions_migratesLegacyColumnsAndPersistsCarryOverFields() = runTest {
+        val legacyDbFile = File(tempFolder.root, "study-session-migrate.db")
+        legacyDbFile.delete()
+
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${legacyDbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE subjects (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        tts_language TEXT NOT NULL DEFAULT 'en-US',
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL DEFAULT 0,
+                        is_archived INTEGER NOT NULL DEFAULT 0,
+                        color_theme TEXT
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    CREATE TABLE decks (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        subject_id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        split_size INTEGER NOT NULL DEFAULT 50,
+                        auto_continue INTEGER NOT NULL DEFAULT 1,
+                        shuffle_mode INTEGER NOT NULL DEFAULT 0,
+                        reverse_mode INTEGER NOT NULL DEFAULT 0,
+                        auto_speak INTEGER NOT NULL DEFAULT 0,
+                        speech_rate REAL NOT NULL DEFAULT 1.0,
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    CREATE TABLE study_sessions (
+                        deck_id TEXT NOT NULL PRIMARY KEY,
+                        part_index INTEGER NOT NULL DEFAULT 0,
+                        current_card_index INTEGER NOT NULL DEFAULT 0,
+                        queue_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                        retry_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                        is_completed INTEGER NOT NULL DEFAULT 0,
+                        last_studied_at INTEGER NOT NULL DEFAULT 0,
+                        completed_part_indices_json TEXT NOT NULL DEFAULT '[]'
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute("INSERT INTO subjects (id, name) VALUES ('sub-m', '英語')")
+                stmt.execute("INSERT INTO decks (id, subject_id, name) VALUES ('deck-m', 'sub-m', '単語')")
+                stmt.execute(
+                    """
+                    INSERT INTO study_sessions (
+                        deck_id, part_index, current_card_index, queue_card_ids_json,
+                        retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json
+                    ) VALUES ('deck-m', 0, 1, '["c1"]', '["c2"]', 0, 1234, '[]')
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        DesktopDatabase(legacyDbFile, seedSampleDataIfEmpty = false).use { migratedDb ->
+            val repo = DesktopWordsRepository(migratedDb)
+            val existing = repo.getSession("deck-m")
+            assertNotNull(existing)
+            assertFalse(existing!!.isRetryRound)
+            assertTrue(existing.carriedOverCardIds.isEmpty())
+
+            repo.saveSession(
+                existing.copy(
+                    partIndex = 1,
+                    isRetryRound = true,
+                    carriedOverCardIds = listOf("c1", "c2"),
+                ),
+            )
+            val updated = repo.getSession("deck-m")!!
+            assertTrue(updated.isRetryRound)
+            assertEquals(listOf("c1", "c2"), updated.carriedOverCardIds)
         }
     }
 }

@@ -36,6 +36,8 @@ import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.ThemePreviews
 
+private const val MIN_DECK_SPLIT_SIZE = 5
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddDeckDialog(
@@ -58,6 +60,8 @@ fun AddDeckDialog(
     var autoSpeak by remember { mutableStateOf(false) }
     var speechRate by remember { mutableFloatStateOf(1.0f) }
     val rateOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+    val parsedSplitSize = splitSizeText.toIntOrNull()
+    val isSplitSizeValid = parsedSplitSize != null && parsedSplitSize >= MIN_DECK_SPLIT_SIZE
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -76,6 +80,12 @@ fun AddDeckDialog(
                     value = splitSizeText,
                     onValueChange = { splitSizeText = it },
                     label = { Text(text = "分割枚数（デフォルト: 50枚）") },
+                    isError = !isSplitSizeValid,
+                    supportingText = if (!isSplitSizeValid) {
+                        { Text(text = "${MIN_DECK_SPLIT_SIZE}枚以上を指定してください") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -147,12 +157,13 @@ fun AddDeckDialog(
         },
         confirmButton = {
             Button(
+                enabled = deckName.isNotBlank() && isSplitSizeValid,
                 onClick = {
-                    if (deckName.isNotBlank()) {
-                        val splitSize = splitSizeText.toIntOrNull() ?: 50
+                    val validSplitSize = parsedSplitSize ?: return@Button
+                    if (deckName.isNotBlank() && validSplitSize >= MIN_DECK_SPLIT_SIZE) {
                         onConfirm(
                             deckName.trim(),
-                            splitSize,
+                            validSplitSize,
                             autoContinue,
                             shuffleMode,
                             studyDirection,
@@ -191,7 +202,8 @@ fun EditDeckDialog(
     var speechRate by remember(deck) { mutableFloatStateOf(deck.speechRate) }
     val rateOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f)
     val parsedSplitSize = splitSizeText.toIntOrNull()
-    val isSplitSizeChanged = parsedSplitSize != null && parsedSplitSize > 0 && parsedSplitSize != deck.splitSize
+    val isSplitSizeValid = parsedSplitSize != null && parsedSplitSize >= MIN_DECK_SPLIT_SIZE
+    val isSplitSizeChanged = isSplitSizeValid && parsedSplitSize != deck.splitSize
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -214,6 +226,12 @@ fun EditDeckDialog(
                     value = splitSizeText,
                     onValueChange = { splitSizeText = it },
                     label = { Text(text = "分割枚数") },
+                    isError = !isSplitSizeValid,
+                    supportingText = if (!isSplitSizeValid) {
+                        { Text(text = "${MIN_DECK_SPLIT_SIZE}枚以上を指定してください") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -295,13 +313,14 @@ fun EditDeckDialog(
         },
         confirmButton = {
             Button(
+                enabled = (!allowRename || deckName.isNotBlank()) && isSplitSizeValid,
                 onClick = {
                     val resolvedName = if (allowRename) deckName.trim() else deck.name
-                    if (resolvedName.isNotBlank()) {
-                        val splitSize = splitSizeText.toIntOrNull()?.coerceAtLeast(1) ?: deck.splitSize
+                    val validSplitSize = parsedSplitSize ?: return@Button
+                    if (resolvedName.isNotBlank() && validSplitSize >= MIN_DECK_SPLIT_SIZE) {
                         val updated = deck.copy(
                             name = resolvedName,
-                            splitSize = splitSize,
+                            splitSize = validSplitSize,
                             autoContinue = autoContinue,
                             shuffleMode = shuffleMode,
                             studyDirection = if (showStudyDirection) studyDirection else deck.studyDirection,
