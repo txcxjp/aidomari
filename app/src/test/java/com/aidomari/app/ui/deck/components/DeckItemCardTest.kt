@@ -181,7 +181,7 @@ class DeckItemCardTest {
     }
 
     @Test
-    fun deckItemCard_allCardsSnoozed_disablesPartClickAndHidesRandomMenu() {
+    fun deckItemCard_allCardsSnoozed_hidesSnoozeLabelsAndPartsAndRandomMenu() {
         val deck = Deck(id = "deck-snoozed", subjectId = "sub-1", name = "全スヌーズ")
         val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 3, count = 3)
         val item = DeckWithPartsUiModel(
@@ -190,12 +190,11 @@ class DeckItemCardTest {
             totalCardCount = 3,
             activeCardCount = 0,
         )
-        var partClicked = false
 
         composeTestRule.setContent {
             DeckItemCard(
                 item = item,
-                onPartClick = { _, _ -> partClicked = true },
+                onPartClick = { _, _ -> },
                 onToggleShuffle = {},
                 onToggleAutoSpeak = {},
                 onManageCardsClick = {},
@@ -206,14 +205,46 @@ class DeckItemCardTest {
         }
 
         composeTestRule.onNodeWithText("0 単語").assertIsDisplayed()
-        composeTestRule.onNodeWithText("スヌーズ 3").assertIsDisplayed()
-        composeTestRule.onNodeWithText("全 3 単語スヌーズ中").assertIsDisplayed()
-        composeTestRule.onNodeWithText("すべてスヌーズ中 (3 枚)").assertIsDisplayed()
-
-        composeTestRule.onNodeWithText(part.displayName).performClick()
-        assertEquals(false, partClicked)
+        composeTestRule.onNodeWithText("スヌーズ 3").assertDoesNotExist()
+        composeTestRule.onNodeWithText("全 3 単語スヌーズ中").assertDoesNotExist()
+        composeTestRule.onNodeWithText("すべてスヌーズ中 (3 枚)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("スヌーズ中").assertDoesNotExist()
+        composeTestRule.onNodeWithText(part.displayName).assertDoesNotExist()
 
         composeTestRule.onNodeWithContentDescription("Deck More Options").performClick()
         composeTestRule.onNodeWithText("ランダム出題").assertDoesNotExist()
+    }
+
+    @Test
+    fun deckItemCard_partialSnoozedParts_hidesOnlyEmptyPart() {
+        val deck = Deck(id = "deck-partial-snoozed", subjectId = "sub-1", name = "一部スヌーズ")
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 3, count = 3)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 3, endIndex = 6, count = 3)
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = null, activeCount = 0),
+                DeckPartWithSession(part = part1, session = null, activeCount = 2),
+            ),
+            totalCardCount = 6,
+            activeCardCount = 2,
+        )
+        var clickedPartIndex: Int? = null
+
+        composeTestRule.setContent {
+            DeckItemCard(
+                item = item,
+                onPartClick = { _, idx -> clickedPartIndex = idx },
+                onToggleShuffle = {},
+                onToggleAutoSpeak = {},
+                onManageCardsClick = {},
+                onEditDeck = {},
+                onDeleteDeck = {},
+            )
+        }
+
+        composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed().performClick()
+        assertEquals(1, clickedPartIndex)
     }
 }

@@ -127,129 +127,106 @@ fun BookmarkDeckCard(
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     )
                 }
-            } else if (model.totalCount > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "全 ${model.totalCount} 単語スヌーズ中",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            val visibleParts = model.parts.filter { it.part.count == 0 || it.activeCount > 0 }
+            if (visibleParts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                model.parts.forEach { partWithSession ->
-                    val part = partWithSession.part
-                    val session = partWithSession.session
-                    val isAllPartSnoozed = part.count > 0 && partWithSession.activeCount == 0
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    visibleParts.forEach { partWithSession ->
+                        val part = partWithSession.part
+                        val session = partWithSession.session
 
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isAllPartSnoozed) { onPartClick(model.deck.id, part.partIndex) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                    ) {
-                        Row(
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                                .clickable { onPartClick(model.deck.id, part.partIndex) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                            ),
                         ) {
-                            Column {
-                                Text(
-                                    text = if (model.parts.size > 1) part.displayName else "集中学習をはじめる",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = if (isAllPartSnoozed) {
-                                        "すべてスヌーズ中 (${part.count} 枚)"
-                                    } else {
-                                        "${partWithSession.activeCount} 枚"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (visibleParts.size > 1) part.displayName else "集中学習をはじめる",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "${partWithSession.activeCount} 枚",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                when {
-                                    isAllPartSnoozed -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                        ) {
-                                            Text(
-                                                text = "スヌーズ中",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when {
+                                        session?.isCompleted == true -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF2E7D32).copy(alpha = 0.15f),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF2E7D32),
+                                                        modifier = Modifier.height(14.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "完了",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF2E7D32),
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        session != null && !session.isCompleted -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.height(14.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
+                                                    Text(
+                                                        text = "再開 ($displayCompleted/${partWithSession.activeCount})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.outline,
                                             )
                                         }
-                                    }
-                                    session?.isCompleted == true -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF2E7D32).copy(alpha = 0.15f),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF2E7D32),
-                                                    modifier = Modifier.height(14.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "完了",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color(0xFF2E7D32),
-                                                    fontWeight = FontWeight.Bold,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    session != null && !session.isCompleted -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PlayArrow,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.height(14.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
-                                                Text(
-                                                    text = "再開 ($displayCompleted/${partWithSession.activeCount})",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.outline,
-                                        )
                                     }
                                 }
                             }
