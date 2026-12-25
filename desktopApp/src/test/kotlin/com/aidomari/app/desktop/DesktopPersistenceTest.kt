@@ -743,4 +743,69 @@ class DesktopPersistenceTest {
         assertEquals(20, migrated.splitSize)
         assertEquals("ブックマーク", wordsRepo.getDeckById(migrated.id)?.name)
     }
+
+    @Test
+    fun pastDayCardsAndEntries_excludeSnoozedCards_andReactToSnoozeAndUnsnooze() = runTest {
+        val subject = Subject(id = "sub-pd-sn", name = "過去日スヌーズ")
+        val deck = Deck(id = "deck-pd-sn", subjectId = subject.id, name = "基本")
+        val startOfToday = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis()
+        val yesterdayMillis = startOfToday - 43_200_000L
+        val eightDaysAgoMillis = startOfToday - (8L * 86_400_000L) + 43_200_000L
+        val future = System.currentTimeMillis() + 86_400_000L
+
+        val cYestActive = Card(id = "pd-y-act", deckId = deck.id, term = "A", description = "あ")
+        val cYestSnoozed = Card(
+            id = "pd-y-snz",
+            deckId = deck.id,
+            term = "B",
+            description = "い",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+        val cWeekSnoozed = Card(
+            id = "pd-w-snz",
+            deckId = deck.id,
+            term = "C",
+            description = "う",
+            snoozedUntil = future,
+            snoozeLevel = 1,
+        )
+
+        wordsRepo.saveSubject(subject)
+        wordsRepo.saveDeck(deck)
+        wordsRepo.saveCards(listOf(cYestActive, cYestSnoozed, cWeekSnoozed))
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at) VALUES (?, ?, ?, ?)",
+            ).use { ps ->
+                fun addLog(id: String, cid: String, ok: Int, at: Long) {
+                    ps.setString(1, id)
+                    ps.setString(2, cid)
+                    ps.setInt(3, ok)
+                    ps.setLong(4, at)
+                    ps.executeUpdate()
+                }
+                addLog("l-y1", cYestActive.id, 1, yesterdayMillis)
+                addLog("l-y2", cYestSnoozed.id, 0, yesterdayMillis + 1000L)
+                addLog("l-w1", cWeekSnoozed.id, 1, eightDaysAgoMillis)
+            }
+        }
+
+        val initialGroups = wordsRepo.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(listOf(cYestActive.id), initialGroups[PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
+        assertNull(initialGroups[PastDayDeckType.WEEK])
+        assertEquals(
+            listOf(cYestActive.id),
+            wordsRepo.getPastDayEntriesSync(subject.id, PastDayDeckType.YESTERDAY).map { it.card.id },
+        )
+        assertTrue(wordsRepo.getCardsForPastDayDeckSync(subject.id, PastDayDeckType.WEEK).isEmpty())
+
+        wordsRepo.unsnoozeCard(cWeekSnoozed.id)
+        val afterUnsnooze = wordsRepo.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(listOf(cWeekSnoozed.id), afterUnsnooze[PastDayDeckType.WEEK]?.cards?.map { it.id })
+
+        wordsRepo.snoozeCard(cYestActive.id)
+        val afterSnooze = wordsRepo.getPastDayCardsBySubject(subject.id).first()
+        assertNull(afterSnooze[PastDayDeckType.YESTERDAY])
+    }
 }

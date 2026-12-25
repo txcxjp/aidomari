@@ -210,6 +210,7 @@ class DeckViewModel(
             _allSubjectCards.value = _allSubjectCards.value.map {
                 if (it.id == card.id) updated else it
             }
+            pastDayRefreshTrigger.value += 1
         }
     }
 
@@ -327,10 +328,11 @@ class DeckViewModel(
                 repository.getPastDayCardsBySubject(subjectId),
                 sessionTriggerFlow,
                 repository.getPastDayDecksFlow(subjectId).onStart { emit(emptyList()) },
+                repository.getAllCardsInSubjectFlow(subjectId).onStart { emit(emptyList()) },
                 pastDayRefreshTrigger,
-            ) { groups, _, _, _ ->
-                groups
-            }.collect { groups ->
+            ) { groups, _, _, subjectCards, _ ->
+                groups to subjectCards.associateBy { it.id }
+            }.collect { (groups, latestCardsById) ->
                 val today = LocalDate.now()
                 val order = listOf(
                     PastDayDeckType.YESTERDAY,
@@ -341,21 +343,25 @@ class DeckViewModel(
                 )
                 val uiModels = order.mapNotNull { type ->
                     val group = groups[type] ?: return@mapNotNull null
-                    if (group.cards.isEmpty()) return@mapNotNull null
+                    val activeEntries = group.entries.filterNot { entry ->
+                        latestCardsById[entry.card.id]?.isSnoozed ?: entry.card.isSnoozed
+                    }
+                    if (activeEntries.isEmpty()) return@mapNotNull null
+                    val activeCards = activeEntries.map { it.card }
 
                     val deck = repository.getOrCreatePastDayDeck(subjectId, group.type)
-                    val parts = deck.calculateParts(group.cards.size)
+                    val parts = deck.calculateParts(activeCards.size)
                     // 仮想デッキIDは日替わりで固定のため、前日以前のセッションは引き継がない
                     val session = repository.getSession(deck.id, StudyDirection.TERM_TO_DESCRIPTION)?.takeIf {
                         PastDayDecksCalculator.isSameLocalDay(it.lastStudiedAt, today = today)
                     }
-                    val cardTokens = group.entries.map { entry ->
+                    val cardTokens = activeEntries.map { entry ->
                         StudySession.encodeQueueEntry(entry.card.id, entry.studyDirection)
                     }
                     val partModels = buildPartModels(
                         deckId = deck.id,
                         parts = parts,
-                        cards = group.cards,
+                        cards = activeCards,
                         session = session,
                         cardTokens = cardTokens,
                     )
@@ -367,12 +373,12 @@ class DeckViewModel(
                             partModel.session != null -> partModel.session.currentCardIndex.coerceIn(0, partCount)
                             else -> 0
                         }
-                    }.coerceIn(0, group.cards.size)
+                    }.coerceIn(0, activeCards.size)
                     PastDayDeckUiModel(
                         type = group.type,
                         deck = deck,
                         parts = partModels,
-                        totalCount = group.cards.size,
+                        totalCount = activeCards.size,
                         learnedCardCount = learnedCardCount,
                         targetDateDescription = null,
                     )

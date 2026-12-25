@@ -69,7 +69,7 @@ object PastDayDecksCalculator {
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Map<PastDayDeckType, PastDayGroup> {
         if (cards.isEmpty() || studyLogsBeforeToday.isEmpty()) return emptyMap()
-        val cardsById = cards.associateBy { it.id }
+        val cardsById = cards.filterNot { it.isSnoozed }.associateBy { it.id }
         val entriesWithLatestStudy = studyLogsBeforeToday
             .mapNotNull { log ->
                 val card = cardsById[log.cardId] ?: return@mapNotNull null
@@ -125,6 +125,7 @@ object PastDayDecksCalculator {
 
         // (カード, 出題向き) ごとの最新学習日時（当日0時より前）を端末タイムゾーンの日付に変換し、その日の正答率を集計する
         val candidatesByDate: Map<LocalDate, List<CardPastDayCandidate>> = entriesWithLatestStudy
+            .filterNot { (entry, _) -> entry.card.isSnoozed }
             .map { (entry, maxStudiedAt) ->
                 val latestDate = Instant.ofEpochMilli(maxStudiedAt).atZone(zoneId).toLocalDate()
                 val logsOnDay = logsByKeyAndDate[StudyHistoryKey(entry.card.id, entry.studyDirection)]

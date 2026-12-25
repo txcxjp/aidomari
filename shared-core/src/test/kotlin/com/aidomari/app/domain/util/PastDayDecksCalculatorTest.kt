@@ -404,4 +404,62 @@ class PastDayDecksCalculatorTest {
             weekEntries[0].card.id to weekEntries[0].studyDirection,
         )
     }
+
+    @Test
+    fun calculate_and_calculateFromLogs_excludeSnoozedCards_andHideEmptyBuckets() {
+        val future = System.currentTimeMillis() + 86_400_000L
+        val expiredPast = System.currentTimeMillis() - 60_000L
+
+        val yesterdaySnoozed = createCard("y-snoozed").copy(snoozedUntil = future, snoozeLevel = 1)
+        val weekSnoozed = createCard("w-snoozed").copy(snoozedUntil = future, snoozeLevel = 1)
+        val weekExpired = createCard("w-expired").copy(snoozedUntil = expiredPast, snoozeLevel = 1)
+        val weekActive = createCard("w-active")
+        val monthNewerSnoozed = createCard("m-snoozed-32").copy(snoozedUntil = future, snoozeLevel = 2)
+        val monthOlderActive = createCard("m-active-40")
+
+        val cards = listOf(
+            yesterdaySnoozed,
+            weekSnoozed,
+            weekExpired,
+            weekActive,
+            monthNewerSnoozed,
+            monthOlderActive,
+        )
+
+        val logs = listOf(
+            CardStudyLog("l-y", yesterdaySnoozed.id, false, epochMillisFor(today.minusDays(1))),
+            CardStudyLog("l-w1", weekSnoozed.id, false, epochMillisFor(today.minusDays(8))),
+            CardStudyLog("l-w2", weekExpired.id, true, epochMillisFor(today.minusDays(9))),
+            CardStudyLog("l-w3", weekActive.id, true, epochMillisFor(today.minusDays(10))),
+            CardStudyLog("l-m1", monthNewerSnoozed.id, false, epochMillisFor(today.minusDays(32))),
+            CardStudyLog("l-m2", monthOlderActive.id, true, epochMillisFor(today.minusDays(40))),
+        )
+
+        val fromLogs = PastDayDecksCalculator.calculateFromLogs(
+            cards = cards,
+            studyLogsBeforeToday = logs,
+            today = today,
+            zoneId = zoneId,
+        )
+
+        assertNull(fromLogs[PastDayDeckType.YESTERDAY])
+        assertEquals(
+            setOf("w-expired", "w-active"),
+            fromLogs[PastDayDeckType.WEEK]?.cards?.map { it.id }?.toSet(),
+        )
+        assertEquals(40L, fromLogs[PastDayDeckType.MONTH]?.daysAgo)
+        assertEquals(listOf("m-active-40"), fromLogs[PastDayDeckType.MONTH]?.cards?.map { it.id })
+
+        val fromPairs = PastDayDecksCalculator.calculate(
+            cardsWithLatestStudy = listOf(
+                yesterdaySnoozed to epochMillisFor(today.minusDays(1)),
+                weekSnoozed to epochMillisFor(today.minusDays(8)),
+                weekActive to epochMillisFor(today.minusDays(10)),
+            ),
+            today = today,
+            zoneId = zoneId,
+        )
+        assertNull(fromPairs[PastDayDeckType.YESTERDAY])
+        assertEquals(listOf("w-active"), fromPairs[PastDayDeckType.WEEK]?.cards?.map { it.id })
+    }
 }
