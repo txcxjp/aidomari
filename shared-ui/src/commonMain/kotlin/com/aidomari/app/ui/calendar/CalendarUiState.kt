@@ -2,6 +2,7 @@ package com.aidomari.app.ui.calendar
 
 import com.aidomari.app.domain.model.DailyStudyStats
 import com.aidomari.app.domain.model.StudySummaryStats
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -27,8 +28,9 @@ data class DailyWordListDialogState(
 )
 
 data class CalendarUiState(
-    val currentMonth: YearMonth = YearMonth.now(),
-    val selectedDate: LocalDate = LocalDate.now(),
+    val today: LocalDate = LogicalDayBoundary.logicalToday(),
+    val currentMonth: YearMonth = YearMonth.from(today),
+    val selectedDate: LocalDate = today,
     val dailyStatsMap: Map<LocalDate, DailyStudyStats> = emptyMap(),
     val monthSummary: StudySummaryStats = StudySummaryStats(
         studyDaysCount = 0,

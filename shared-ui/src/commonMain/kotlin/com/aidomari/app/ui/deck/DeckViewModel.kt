@@ -11,6 +11,7 @@ import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.util.UUID
 
 class DeckViewModel(
@@ -333,7 +333,7 @@ class DeckViewModel(
             ) { groups, _, _, subjectCards, _ ->
                 groups to subjectCards.associateBy { it.id }
             }.collect { (groups, latestCardsById) ->
-                val today = LocalDate.now()
+                val today = LogicalDayBoundary.logicalToday()
                 val order = listOf(
                     PastDayDeckType.YESTERDAY,
                     PastDayDeckType.WEEK,

@@ -133,6 +133,7 @@ fun CalendarScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     CalendarDaysGrid(
                         currentMonth = uiState.currentMonth,
+                        today = uiState.today,
                         selectedDate = uiState.selectedDate,
                         dailyStatsMap = uiState.dailyStatsMap,
                         onDateSelect = viewModel::selectDate,
@@ -242,6 +243,7 @@ private fun WeekDaysHeader(modifier: Modifier = Modifier) {
 @Composable
 private fun CalendarDaysGrid(
     currentMonth: YearMonth,
+    today: LocalDate,
     selectedDate: LocalDate,
     dailyStatsMap: Map<LocalDate, DailyStudyStats>,
     onDateSelect: (LocalDate) -> Unit,
@@ -251,7 +253,6 @@ private fun CalendarDaysGrid(
     val daysInMonth = currentMonth.lengthOfMonth()
     // DayOfWeek: MONDAY=1, ..., SUNDAY=7. Convert to SUNDAY=0, MONDAY=1, ..., SATURDAY=6
     val firstDayOfWeek = if (firstDayOfMonth.dayOfWeek == DayOfWeek.SUNDAY) 0 else firstDayOfMonth.dayOfWeek.value
-    val today = LocalDate.now()
 
     val totalCells = firstDayOfWeek + daysInMonth
     val rows = (totalCells + 6) / 7

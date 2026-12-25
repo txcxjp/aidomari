@@ -3,7 +3,6 @@ package com.aidomari.app.domain.util
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DailyStudyStats
 import com.aidomari.app.domain.model.StudySummaryStats
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -20,14 +19,14 @@ object StudyStatsCalculator {
         val firstCorrectDateMap = mutableMapOf<String, LocalDate>()
         for (log in sortedLogs) {
             if (log.isCorrect && !firstCorrectDateMap.containsKey(log.cardId)) {
-                val date = Instant.ofEpochMilli(log.studiedAt).atZone(zoneId).toLocalDate()
+                val date = LogicalDayBoundary.logicalDateOf(log.studiedAt, zoneId)
                 firstCorrectDateMap[log.cardId] = date
             }
         }
 
-        // Group logs by date
+        // Group logs by logical date (04:00 AM boundary)
         val logsByDate = sortedLogs.groupBy {
-            Instant.ofEpochMilli(it.studiedAt).atZone(zoneId).toLocalDate()
+            LogicalDayBoundary.logicalDateOf(it.studiedAt, zoneId)
         }
 
         val resultMap = mutableMapOf<LocalDate, DailyStudyStats>()

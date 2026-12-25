@@ -25,13 +25,13 @@ import com.aidomari.app.domain.model.SugorokuProgress
 import com.aidomari.app.domain.model.advanceByDistance
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import com.aidomari.app.domain.util.SugorokuWalkingCalculator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.LocalDate
 import java.util.UUID
 
 class WordsRepositoryImpl(
@@ -231,7 +231,7 @@ class WordsRepositoryImpl(
         dao.getCardsWithLatestStudyTimeByDeckSync(deckId).map { it.card.toDomain() }
 
     override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> {
-        val today = LocalDate.now()
+        val today = LogicalDayBoundary.logicalToday()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
         return dao.getStudyLogsBeforeBySubjectFlow(subjectId, beforeTimestamp).map { logEntities ->
             val cards = dao.getAllCardsInSubject(subjectId).map { it.toDomain() }
@@ -250,7 +250,7 @@ class WordsRepositoryImpl(
         subjectId: String,
         type: PastDayDeckType,
     ): List<PastDayCardEntry> {
-        val today = LocalDate.now()
+        val today = LogicalDayBoundary.logicalToday()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
         val cards = dao.getAllCardsInSubject(subjectId).map { it.toDomain() }
         if (cards.isEmpty()) return emptyList()

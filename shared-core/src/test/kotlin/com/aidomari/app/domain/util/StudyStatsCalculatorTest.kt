@@ -100,4 +100,28 @@ class StudyStatsCalculatorTest {
         assertEquals(3, summary.totalAnswers)
         assertEquals(2.0f / 3.0f, summary.overallAccuracy, 0.001f)
     }
+
+    @Test
+    fun calculateDailyStats_groupsEarlyMorningBefore4AmWithPreviousLogicalDay() {
+        val nov1LateNight = dateToMillis(2026, 11, 1, 23)
+        val nov2At3Am = dateToMillis(2026, 11, 2, 3)
+        val nov2At4Am = dateToMillis(2026, 11, 2, 4)
+        val logs = listOf(
+            CardStudyLog(id = "l1", cardId = "c1", isCorrect = true, studiedAt = nov1LateNight),
+            CardStudyLog(id = "l2", cardId = "c1", isCorrect = true, studiedAt = nov2At3Am),
+            CardStudyLog(id = "l3", cardId = "c1", isCorrect = true, studiedAt = nov2At4Am),
+        )
+
+        val stats = StudyStatsCalculator.calculateDailyStats(logs, zoneId)
+        val nov1Stats = stats[LocalDate.of(2026, 11, 1)]!!
+        val nov2Stats = stats[LocalDate.of(2026, 11, 2)]!!
+
+        assertEquals(2, nov1Stats.totalAnswers)
+        assertEquals(1, nov1Stats.learnedCount)
+        assertEquals(0, nov1Stats.reviewedCount)
+
+        assertEquals(1, nov2Stats.totalAnswers)
+        assertEquals(0, nov2Stats.learnedCount)
+        assertEquals(1, nov2Stats.reviewedCount)
+    }
 }
