@@ -66,14 +66,17 @@ class WordsRepositoryImpl(
 
     override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck {
         val id = "bookmark_$subjectId"
-        val existing = dao.getDeckById(id)
+        val existing = dao.getDeckById(id)?.toDomain()
         if (existing != null) {
-            return existing.toDomain()
+            if (existing.name == "ブックマーク") return existing
+            val renamed = existing.copy(name = "ブックマーク")
+            dao.insertDeck(renamed.toEntity())
+            return renamed
         }
         val newDeck = Deck(
             id = id,
             subjectId = subjectId,
-            name = "苦手単語（ブックマーク）",
+            name = "ブックマーク",
             splitSize = 50,
             autoContinue = true,
             shuffleMode = false,

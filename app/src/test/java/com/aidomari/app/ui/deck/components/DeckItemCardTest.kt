@@ -1,5 +1,6 @@
 package com.aidomari.app.ui.deck.components
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,8 +47,6 @@ class DeckItemCardTest {
 
         var clickedDeckId: String? = null
         var clickedPartIndex: Int? = null
-        var shuffleToggled = false
-        var autoSpeakToggled = false
         var manageCardsClicked = false
         var editDeckClicked = false
         var deleteDeckClicked = false
@@ -59,8 +58,6 @@ class DeckItemCardTest {
                     clickedDeckId = dId
                     clickedPartIndex = pIdx
                 },
-                onToggleShuffle = { shuffleToggled = true },
-                onToggleAutoSpeak = { autoSpeakToggled = true },
                 onManageCardsClick = { manageCardsClicked = true },
                 onEditDeck = { editDeckClicked = true },
                 onDeleteDeck = { deleteDeckClicked = true },
@@ -68,13 +65,13 @@ class DeckItemCardTest {
         }
 
         composeTestRule.onNodeWithText("日常英会話").assertIsDisplayed()
-        composeTestRule.onNodeWithText("30 単語").assertIsDisplayed()
-        composeTestRule.onNodeWithText("自動継続").assertIsDisplayed()
-        composeTestRule.onNodeWithText("シャッフル").assertIsDisplayed()
-
-        // Toggle shuffle
-        composeTestRule.onNodeWithText("シャッフル").performClick()
-        assertTrue(shuffleToggled)
+        composeTestRule.onNodeWithText("30 単語").assertDoesNotExist()
+        composeTestRule.onNodeWithText("自動継続").assertDoesNotExist()
+        composeTestRule.onNodeWithText("シャッフル").assertDoesNotExist()
+        composeTestRule.onNodeWithText("通常順").assertDoesNotExist()
+        composeTestRule.onNodeWithText("0 / 30 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Auto-Speak ON").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Auto-Speak OFF").assertDoesNotExist()
 
         // Manage cards button
         composeTestRule.onNodeWithTag("ManageCardsButton_deck-1").performClick()
@@ -101,7 +98,7 @@ class DeckItemCardTest {
     }
 
     @Test
-    fun deckItemCard_displaysStudyDirectionAndAutoSpeakBadges_andTogglesDirection() {
+    fun deckItemCard_hidesTopChips_andShowsNonClickableAutoSpeakIconOnlyWhenEnabled() {
         val deck = Deck(
             id = "deck-rev",
             subjectId = "sub-1",
@@ -121,15 +118,10 @@ class DeckItemCardTest {
             totalCardCount = 0,
         )
 
-        var directionToggled = false
-
         composeTestRule.setContent {
             DeckItemCard(
                 item = item,
                 onPartClick = { _, _ -> },
-                onToggleShuffle = { },
-                onToggleAutoSpeak = { },
-                onToggleStudyDirection = { directionToggled = true },
                 onManageCardsClick = { },
                 onEditDeck = { },
                 onDeleteDeck = { },
@@ -137,14 +129,15 @@ class DeckItemCardTest {
         }
 
         composeTestRule.onNodeWithText("テストブック (Part 1)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("0 単語").assertIsDisplayed()
-        composeTestRule.onNodeWithText("シャッフル").assertIsDisplayed()
-        composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertIsDisplayed()
-        composeTestRule.onNodeWithText("自動音声 (1.0x)").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Auto-Speak ON")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        composeTestRule.onNodeWithText("0 単語").assertDoesNotExist()
+        composeTestRule.onNodeWithText("シャッフル").assertDoesNotExist()
+        composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertDoesNotExist()
+        composeTestRule.onNodeWithText("自動音声 (1.0x)").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("StudyDirectionBadge_deck-rev").assertDoesNotExist()
         composeTestRule.onNodeWithText("Part 1 (0枚)").assertIsDisplayed()
-
-        composeTestRule.onNodeWithTag("StudyDirectionBadge_deck-rev").performClick()
-        assertTrue(directionToggled)
     }
 
     @Test
@@ -166,8 +159,6 @@ class DeckItemCardTest {
             DeckItemCard(
                 item = item,
                 onPartClick = { _, _ -> },
-                onToggleShuffle = {},
-                onToggleAutoSpeak = {},
                 onManageCardsClick = {},
                 onEditDeck = {},
                 onDeleteDeck = {},
@@ -176,7 +167,7 @@ class DeckItemCardTest {
         }
 
         composeTestRule.onNodeWithContentDescription("Deck More Options").performClick()
-        composeTestRule.onNodeWithText("ランダム出題").performClick()
+        composeTestRule.onNodeWithText("デッキ全体からランダム出題").performClick()
         assertTrue(randomStudyClicked)
     }
 
@@ -195,8 +186,6 @@ class DeckItemCardTest {
             DeckItemCard(
                 item = item,
                 onPartClick = { _, _ -> },
-                onToggleShuffle = {},
-                onToggleAutoSpeak = {},
                 onManageCardsClick = {},
                 onEditDeck = {},
                 onDeleteDeck = {},
@@ -204,7 +193,7 @@ class DeckItemCardTest {
             )
         }
 
-        composeTestRule.onNodeWithText("0 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("0 単語").assertDoesNotExist()
         composeTestRule.onNodeWithText("スヌーズ 3").assertDoesNotExist()
         composeTestRule.onNodeWithText("全 3 単語スヌーズ中").assertDoesNotExist()
         composeTestRule.onNodeWithText("すべてスヌーズ中 (3 枚)").assertDoesNotExist()
@@ -212,7 +201,7 @@ class DeckItemCardTest {
         composeTestRule.onNodeWithText(part.displayName).assertDoesNotExist()
 
         composeTestRule.onNodeWithContentDescription("Deck More Options").performClick()
-        composeTestRule.onNodeWithText("ランダム出題").assertDoesNotExist()
+        composeTestRule.onNodeWithText("デッキ全体からランダム出題").assertDoesNotExist()
     }
 
     @Test
@@ -235,8 +224,6 @@ class DeckItemCardTest {
             DeckItemCard(
                 item = item,
                 onPartClick = { _, idx -> clickedPartIndex = idx },
-                onToggleShuffle = {},
-                onToggleAutoSpeak = {},
                 onManageCardsClick = {},
                 onEditDeck = {},
                 onDeleteDeck = {},

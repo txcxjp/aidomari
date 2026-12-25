@@ -143,7 +143,7 @@ class StudyViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals("bookmark_sub-1", state.deck?.id)
-        assertEquals("苦手単語（ブックマーク）", state.deck?.name)
+        assertEquals("ブックマーク", state.deck?.name)
         assertEquals("c2", state.currentCard?.id)
         assertEquals(1, state.queueSize)
         assertEquals(1, state.totalInPart)
@@ -1351,7 +1351,7 @@ class StudyViewModelTest {
             val newDeck = Deck(
                 id = id,
                 subjectId = subjectId,
-                name = "苦手単語（ブックマーク）",
+                name = "ブックマーク",
                 splitSize = 50,
             )
             decks.add(newDeck)

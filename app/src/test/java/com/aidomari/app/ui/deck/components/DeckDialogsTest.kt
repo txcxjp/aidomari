@@ -123,7 +123,7 @@ class DeckDialogsTest {
         val deck = Deck(
             id = "bookmark_sub-1",
             subjectId = "sub-1",
-            name = "苦手単語（ブックマーク）",
+            name = "ブックマーク",
             splitSize = 50,
             studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
         )

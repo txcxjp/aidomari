@@ -1,7 +1,8 @@
 package com.aidomari.app.ui.deck.components
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,6 +47,7 @@ class PastDayDecksCardTest {
             name = "昨日のカード",
             autoContinue = true,
             shuffleMode = true,
+            autoSpeak = true,
         )
         val partYesterday0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 50, count = 50)
         val partYesterday1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 50, endIndex = 70, count = 20)
@@ -107,19 +109,22 @@ class PastDayDecksCardTest {
             )
         }
 
-        // Section header & card metadata (no parenthetical day badges)
+        // Section header & card metadata (no parenthetical day badges, no top chips/counts)
         composeTestRule.onNodeWithText("あの日のカード").assertExists()
         composeTestRule.onNodeWithText("昨日のカード").assertExists()
-        composeTestRule.onAllNodesWithText("70 枚")[0].assertExists()
         composeTestRule.onNodeWithText("7日前のカード").assertExists()
         composeTestRule.onNodeWithText("14日前のカード").assertExists()
         composeTestRule.onNodeWithText("21日前のカード").assertExists()
-        composeTestRule.onAllNodesWithText("5 枚")[0].assertExists()
-        composeTestRule.onNodeWithText("自動継続").assertExists()
-        composeTestRule.onNodeWithText("シャッフル").assertExists()
+        composeTestRule.onNodeWithText("70 枚").assertDoesNotExist()
+        composeTestRule.onNodeWithText("5 枚").assertDoesNotExist()
+        composeTestRule.onNodeWithText("自動継続").assertDoesNotExist()
+        composeTestRule.onNodeWithText("シャッフル").assertDoesNotExist()
+        composeTestRule.onNodeWithText("自動読み上げ").assertDoesNotExist()
         composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertDoesNotExist()
         composeTestRule.onNodeWithText("1日前").assertDoesNotExist()
         composeTestRule.onNodeWithText("8日前").assertDoesNotExist()
+        // Only deckYesterday has autoSpeak = true -> exactly 1 Auto-Speak ON icon
+        composeTestRule.onAllNodesWithContentDescription("Auto-Speak ON").assertCountEquals(1)
 
         // No part list, progress percentage, denominator, or completion badges
         composeTestRule.onNodeWithText("Part 1 (1〜50)").assertDoesNotExist()

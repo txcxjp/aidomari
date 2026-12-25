@@ -432,4 +432,30 @@ class WordsRepositoryImplTest {
         assertEquals(null, repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM))
         assertEquals(null, repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION))
     }
+
+    @Test
+    fun getOrCreateBookmarkDeck_createsBookmarkName_andRenamesLegacyDeck() = runBlocking {
+        val subjectNew = com.aidomari.app.domain.model.Subject(id = "sub-bm-new", name = "新規")
+        val subjectLegacy = com.aidomari.app.domain.model.Subject(id = "sub-bm-old", name = "既存")
+        repository.saveSubject(subjectNew)
+        repository.saveSubject(subjectLegacy)
+
+        val created = repository.getOrCreateBookmarkDeck(subjectNew.id)
+        assertEquals("bookmark_${subjectNew.id}", created.id)
+        assertEquals("ブックマーク", created.name)
+        assertEquals("ブックマーク", repository.getDeckById(created.id)?.name)
+
+        repository.saveDeck(
+            com.aidomari.app.domain.model.Deck(
+                id = "bookmark_${subjectLegacy.id}",
+                subjectId = subjectLegacy.id,
+                name = "苦手単語（ブックマーク）",
+                splitSize = 20,
+            ),
+        )
+        val migrated = repository.getOrCreateBookmarkDeck(subjectLegacy.id)
+        assertEquals("ブックマーク", migrated.name)
+        assertEquals(20, migrated.splitSize)
+        assertEquals("ブックマーク", repository.getDeckById(migrated.id)?.name)
+    }
 }

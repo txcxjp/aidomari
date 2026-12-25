@@ -141,9 +141,6 @@ fun DeckListScreen(
                 onPartClick(deckId, partIndex)
             }
         },
-        onToggleShuffle = { viewModel.toggleShuffle(it.id) },
-        onToggleAutoSpeak = { viewModel.toggleAutoSpeak(it.id) },
-        onToggleStudyDirection = { viewModel.toggleStudyDirection(it.id) },
         onEditDeck = { deckToEdit = it },
         onDeleteDeck = { deckToDelete = it },
         onManageCardsClick = onManageCardsClick,
@@ -266,8 +263,8 @@ fun DeckListScreen(
             totalCards = targetDeckUi.activeCardCount,
             learnedCardsCount = targetDeckUi.activeStudiedCardCount,
             initialCount = randomQuestionCount,
-            title = "「${targetDeckUi.deck.name}」のランダム出題",
-            description = "この単語帳のカード（${targetDeckUi.activeCardCount}枚）からランダムに出題します。出題する問題数を選択してください。",
+            title = "「${targetDeckUi.deck.name}」全体からランダム出題",
+            description = "この単語帳全体（${targetDeckUi.activeCardCount}枚）からランダムに出題します。出題する問題数を選択してください。",
             onDismissRequest = { deckForRandomStudy = null },
             onStartStudy = { count, onlyLearned ->
                 viewModel.setRandomQuestionCount(count)
@@ -302,8 +299,6 @@ fun DeckListContent(
     onSearchCardClick: (Card) -> Unit,
     onToggleBookmark: (Card) -> Unit,
     onPartClick: (deckId: String, partIndex: Int) -> Unit,
-    onToggleShuffle: (Deck) -> Unit,
-    onToggleAutoSpeak: (Deck) -> Unit,
     onEditDeck: (Deck) -> Unit,
     onDeleteDeck: (Deck) -> Unit,
     onManageCardsClick: (deckId: String) -> Unit,
@@ -314,7 +309,6 @@ fun DeckListContent(
     modifier: Modifier = Modifier,
     activeTotalCards: Int = totalCards,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onToggleStudyDirection: (Deck) -> Unit = {},
     onDeckRandomStudyClick: ((DeckWithPartsUiModel) -> Unit)? = null,
     onUnsnoozeCard: ((Card) -> Unit)? = null,
 ) {
@@ -510,9 +504,6 @@ fun DeckListContent(
                         DeckItemCard(
                             item = item,
                             onPartClick = onPartClick,
-                            onToggleShuffle = { onToggleShuffle(item.deck) },
-                            onToggleAutoSpeak = { onToggleAutoSpeak(item.deck) },
-                            onToggleStudyDirection = { onToggleStudyDirection(item.deck) },
                             onManageCardsClick = { onManageCardsClick(item.deck.id) },
                             onEditDeck = { onEditDeck(item.deck) },
                             onDeleteDeck = { onDeleteDeck(item.deck) },
@@ -551,8 +542,6 @@ private fun DeckListContentPreview() {
             onSearchCardClick = {},
             onToggleBookmark = {},
             onPartClick = { _, _ -> },
-            onToggleShuffle = {},
-            onToggleAutoSpeak = {},
             onEditDeck = {},
             onDeleteDeck = {},
             onManageCardsClick = {},
@@ -586,8 +575,6 @@ private fun DeckListContentEmptyPreview() {
             onSearchCardClick = {},
             onToggleBookmark = {},
             onPartClick = { _, _ -> },
-            onToggleShuffle = {},
-            onToggleAutoSpeak = {},
             onEditDeck = {},
             onDeleteDeck = {},
             onManageCardsClick = {},
