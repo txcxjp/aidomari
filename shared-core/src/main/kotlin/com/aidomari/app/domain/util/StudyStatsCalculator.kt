@@ -37,12 +37,14 @@ object StudyStatsCalculator {
             val correctAnswers = dayLogs.count { it.isCorrect }
 
             val cardsInDay = dayLogs.map { it.cardId }.distinct()
-            val learnedCards = cardsInDay.filter { cardId ->
+            val learnedCardSet = cardsInDay.filter { cardId ->
                 firstCorrectDateMap[cardId] == date
             }.toSet()
+            val learnedCardIds = cardsInDay.filter { it in learnedCardSet }
+            val reviewedCardIds = cardsInDay.filter { it !in learnedCardSet }
 
-            val learnedCount = learnedCards.size
-            val reviewedCount = (cardsInDay - learnedCards).size
+            val learnedCount = learnedCardIds.size
+            val reviewedCount = reviewedCardIds.size
 
             resultMap[date] = DailyStudyStats(
                 date = date,
@@ -50,6 +52,8 @@ object StudyStatsCalculator {
                 reviewedCount = reviewedCount,
                 totalAnswers = totalAnswers,
                 correctAnswers = correctAnswers,
+                learnedCardIds = learnedCardIds,
+                reviewedCardIds = reviewedCardIds,
             )
         }
 

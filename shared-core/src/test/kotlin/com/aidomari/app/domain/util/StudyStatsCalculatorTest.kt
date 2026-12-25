@@ -54,6 +54,8 @@ class StudyStatsCalculatorTest {
 
         assertEquals(1, day2Stats.learnedCount) // card-2 only
         assertEquals(1, day2Stats.reviewedCount) // card-1
+        assertEquals(listOf("card-2"), day2Stats.learnedCardIds)
+        assertEquals(listOf("card-1"), day2Stats.reviewedCardIds)
         assertEquals(2, day2Stats.totalAnswers)
         assertEquals(2, day2Stats.correctAnswers)
     }
@@ -72,6 +74,8 @@ class StudyStatsCalculatorTest {
 
         assertEquals(1, day1Stats.learnedCount)
         assertEquals(0, day1Stats.reviewedCount)
+        assertEquals(listOf("card-1"), day1Stats.learnedCardIds)
+        assertEquals(emptyList<String>(), day1Stats.reviewedCardIds)
         assertEquals(2, day1Stats.totalAnswers)
         assertEquals(1, day1Stats.correctAnswers)
         assertEquals(0.5f, day1Stats.accuracy)

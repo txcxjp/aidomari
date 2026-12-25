@@ -115,13 +115,90 @@ class CalendarViewModelTest {
         viewModel.nextMonth()
         assertEquals(YearMonth.of(2026, 12), viewModel.uiState.value.currentMonth)
     }
+
+    @Test
+    fun openWordList_populatesLearnedAndReviewedWordsSeparatelyAndHandlesDeletedCard() = runTest(testDispatcher) {
+        val nov1 = dateToMillis(2026, 11, 1, 10)
+        val nov2a = dateToMillis(2026, 11, 2, 9)
+        val nov2b = dateToMillis(2026, 11, 2, 10)
+        val nov2c = dateToMillis(2026, 11, 2, 11)
+        fakeRepository.setCards(
+            listOf(
+                Card(id = "c1", deckId = "d1", term = "apple", description = "りんご"),
+                Card(id = "c2", deckId = "d1", term = "banana", description = "バナナ"),
+            ),
+        )
+        fakeRepository.setLogs(
+            listOf(
+                CardStudyLog(id = "l1", cardId = "c1", isCorrect = true, studiedAt = nov1),
+                // Nov 2: c1 reviewed (1 wrong, 1 correct), c2 learned, c-deleted reviewed (card deleted later)
+                CardStudyLog(id = "l2", cardId = "c1", isCorrect = false, studiedAt = nov2a),
+                CardStudyLog(id = "l3", cardId = "c1", isCorrect = true, studiedAt = nov2b),
+                CardStudyLog(id = "l4", cardId = "c2", isCorrect = true, studiedAt = nov2b),
+                CardStudyLog(id = "l5", cardId = "c-deleted", isCorrect = false, studiedAt = nov2c),
+            ),
+        )
+
+        viewModel = CalendarViewModel(fakeRepository, zoneId)
+        advanceUntilIdle()
+
+        viewModel.selectDate(LocalDate.of(2026, 11, 2))
+        viewModel.openWordList(DailyWordListCategory.LEARNED)
+        advanceUntilIdle()
+
+        val learnedDialog = viewModel.uiState.value.wordListDialogState
+        assertNotNull(learnedDialog)
+        assertEquals(DailyWordListCategory.LEARNED, learnedDialog?.category)
+        assertEquals(1, learnedDialog?.words?.size)
+        assertEquals("banana", learnedDialog?.words?.first()?.term)
+        assertEquals(1, learnedDialog?.words?.first()?.answersCount)
+        assertEquals(1, learnedDialog?.words?.first()?.correctCount)
+
+        viewModel.openWordList(DailyWordListCategory.REVIEWED)
+        advanceUntilIdle()
+
+        val reviewedDialog = viewModel.uiState.value.wordListDialogState
+        assertNotNull(reviewedDialog)
+        assertEquals(DailyWordListCategory.REVIEWED, reviewedDialog?.category)
+        assertEquals(2, reviewedDialog?.words?.size)
+        assertEquals("apple", reviewedDialog?.words?.get(0)?.term)
+        assertEquals(2, reviewedDialog?.words?.get(0)?.answersCount)
+        assertEquals(1, reviewedDialog?.words?.get(0)?.correctCount)
+        assertEquals("削除済みのカード", reviewedDialog?.words?.get(1)?.term)
+        assertEquals(true, reviewedDialog?.words?.get(1)?.isDeleted)
+
+        viewModel.dismissWordListDialog()
+        assertNull(viewModel.uiState.value.wordListDialogState)
+    }
+
+    @Test
+    fun openWordList_doesNothingWhenCategoryCountIsZero() = runTest(testDispatcher) {
+        val nov1 = dateToMillis(2026, 11, 1, 10)
+        fakeRepository.setCards(listOf(Card(id = "c1", deckId = "d1", term = "apple", description = "りんご")))
+        fakeRepository.setLogs(listOf(CardStudyLog(id = "l1", cardId = "c1", isCorrect = true, studiedAt = nov1)))
+
+        viewModel = CalendarViewModel(fakeRepository, zoneId)
+        advanceUntilIdle()
+
+        viewModel.selectDate(LocalDate.of(2026, 11, 1))
+        viewModel.openWordList(DailyWordListCategory.REVIEWED)
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.wordListDialogState)
+    }
 }
 
 private class FakeCalendarRepository : WordsRepository {
     private val logsFlow = MutableStateFlow<List<CardStudyLog>>(emptyList())
+    private val cardsById = mutableMapOf<String, Card>()
 
     fun setLogs(logs: List<CardStudyLog>) {
         logsFlow.value = logs
+    }
+
+    fun setCards(cards: List<Card>) {
+        cardsById.clear()
+        cards.forEach { cardsById[it.id] = it }
     }
 
     override fun getAllStudyLogsFlow(): Flow<List<CardStudyLog>> = logsFlow
@@ -137,7 +214,7 @@ private class FakeCalendarRepository : WordsRepository {
     override suspend fun deleteDeck(deckId: String) {}
     override fun getCardsByDeck(deckId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
     override suspend fun getCardsByDeckSync(deckId: String): List<Card> = emptyList()
-    override suspend fun getCardById(cardId: String): Card? = null
+    override suspend fun getCardById(cardId: String): Card? = cardsById[cardId]
     override suspend fun saveCard(card: Card) {}
     override suspend fun saveCards(cards: List<Card>) {}
     override suspend fun deleteCard(cardId: String) {}
