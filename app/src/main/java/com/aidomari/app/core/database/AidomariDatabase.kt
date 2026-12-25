@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -174,117 +174,154 @@ abstract class AidomariDatabase : RoomDatabase() {
 
         val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                val addedBookmarkedDir = ensureColumnExists(
-                    db = db,
-                    tableName = "cards",
-                    columnName = "bookmarked_direction",
-                    alterSql = "ALTER TABLE cards ADD COLUMN bookmarked_direction TEXT",
-                )
-                if (addedBookmarkedDir) {
-                    db.execSQL(
-                        """
-                        UPDATE cards
-                        SET bookmarked_direction = COALESCE(
-                            (
-                                SELECT CASE
-                                    WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
-                                    ELSE 'TERM_TO_DESCRIPTION'
-                                END
-                                FROM decks
-                                WHERE decks.id = cards.deck_id
-                            ),
-                            'TERM_TO_DESCRIPTION'
-                        )
-                        WHERE is_bookmarked = 1 AND bookmarked_direction IS NULL
-                        """.trimIndent(),
-                    )
-                }
-
-                val addedLogDir = ensureColumnExists(
-                    db = db,
-                    tableName = "card_study_logs",
-                    columnName = "study_direction",
-                    alterSql = "ALTER TABLE card_study_logs ADD COLUMN study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION'",
-                )
-                if (addedLogDir) {
-                    db.execSQL(
-                        """
-                        UPDATE card_study_logs
-                        SET study_direction = COALESCE(
-                            (
-                                SELECT CASE
-                                    WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
-                                    ELSE 'TERM_TO_DESCRIPTION'
-                                END
-                                FROM cards
-                                INNER JOIN decks ON cards.deck_id = decks.id
-                                WHERE cards.id = card_study_logs.card_id
-                            ),
-                            'TERM_TO_DESCRIPTION'
-                        )
-                        """.trimIndent(),
-                    )
-                }
-
-                if (!hasColumn(db, "study_sessions", "study_direction")) {
-                    db.execSQL(
-                        """
-                        CREATE TABLE IF NOT EXISTS `study_sessions_new` (
-                            `deck_id` TEXT NOT NULL,
-                            `part_index` INTEGER NOT NULL,
-                            `current_card_index` INTEGER NOT NULL,
-                            `queue_card_ids_json` TEXT NOT NULL,
-                            `retry_card_ids_json` TEXT NOT NULL,
-                            `is_completed` INTEGER NOT NULL,
-                            `last_studied_at` INTEGER NOT NULL,
-                            `completed_part_indices_json` TEXT NOT NULL,
-                            `study_direction` TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
-                            PRIMARY KEY(`deck_id`, `study_direction`),
-                            FOREIGN KEY(`deck_id`) REFERENCES `decks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
-                        )
-                        """.trimIndent(),
-                    )
-                    db.execSQL(
-                        """
-                        INSERT OR REPLACE INTO `study_sessions_new` (
-                            `deck_id`,
-                            `part_index`,
-                            `current_card_index`,
-                            `queue_card_ids_json`,
-                            `retry_card_ids_json`,
-                            `is_completed`,
-                            `last_studied_at`,
-                            `completed_part_indices_json`,
-                            `study_direction`
-                        )
-                        SELECT
-                            s.deck_id,
-                            s.part_index,
-                            s.current_card_index,
-                            s.queue_card_ids_json,
-                            s.retry_card_ids_json,
-                            s.is_completed,
-                            s.last_studied_at,
-                            s.completed_part_indices_json,
-                            CASE
-                                WHEN s.deck_id LIKE 'bookmark_%' OR s.deck_id LIKE 'past_%' OR s.deck_id LIKE 'random_%'
-                                    THEN 'TERM_TO_DESCRIPTION'
-                                WHEN EXISTS (SELECT 1 FROM decks d WHERE d.id = s.deck_id AND d.reverse_mode = 1)
-                                    THEN 'DESCRIPTION_TO_TERM'
-                                ELSE 'TERM_TO_DESCRIPTION'
-                            END
-                        FROM study_sessions s
-                        """.trimIndent(),
-                    )
-                    db.execSQL("DROP TABLE `study_sessions`")
-                    db.execSQL("ALTER TABLE `study_sessions_new` RENAME TO `study_sessions`")
-                }
+                ensureDirectionColumnsAndDualSessions(db)
             }
         }
 
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // Recover pre-rebase #134 databases created at v15 without direction columns.
+                ensureSourceArticleUpgradeColumns(db)
+                ensureSugorokuLastCelebratedColumn(db)
+                ensureDirectionColumnsAndDualSessions(db)
                 ensureStudySessionCarryOverColumns(db)
+            }
+        }
+
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureSourceArticleUpgradeColumns(db)
+                ensureSugorokuLastCelebratedColumn(db)
+                ensureDirectionColumnsAndDualSessions(db)
+                ensureStudySessionCarryOverColumns(db)
+            }
+        }
+
+        private fun ensureDirectionColumnsAndDualSessions(db: SupportSQLiteDatabase) {
+            val addedBookmarkedDir = ensureColumnExists(
+                db = db,
+                tableName = "cards",
+                columnName = "bookmarked_direction",
+                alterSql = "ALTER TABLE cards ADD COLUMN bookmarked_direction TEXT",
+            )
+            if (addedBookmarkedDir) {
+                db.execSQL(
+                    """
+                    UPDATE cards
+                    SET bookmarked_direction = COALESCE(
+                        (
+                            SELECT CASE
+                                WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                ELSE 'TERM_TO_DESCRIPTION'
+                            END
+                            FROM decks
+                            WHERE decks.id = cards.deck_id
+                        ),
+                        'TERM_TO_DESCRIPTION'
+                    )
+                    WHERE is_bookmarked = 1 AND bookmarked_direction IS NULL
+                    """.trimIndent(),
+                )
+            }
+
+            val addedLogDir = ensureColumnExists(
+                db = db,
+                tableName = "card_study_logs",
+                columnName = "study_direction",
+                alterSql = "ALTER TABLE card_study_logs ADD COLUMN study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION'",
+            )
+            if (addedLogDir) {
+                db.execSQL(
+                    """
+                    UPDATE card_study_logs
+                    SET study_direction = COALESCE(
+                        (
+                            SELECT CASE
+                                WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                ELSE 'TERM_TO_DESCRIPTION'
+                            END
+                            FROM cards
+                            INNER JOIN decks ON cards.deck_id = decks.id
+                            WHERE cards.id = card_study_logs.card_id
+                        ),
+                        'TERM_TO_DESCRIPTION'
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            if (!hasColumn(db, "study_sessions", "study_direction")) {
+                val hasRetryRound = hasColumn(db, "study_sessions", "is_retry_round")
+                val hasCarriedOver = hasColumn(db, "study_sessions", "carried_over_card_ids_json")
+                val extraCreateCols = buildString {
+                    if (hasRetryRound) {
+                        append(",\n                        `is_retry_round` INTEGER NOT NULL DEFAULT 0")
+                    }
+                    if (hasCarriedOver) {
+                        append(",\n                        `carried_over_card_ids_json` TEXT NOT NULL DEFAULT '[]'")
+                    }
+                }
+                val extraInsertCols = buildString {
+                    if (hasRetryRound) append(",\n                        `is_retry_round`")
+                    if (hasCarriedOver) append(",\n                        `carried_over_card_ids_json`")
+                }
+                val extraSelectCols = buildString {
+                    if (hasRetryRound) append(",\n                        s.is_retry_round")
+                    if (hasCarriedOver) append(",\n                        s.carried_over_card_ids_json")
+                }
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_sessions_new` (
+                        `deck_id` TEXT NOT NULL,
+                        `part_index` INTEGER NOT NULL,
+                        `current_card_index` INTEGER NOT NULL,
+                        `queue_card_ids_json` TEXT NOT NULL,
+                        `retry_card_ids_json` TEXT NOT NULL,
+                        `is_completed` INTEGER NOT NULL,
+                        `last_studied_at` INTEGER NOT NULL,
+                        `completed_part_indices_json` TEXT NOT NULL,
+                        `study_direction` TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION'$extraCreateCols,
+                        PRIMARY KEY(`deck_id`, `study_direction`),
+                        FOREIGN KEY(`deck_id`) REFERENCES `decks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO `study_sessions_new` (
+                        `deck_id`,
+                        `part_index`,
+                        `current_card_index`,
+                        `queue_card_ids_json`,
+                        `retry_card_ids_json`,
+                        `is_completed`,
+                        `last_studied_at`,
+                        `completed_part_indices_json`,
+                        `study_direction`$extraInsertCols
+                    )
+                    SELECT
+                        s.deck_id,
+                        s.part_index,
+                        s.current_card_index,
+                        s.queue_card_ids_json,
+                        s.retry_card_ids_json,
+                        s.is_completed,
+                        s.last_studied_at,
+                        s.completed_part_indices_json,
+                        CASE
+                            WHEN s.deck_id LIKE 'bookmark_%' OR s.deck_id LIKE 'past_%' OR s.deck_id LIKE 'random_%'
+                                THEN 'TERM_TO_DESCRIPTION'
+                            WHEN EXISTS (SELECT 1 FROM decks d WHERE d.id = s.deck_id AND d.reverse_mode = 1)
+                                THEN 'DESCRIPTION_TO_TERM'
+                            ELSE 'TERM_TO_DESCRIPTION'
+                        END$extraSelectCols
+                    FROM study_sessions s
+                    WHERE EXISTS (SELECT 1 FROM decks d WHERE d.id = s.deck_id)
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `study_sessions`")
+                db.execSQL("ALTER TABLE `study_sessions_new` RENAME TO `study_sessions`")
             }
         }
 
@@ -396,6 +433,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_14_15,
                     MIGRATION_15_16,
+                    MIGRATION_16_17,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

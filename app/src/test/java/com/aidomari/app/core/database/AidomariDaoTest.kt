@@ -803,6 +803,7 @@ class AidomariDaoTest {
                 AidomariDatabase.MIGRATION_13_14,
                 AidomariDatabase.MIGRATION_14_15,
                 AidomariDatabase.MIGRATION_15_16,
+                AidomariDatabase.MIGRATION_16_17,
             )
             .build()
     }
@@ -1016,5 +1017,44 @@ class AidomariDaoTest {
         assertEquals(listOf("l2"), dao.getLatestLogsForDeckSync("deck-dir").map { it.id })
         assertEquals(listOf("c2"), dao.getCardsWithLatestStudyTimeByDeckSync("deck-dir").map { it.card.id })
         assertEquals(listOf("c2"), dao.getCardsWithLatestStudyTimeBySubjectSync("sub-dir").map { it.card.id })
+    }
+
+    @Test
+    fun upgradeFromPreRebaseIssue134V15WithoutDirections_toV17_recoversDirectionsAndPreservesCarryOver() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "upgrade_prerebase_v15_to_v17.db"
+        val upgraded = openRealMigrationDb(context, dbName, initialVersion = 15) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
+            db.execSQL("ALTER TABLE study_sessions ADD COLUMN is_retry_round INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE study_sessions ADD COLUMN carried_over_card_ids_json TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("INSERT INTO subjects VALUES ('sub-1', '人文学概論', 'ja-JP', 0, 1000, 0, 'INDIGO')")
+            db.execSQL("INSERT INTO decks VALUES ('deck-rev', 'sub-1', '人文学概論 本文文字起こし', 7, 1, 0, 1, 0, 1.0, 0, 1000)")
+            db.execSQL("INSERT INTO decks VALUES ('past_yesterday_sub-1', 'sub-1', '昨日のカード', 50, 1, 0, 1, 0, 1.0, 0, 1000)")
+            db.execSQL("INSERT INTO cards VALUES ('c1', 'deck-rev', '語1', '説明1', '', '', 1, 0, 1000, NULL, 0)")
+            db.execSQL("INSERT INTO card_study_logs VALUES ('l1', 'c1', 0, 1500)")
+            db.execSQL(
+                "INSERT INTO study_sessions VALUES ('deck-rev', 10, 3, '[\"c1\"]', '[\"c1\"]', 0, 1700, '[0,1]', 1, '[\"c1\"]')",
+            )
+            db.execSQL(
+                "INSERT INTO study_sessions VALUES ('past_yesterday_sub-1', 0, 1, '[\"c1\"]', '[]', 0, 1800, '[]', 0, '[]')",
+            )
+        }
+        try {
+            val dao = upgraded.aidomariDao()
+            assertEquals("DESCRIPTION_TO_TERM", dao.getCardById("c1")?.bookmarkedDirection)
+            assertEquals("DESCRIPTION_TO_TERM", dao.getAllStudyLogsSync().single().studyDirection)
+
+            val revSession = dao.getSession("deck-rev", "DESCRIPTION_TO_TERM")!!
+            assertTrue(revSession.isRetryRound)
+            assertEquals("[\"c1\"]", revSession.carriedOverCardIdsJson)
+            assertEquals(10, revSession.partIndex)
+
+            val pastSession = dao.getSession("past_yesterday_sub-1", "TERM_TO_DESCRIPTION")!!
+            assertFalse(pastSession.isRetryRound)
+            assertEquals("[]", pastSession.carriedOverCardIdsJson)
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(dbName).delete()
+        }
     }
 }
