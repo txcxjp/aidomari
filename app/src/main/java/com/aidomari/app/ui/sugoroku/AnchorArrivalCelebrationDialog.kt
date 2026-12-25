@@ -30,7 +30,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,6 +58,7 @@ import com.aidomari.app.domain.model.Act1TravelRoute
 import com.aidomari.app.domain.model.HokkaidoAct1Route
 import com.aidomari.app.domain.model.SugorokuNode
 import com.aidomari.app.domain.model.SugorokuNodeType
+import com.aidomari.app.ui.components.AidomariLinearProgressIndicator
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -247,7 +247,7 @@ fun AnchorArrivalCelebrationDialog(
                             )
                         }
 
-                        LinearProgressIndicator(
+                        AidomariLinearProgressIndicator(
                             progress = { (currentStep.toFloat() / totalNodes).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
