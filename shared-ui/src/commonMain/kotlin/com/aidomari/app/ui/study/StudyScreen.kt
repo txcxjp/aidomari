@@ -51,7 +51,7 @@ import com.aidomari.app.ui.study.components.CardFaceFront
 import com.aidomari.app.ui.study.components.CardSwipeDirection
 import com.aidomari.app.ui.study.components.FlippableCard
 import com.aidomari.app.ui.study.components.FlippableCardState
-import com.aidomari.app.ui.study.components.KeywordBottomSheet
+import com.aidomari.app.ui.study.components.KeywordDetailDialog
 import com.aidomari.app.ui.study.components.StudyCompletionDialog
 import com.aidomari.app.ui.study.components.StudyProgressBar
 import com.aidomari.app.ui.study.components.StudySearchDialog
@@ -226,7 +226,7 @@ fun StudyScreen(
     }
 
     if (bottomSheetCard != null) {
-        KeywordBottomSheet(
+        KeywordDetailDialog(
             initialCard = bottomSheetCard,
             allSubjectCards = uiState.subjectCards,
             onDismissRequest = { bottomSheetCard = null },
