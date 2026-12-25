@@ -1,10 +1,12 @@
 package com.aidomari.app.ui.calendar
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.Deck
@@ -135,13 +137,81 @@ class CalendarScreenTest {
         composeTestRule.onNodeWithTag("CalendarBackButton").performClick()
         assertTrue(backClicked)
     }
+
+    @Test
+    fun calendarScreen_clickLearnedAndReviewedMetrics_opensWordListDialog() {
+        val nov7 = dateToMillis(2026, 11, 7, 10)
+        val nov8 = dateToMillis(2026, 11, 8, 10)
+        fakeRepository.setCards(
+            listOf(
+                Card(id = "c1", deckId = "d1", term = "Ainu", description = "アイヌ語由来"),
+                Card(id = "c2", deckId = "d1", term = "Tomari", description = "泊地・港"),
+            ),
+        )
+        fakeRepository.setLogs(
+            listOf(
+                CardStudyLog(id = "l1", cardId = "c1", isCorrect = true, studiedAt = nov7),
+                CardStudyLog(id = "l2", cardId = "c1", isCorrect = true, studiedAt = nov8),
+                CardStudyLog(id = "l3", cardId = "c2", isCorrect = true, studiedAt = nov8),
+            ),
+        )
+
+        viewModel.setMonth(YearMonth.of(2026, 11))
+
+        composeTestRule.setContent {
+            CalendarScreen(
+                viewModel = viewModel,
+                onBackClick = {},
+            )
+        }
+
+        val nov7Date = LocalDate.of(2026, 11, 7)
+        composeTestRule.onNodeWithTag("CalendarDay_$nov7Date").performClick()
+        composeTestRule.waitForIdle()
+        // Nov 7 has 0 reviewed words so ReviewedMetricItem should not be clickable
+        composeTestRule.onNodeWithTag("ReviewedMetricItem").performScrollTo().assertHasNoClickAction()
+
+        val nov8Date = LocalDate.of(2026, 11, 8)
+        composeTestRule.onNodeWithTag("CalendarDay_$nov8Date").performClick()
+        composeTestRule.waitForIdle()
+
+        // Tap "新しく覚えた"
+        composeTestRule.onNodeWithTag("LearnedMetricItem").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("DailyWordListDialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("11月8日 新しく覚えた単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tomari").assertIsDisplayed()
+        composeTestRule.onNodeWithText("泊地・港").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Ainu").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("CloseDailyWordListButton").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("DailyWordListDialog").assertDoesNotExist()
+
+        // Tap "復習した"
+        composeTestRule.onNodeWithTag("ReviewedMetricItem").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("DailyWordListDialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("11月8日 復習した単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Ainu").assertIsDisplayed()
+        composeTestRule.onNodeWithText("アイヌ語由来").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tomari").assertDoesNotExist()
+    }
 }
 
 private class FakeCalendarScreenRepository : WordsRepository {
     private val logsFlow = MutableStateFlow<List<CardStudyLog>>(emptyList())
+    private val cardsById = mutableMapOf<String, Card>()
 
     fun setLogs(logs: List<CardStudyLog>) {
         logsFlow.value = logs
+    }
+
+    fun setCards(cards: List<Card>) {
+        cardsById.clear()
+        cards.forEach { cardsById[it.id] = it }
     }
 
     override fun getAllStudyLogsFlow(): Flow<List<CardStudyLog>> = logsFlow
@@ -157,7 +227,7 @@ private class FakeCalendarScreenRepository : WordsRepository {
     override suspend fun deleteDeck(deckId: String) {}
     override fun getCardsByDeck(deckId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
     override suspend fun getCardsByDeckSync(deckId: String): List<Card> = emptyList()
-    override suspend fun getCardById(cardId: String): Card? = null
+    override suspend fun getCardById(cardId: String): Card? = cardsById[cardId]
     override suspend fun saveCard(card: Card) {}
     override suspend fun saveCards(cards: List<Card>) {}
     override suspend fun deleteCard(cardId: String) {}

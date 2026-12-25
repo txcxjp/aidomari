@@ -8,6 +8,8 @@ data class DailyStudyStats(
     val reviewedCount: Int,
     val totalAnswers: Int,
     val correctAnswers: Int,
+    val learnedCardIds: List<String> = emptyList(),
+    val reviewedCardIds: List<String> = emptyList(),
 ) {
     val accuracy: Float
         get() = if (totalAnswers > 0) correctAnswers.toFloat() / totalAnswers else 0f
