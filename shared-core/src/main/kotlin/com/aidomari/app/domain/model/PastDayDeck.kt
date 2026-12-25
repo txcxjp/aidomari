@@ -36,9 +36,17 @@ enum class PastDayDeckType(
     }
 }
 
+data class PastDayCardEntry(
+    val card: Card,
+    val studyDirection: StudyDirection,
+)
+
 data class PastDayGroup(
     val type: PastDayDeckType,
     val targetDate: LocalDate,
     val daysAgo: Long,
     val cards: List<Card>,
+    val entries: List<PastDayCardEntry> = cards.map {
+        PastDayCardEntry(card = it, studyDirection = StudyDirection.TERM_TO_DESCRIPTION)
+    },
 )

@@ -207,10 +207,17 @@ class DeckMasteryProgressTest {
             cardsList.removeIf { it.id == cardId }
         }
 
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             val idx = cardsList.indexOfFirst { it.id == cardId }
             if (idx != -1) {
-                cardsList[idx] = cardsList[idx].copy(isBookmarked = isBookmarked)
+                cardsList[idx] = cardsList[idx].copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = if (isBookmarked) bookmarkedDirection else null,
+                )
             }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
@@ -219,12 +226,21 @@ class DeckMasteryProgressTest {
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cardsList
 
-        override suspend fun getSession(deckId: String): StudySession? = sessionsMap[deckId]
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = MutableStateFlow(sessionsMap[deckId])
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? = sessionsMap[deckId]
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> = MutableStateFlow(sessionsMap[deckId])
         override suspend fun saveSession(session: StudySession) {
             sessionsMap[session.deckId] = session
         }
-        override suspend fun deleteSession(deckId: String) {
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             sessionsMap.remove(deckId)
         }
     }

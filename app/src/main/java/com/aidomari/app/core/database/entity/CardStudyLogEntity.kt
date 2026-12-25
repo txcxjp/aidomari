@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.aidomari.app.domain.model.StudyDirection
 import java.util.UUID
 
 @Entity(
@@ -31,4 +32,6 @@ data class CardStudyLogEntity(
     val isCorrect: Boolean,
     @ColumnInfo(name = "studied_at")
     val studiedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "study_direction", defaultValue = "TERM_TO_DESCRIPTION")
+    val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
 )

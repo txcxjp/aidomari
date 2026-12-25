@@ -2,8 +2,10 @@ package com.aidomari.app.domain.util
 
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
+import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
+import com.aidomari.app.domain.model.StudyDirection
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -11,8 +13,13 @@ import java.time.temporal.ChronoUnit
 
 object PastDayDecksCalculator {
 
+    private data class StudyHistoryKey(
+        val cardId: String,
+        val studyDirection: StudyDirection,
+    )
+
     private data class CardPastDayCandidate(
-        val card: Card,
+        val entry: PastDayCardEntry,
         val maxStudiedAt: Long,
         val latestDate: LocalDate,
         val correctOnDay: Int,
@@ -35,7 +42,10 @@ object PastDayDecksCalculator {
         val timeCmp = b.maxStudiedAt.compareTo(a.maxStudiedAt)
         if (timeCmp != 0) return@Comparator timeCmp
 
-        a.card.id.compareTo(b.card.id)
+        val idCmp = a.entry.card.id.compareTo(b.entry.card.id)
+        if (idCmp != 0) return@Comparator idCmp
+
+        a.entry.studyDirection.ordinal.compareTo(b.entry.studyDirection.ordinal)
     }
 
     fun startOfTodayEpochMillis(
@@ -52,6 +62,33 @@ object PastDayDecksCalculator {
         return Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate() == today
     }
 
+    fun calculateFromLogs(
+        cards: List<Card>,
+        studyLogsBeforeToday: List<CardStudyLog>,
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Map<PastDayDeckType, PastDayGroup> {
+        if (cards.isEmpty() || studyLogsBeforeToday.isEmpty()) return emptyMap()
+        val cardsById = cards.associateBy { it.id }
+        val entriesWithLatestStudy = studyLogsBeforeToday
+            .mapNotNull { log ->
+                val card = cardsById[log.cardId] ?: return@mapNotNull null
+                StudyHistoryKey(card.id, log.studyDirection) to (card to log.studiedAt)
+            }
+            .groupBy({ it.first }, { it.second })
+            .map { (key, pairs) ->
+                val card = pairs.first().first
+                val maxStudiedAt = pairs.maxOf { it.second }
+                PastDayCardEntry(card = card, studyDirection = key.studyDirection) to maxStudiedAt
+            }
+        return calculateByDirection(
+            entriesWithLatestStudy = entriesWithLatestStudy,
+            today = today,
+            zoneId = zoneId,
+            studyLogsBeforeToday = studyLogsBeforeToday,
+        )
+    }
+
     fun calculate(
         cardsWithLatestStudy: List<Pair<Card, Long>>,
         today: LocalDate = LocalDate.now(),
@@ -59,22 +96,42 @@ object PastDayDecksCalculator {
         studyLogsBeforeToday: List<CardStudyLog> = emptyList(),
     ): Map<PastDayDeckType, PastDayGroup> {
         if (cardsWithLatestStudy.isEmpty()) return emptyMap()
+        val entries = cardsWithLatestStudy.map { (card, studiedAt) ->
+            PastDayCardEntry(card = card, studyDirection = StudyDirection.TERM_TO_DESCRIPTION) to studiedAt
+        }
+        return calculateByDirection(
+            entriesWithLatestStudy = entries,
+            today = today,
+            zoneId = zoneId,
+            studyLogsBeforeToday = studyLogsBeforeToday,
+        )
+    }
 
-        val logsByCardAndDate = studyLogsBeforeToday
-            .groupBy { it.cardId }
+    fun calculateByDirection(
+        entriesWithLatestStudy: List<Pair<PastDayCardEntry, Long>>,
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        studyLogsBeforeToday: List<CardStudyLog> = emptyList(),
+    ): Map<PastDayDeckType, PastDayGroup> {
+        if (entriesWithLatestStudy.isEmpty()) return emptyMap()
+
+        val logsByKeyAndDate = studyLogsBeforeToday
+            .groupBy { StudyHistoryKey(it.cardId, it.studyDirection) }
             .mapValues { (_, logs) ->
                 logs.groupBy { log ->
                     Instant.ofEpochMilli(log.studiedAt).atZone(zoneId).toLocalDate()
                 }
             }
 
-        // カードごとの最新学習日時（当日0時より前）を端末タイムゾーンの日付に変換し、その日の正答率を集計する
-        val candidatesByDate: Map<LocalDate, List<CardPastDayCandidate>> = cardsWithLatestStudy
-            .map { (card, maxStudiedAt) ->
+        // (カード, 出題向き) ごとの最新学習日時（当日0時より前）を端末タイムゾーンの日付に変換し、その日の正答率を集計する
+        val candidatesByDate: Map<LocalDate, List<CardPastDayCandidate>> = entriesWithLatestStudy
+            .map { (entry, maxStudiedAt) ->
                 val latestDate = Instant.ofEpochMilli(maxStudiedAt).atZone(zoneId).toLocalDate()
-                val logsOnDay = logsByCardAndDate[card.id]?.get(latestDate).orEmpty()
+                val logsOnDay = logsByKeyAndDate[StudyHistoryKey(entry.card.id, entry.studyDirection)]
+                    ?.get(latestDate)
+                    .orEmpty()
                 CardPastDayCandidate(
-                    card = card,
+                    entry = entry,
                     maxStudiedAt = maxStudiedAt,
                     latestDate = latestDate,
                     correctOnDay = logsOnDay.count { it.isCorrect },
@@ -133,11 +190,13 @@ object PastDayDecksCalculator {
 
         if (monthEntry != null) {
             val days = ChronoUnit.DAYS.between(monthEntry.key, today)
+            val sortedEntries = monthEntry.value.sortedWith(candidateComparator).map { it.entry }
             result[PastDayDeckType.MONTH] = PastDayGroup(
                 type = PastDayDeckType.MONTH,
                 targetDate = monthEntry.key,
                 daysAgo = days,
-                cards = monthEntry.value.sortedWith(candidateComparator).map { it.card },
+                cards = sortedEntries.map { it.card },
+                entries = sortedEntries,
             )
         }
 
@@ -158,11 +217,13 @@ object PastDayDecksCalculator {
         if (candidates.isEmpty()) return
 
         val newestDate = candidates.maxOf { it.latestDate }
+        val sortedEntries = candidates.sortedWith(candidateComparator).map { it.entry }
         result[type] = PastDayGroup(
             type = type,
             targetDate = newestDate,
             daysAgo = ChronoUnit.DAYS.between(newestDate, today),
-            cards = candidates.sortedWith(candidateComparator).map { it.card },
+            cards = sortedEntries.map { it.card },
+            entries = sortedEntries,
         )
     }
 }

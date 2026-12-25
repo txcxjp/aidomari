@@ -262,14 +262,27 @@ class SugorokuMapViewModelTest {
         override suspend fun saveCard(card: Card) {}
         override suspend fun saveCards(cards: List<Card>) {}
         override suspend fun deleteCard(cardId: String) {}
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {}
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {}
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = emptyFlow()
         override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> = emptyList()
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = emptyList()
-        override suspend fun getSession(deckId: String) = null
-        override fun getSessionFlow(deckId: String) = emptyFlow<Nothing?>()
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ) = null
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ) = emptyFlow<Nothing?>()
         override suspend fun saveSession(session: com.aidomari.app.domain.model.StudySession) {}
-        override suspend fun deleteSession(deckId: String) {}
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {}
     }
 }

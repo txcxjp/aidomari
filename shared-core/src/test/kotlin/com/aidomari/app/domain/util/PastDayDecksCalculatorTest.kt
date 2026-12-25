@@ -326,4 +326,82 @@ class PastDayDecksCalculatorTest {
         assertFalse(PastDayDecksCalculator.isSameLocalDay(startOfToday - 1L, today = today, zoneId = zoneId))
         assertFalse(PastDayDecksCalculator.isSameLocalDay(0L, today = today, zoneId = zoneId))
     }
+
+    @Test
+    fun calculateFromLogs_treatsCardAndDirectionPairsIndependently() {
+        val yesterday = today.minusDays(1)
+        val day8 = today.minusDays(8)
+        val cardBoth = createCard("c-both")
+        val cardSplitBucket = createCard("c-split")
+
+        val logs = listOf(
+            // c-both studied yesterday in BOTH directions: DESC is 0/2 (0%), TERM is 1/1 (100%)
+            CardStudyLog(
+                "l1",
+                cardBoth.id,
+                false,
+                epochMillisFor(yesterday, 9),
+                com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+            CardStudyLog(
+                "l2",
+                cardBoth.id,
+                false,
+                epochMillisFor(yesterday, 10),
+                com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+            CardStudyLog(
+                "l3",
+                cardBoth.id,
+                true,
+                epochMillisFor(yesterday, 11),
+                com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+            // c-split studied in TERM 8 days ago (WEEK) and in DESC 1 day ago (YESTERDAY)
+            CardStudyLog(
+                "l4",
+                cardSplitBucket.id,
+                true,
+                epochMillisFor(day8, 12),
+                com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+            CardStudyLog(
+                "l5",
+                cardSplitBucket.id,
+                true,
+                epochMillisFor(yesterday, 12),
+                com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+        )
+
+        val result = PastDayDecksCalculator.calculateFromLogs(
+            cards = listOf(cardBoth, cardSplitBucket),
+            studyLogsBeforeToday = logs,
+            today = today,
+            zoneId = zoneId,
+        )
+
+        val yesterdayEntries = result[PastDayDeckType.YESTERDAY]?.entries.orEmpty()
+        assertEquals(3, yesterdayEntries.size)
+        // Lowest accuracy first: c-both DESC (0%) comes first, then 100% items by timestamp DESC
+        assertEquals(
+            cardBoth.id to com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            yesterdayEntries[0].card.id to yesterdayEntries[0].studyDirection,
+        )
+        assertEquals(
+            cardSplitBucket.id to com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            yesterdayEntries[1].card.id to yesterdayEntries[1].studyDirection,
+        )
+        assertEquals(
+            cardBoth.id to com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            yesterdayEntries[2].card.id to yesterdayEntries[2].studyDirection,
+        )
+
+        val weekEntries = result[PastDayDeckType.WEEK]?.entries.orEmpty()
+        assertEquals(1, weekEntries.size)
+        assertEquals(
+            cardSplitBucket.id to com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            weekEntries[0].card.id to weekEntries[0].studyDirection,
+        )
+    }
 }

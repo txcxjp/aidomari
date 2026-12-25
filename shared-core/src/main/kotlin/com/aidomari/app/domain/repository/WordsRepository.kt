@@ -4,8 +4,10 @@ import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
+import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.SugorokuProgress
@@ -87,7 +89,11 @@ interface WordsRepository {
     suspend fun saveCard(card: Card)
     suspend fun saveCards(cards: List<Card>)
     suspend fun deleteCard(cardId: String)
-    suspend fun setBookmark(cardId: String, isBookmarked: Boolean)
+    suspend fun setBookmark(
+        cardId: String,
+        isBookmarked: Boolean,
+        bookmarkedDirection: StudyDirection? = null,
+    )
     suspend fun snoozeCard(cardId: String): Card? = null
     suspend fun unsnoozeCard(cardId: String): Card? = null
     fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>>
@@ -103,22 +109,42 @@ interface WordsRepository {
     suspend fun getLearnedCardsByDeckSync(deckId: String): List<Card> = emptyList()
     fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> = emptyFlow()
     suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> = emptyList()
+    suspend fun getPastDayEntriesSync(subjectId: String, type: PastDayDeckType): List<PastDayCardEntry> =
+        getCardsForPastDayDeckSync(subjectId, type).map {
+            PastDayCardEntry(card = it, studyDirection = StudyDirection.TERM_TO_DESCRIPTION)
+        }
     fun getPastDayDecksFlow(subjectId: String): Flow<List<Deck>> = flowOf(emptyList())
     suspend fun getRandomCard(bookmarkOnly: Boolean = false): Card? = null
     suspend fun getRandomCardOverDaysAgo(cutoffTimestamp: Long): Card? = null
     suspend fun getOldestStudiedCard(): Card? = null
 
     // Session (続きから再開)
-    suspend fun getSession(deckId: String): StudySession?
-    fun getSessionFlow(deckId: String): Flow<StudySession?>
+    suspend fun getSession(
+        deckId: String,
+        studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+    ): StudySession?
+    fun getSessionFlow(
+        deckId: String,
+        studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+    ): Flow<StudySession?>
     fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> = flowOf(emptyList())
     suspend fun saveSession(session: StudySession)
-    suspend fun deleteSession(deckId: String)
+    suspend fun deleteSession(deckId: String, studyDirection: StudyDirection? = null)
 
     // StudyLog (出題履歴・実績)
-    suspend fun recordStudyLog(cardId: String, isCorrect: Boolean): CardStudyLog =
-        CardStudyLog(id = UUID.randomUUID().toString(), cardId = cardId, isCorrect = isCorrect)
+    suspend fun recordStudyLog(
+        cardId: String,
+        isCorrect: Boolean,
+        studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+    ): CardStudyLog = CardStudyLog(
+        id = UUID.randomUUID().toString(),
+        cardId = cardId,
+        isCorrect = isCorrect,
+        studyDirection = studyDirection,
+    )
     suspend fun getRecentLogsForCard(cardId: String, limit: Int = 10): List<CardStudyLog> = emptyList()
+    suspend fun getLatestLogForCard(cardId: String, studyDirection: StudyDirection): CardStudyLog? =
+        getRecentLogsForCard(cardId, limit = 50).firstOrNull { it.studyDirection == studyDirection }
     fun getLogsForCardFlow(cardId: String): Flow<List<CardStudyLog>> = emptyFlow()
     fun getLatestLogsForDeck(deckId: String): Flow<List<CardStudyLog>> = emptyFlow()
     suspend fun getLatestLogsForDeckSync(deckId: String): List<CardStudyLog> = emptyList()
@@ -165,7 +191,12 @@ interface WordsRepository {
             decks.addAll(subjectDecks)
             for (deck in subjectDecks) {
                 cards.addAll(getCardsByDeckSync(deck.id))
-                getSession(deck.id)?.let { sessions.add(it) }
+                val sessionDirs = StudyDirection.entries
+                    .map { StudyDirection.canonicalSessionDirection(deck.id, it) }
+                    .distinct()
+                for (dir in sessionDirs) {
+                    getSession(deck.id, dir)?.let { sessions.add(it) }
+                }
             }
         }
         val logs = getAllStudyLogsSync()

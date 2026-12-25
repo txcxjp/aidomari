@@ -3,6 +3,7 @@ package com.aidomari.app.ui.card
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import kotlinx.coroutines.Job
@@ -93,10 +94,18 @@ class CardListViewModel(
 
     fun toggleBookmark(card: Card) {
         val newBookmarkState = !card.isBookmarked
-        val updatedCard = card.copy(isBookmarked = newBookmarkState)
+        val resolvedDirection = if (newBookmarkState) {
+            _uiState.value.deck?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION
+        } else {
+            null
+        }
+        val updatedCard = card.copy(
+            isBookmarked = newBookmarkState,
+            bookmarkedDirection = resolvedDirection,
+        )
         updateCardInState(updatedCard)
         viewModelScope.launch {
-            repository.setBookmark(card.id, newBookmarkState)
+            repository.setBookmark(card.id, newBookmarkState, resolvedDirection)
         }
     }
 

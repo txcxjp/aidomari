@@ -268,6 +268,74 @@ class LockScreenStudyViewModelTest {
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
     }
 
+    @Test
+    fun bookmarkAndDaysAgo_useRecordedDirectionAndBookmarkMissesWithActiveDirection() = runTest {
+        val deckDesc = Deck(
+            id = "deck-desc",
+            subjectId = "sub-1",
+            name = "人文学",
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        fakeRepository.decks.add(deckDesc)
+
+        // 1. BOOKMARK_ONLY uses card.bookmarkedDirection even if deck direction differs
+        val bmCard = Card(
+            id = "c-bm",
+            deckId = deckDesc.id,
+            term = "A",
+            description = "あ",
+            isBookmarked = true,
+            bookmarkedDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        fakeRepository.cards.add(bmCard)
+        preferences.setTarget(LockScreenTarget.BOOKMARK_ONLY)
+
+        viewModel = LockScreenStudyViewModel(fakeRepository, preferences)
+        advanceUntilIdle()
+        assertEquals(StudyDirection.TERM_TO_DESCRIPTION, viewModel.uiState.value.studyDirection)
+
+        // 2. DAYS_AGO resolves direction from logged study qualifying before cutoff
+        val now = System.currentTimeMillis()
+        val oldDaysAgo = now - 10L * 24L * 60L * 60L * 1000L
+        val targetCard = Card(id = "c-old", deckId = deckDesc.id, term = "B", description = "い")
+        fakeRepository.cards.add(targetCard)
+        fakeRepository.cardOverDaysAgo = targetCard
+        fakeRepository.recordedLogEntries.addAll(
+            listOf(
+                com.aidomari.app.domain.model.CardStudyLog(
+                    id = "l-old",
+                    cardId = targetCard.id,
+                    isCorrect = true,
+                    studiedAt = oldDaysAgo,
+                    studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+                ),
+                com.aidomari.app.domain.model.CardStudyLog(
+                    id = "l-new",
+                    cardId = targetCard.id,
+                    isCorrect = true,
+                    studiedAt = now,
+                    studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+                ),
+            ),
+        )
+        preferences.updateConfig(
+            com.aidomari.app.core.lockscreen.LockScreenConfig(
+                isEnabled = true,
+                target = LockScreenTarget.DAYS_AGO,
+                daysThreshold = 7,
+            ),
+        )
+        viewModel.loadRandomCard()
+        advanceUntilIdle()
+        assertEquals(StudyDirection.TERM_TO_DESCRIPTION, viewModel.uiState.value.studyDirection)
+
+        // Wrong answer records active direction & bookmarks with that active direction
+        viewModel.markRetry {}
+        advanceUntilIdle()
+        assertEquals(StudyDirection.TERM_TO_DESCRIPTION, fakeRepository.cards.first { it.id == "c-old" }.bookmarkedDirection)
+        assertEquals(StudyDirection.TERM_TO_DESCRIPTION, fakeRepository.recordedLogEntries.last().studyDirection)
+    }
+
     private class FakeLockScreenRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
@@ -297,8 +365,20 @@ class LockScreenStudyViewModelTest {
         override suspend fun saveCard(card: Card) {}
         override suspend fun saveCards(cards: List<Card>) {}
         override suspend fun deleteCard(cardId: String) {}
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
-            if (isBookmarked) bookmarkedCardIds.add(cardId) else bookmarkedCardIds.remove(cardId)
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
+            if (isBookmarked) {
+                bookmarkedCardIds.add(cardId)
+                val idx = cards.indexOfFirst { it.id == cardId }
+                if (idx >= 0) {
+                    cards[idx] = cards[idx].copy(isBookmarked = true, bookmarkedDirection = bookmarkedDirection)
+                }
+            } else {
+                bookmarkedCardIds.remove(cardId)
+            }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
         override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> = emptyList()
@@ -318,22 +398,43 @@ class LockScreenStudyViewModelTest {
 
         override suspend fun getOldestStudiedCard(): Card? = oldestStudiedCard
 
+        val recordedLogEntries = mutableListOf<com.aidomari.app.domain.model.CardStudyLog>()
+
+        override suspend fun getRecentLogsForCard(
+            cardId: String,
+            limit: Int,
+        ): List<com.aidomari.app.domain.model.CardStudyLog> =
+            recordedLogEntries.filter { it.cardId == cardId }.sortedByDescending { it.studiedAt }.take(limit)
+
         override suspend fun recordStudyLog(
             cardId: String,
             isCorrect: Boolean,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
         ): com.aidomari.app.domain.model.CardStudyLog {
             recordLogGate?.await()
             recordedLogs.add(cardId to isCorrect)
-            return com.aidomari.app.domain.model.CardStudyLog(
-                id = "log-id",
+            val log = com.aidomari.app.domain.model.CardStudyLog(
+                id = "log-${recordedLogs.size}",
                 cardId = cardId,
                 isCorrect = isCorrect,
+                studyDirection = studyDirection,
             )
+            recordedLogEntries.add(log)
+            return log
         }
 
-        override suspend fun getSession(deckId: String) = null
-        override fun getSessionFlow(deckId: String) = MutableStateFlow(null)
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ) = null
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ) = MutableStateFlow(null)
         override suspend fun saveSession(session: com.aidomari.app.domain.model.StudySession) {}
-        override suspend fun deleteSession(deckId: String) {}
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {}
     }
 }

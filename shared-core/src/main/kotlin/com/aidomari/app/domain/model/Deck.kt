@@ -41,6 +41,20 @@ data class Deck(
         }
         return parts
     }
+
+    companion object {
+        fun isBookmarkDeck(deckId: String): Boolean = deckId.startsWith("bookmark_")
+
+        fun isRandomDeck(deckId: String): Boolean = deckId.startsWith("random_")
+
+        fun isPastDayDeck(deckId: String): Boolean = PastDayDeckType.fromDeckId(deckId) != null
+
+        fun isVirtualDeck(deckId: String): Boolean =
+            isBookmarkDeck(deckId) || isRandomDeck(deckId) || isPastDayDeck(deckId)
+
+        fun supportsDeckLevelDirectionSetting(deckId: String): Boolean =
+            !isBookmarkDeck(deckId) && !isPastDayDeck(deckId)
+    }
 }
 
 data class DeckPart(

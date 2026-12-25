@@ -106,6 +106,7 @@ class DeckDialogsTest {
 
         composeTestRule.onNodeWithText("「昨日のカード」の設定").assertIsDisplayed()
         composeTestRule.onNodeWithText("デッキ名").assertDoesNotExist()
+        composeTestRule.onNodeWithText("出題の向き").assertDoesNotExist()
         composeTestRule.onNodeWithText("50").performTextReplacement("20")
         composeTestRule.onNodeWithTag("EditDeckAutoContinueSwitch").performClick()
         composeTestRule.onNodeWithText("保存").performClick()
@@ -113,6 +114,33 @@ class DeckDialogsTest {
         assertEquals("昨日のカード", updatedDeck?.name)
         assertEquals(20, updatedDeck?.splitSize)
         assertFalse(updatedDeck?.autoContinue == true)
+    }
+
+    @Test
+    fun editDeckDialog_forBookmarkDeck_hidesStudyDirectionAndPreservesExistingDirection() {
+        val deck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "苦手単語（ブックマーク）",
+            splitSize = 50,
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        var updatedDeck: Deck? = null
+
+        composeTestRule.setContent {
+            EditDeckDialog(
+                deck = deck,
+                onDismissRequest = {},
+                onConfirm = { updatedDeck = it },
+            )
+        }
+
+        composeTestRule.onNodeWithText("出題の向き").assertDoesNotExist()
+        composeTestRule.onNodeWithText("保存").performClick()
+        assertEquals(
+            com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            updatedDeck?.studyDirection,
+        )
     }
 
     @Test

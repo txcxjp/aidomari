@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -172,6 +172,116 @@ abstract class AidomariDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val addedBookmarkedDir = ensureColumnExists(
+                    db = db,
+                    tableName = "cards",
+                    columnName = "bookmarked_direction",
+                    alterSql = "ALTER TABLE cards ADD COLUMN bookmarked_direction TEXT",
+                )
+                if (addedBookmarkedDir) {
+                    db.execSQL(
+                        """
+                        UPDATE cards
+                        SET bookmarked_direction = COALESCE(
+                            (
+                                SELECT CASE
+                                    WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                    ELSE 'TERM_TO_DESCRIPTION'
+                                END
+                                FROM decks
+                                WHERE decks.id = cards.deck_id
+                            ),
+                            'TERM_TO_DESCRIPTION'
+                        )
+                        WHERE is_bookmarked = 1 AND bookmarked_direction IS NULL
+                        """.trimIndent(),
+                    )
+                }
+
+                val addedLogDir = ensureColumnExists(
+                    db = db,
+                    tableName = "card_study_logs",
+                    columnName = "study_direction",
+                    alterSql = "ALTER TABLE card_study_logs ADD COLUMN study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION'",
+                )
+                if (addedLogDir) {
+                    db.execSQL(
+                        """
+                        UPDATE card_study_logs
+                        SET study_direction = COALESCE(
+                            (
+                                SELECT CASE
+                                    WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                    ELSE 'TERM_TO_DESCRIPTION'
+                                END
+                                FROM cards
+                                INNER JOIN decks ON cards.deck_id = decks.id
+                                WHERE cards.id = card_study_logs.card_id
+                            ),
+                            'TERM_TO_DESCRIPTION'
+                        )
+                        """.trimIndent(),
+                    )
+                }
+
+                if (!hasColumn(db, "study_sessions", "study_direction")) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `study_sessions_new` (
+                            `deck_id` TEXT NOT NULL,
+                            `part_index` INTEGER NOT NULL,
+                            `current_card_index` INTEGER NOT NULL,
+                            `queue_card_ids_json` TEXT NOT NULL,
+                            `retry_card_ids_json` TEXT NOT NULL,
+                            `is_completed` INTEGER NOT NULL,
+                            `last_studied_at` INTEGER NOT NULL,
+                            `completed_part_indices_json` TEXT NOT NULL,
+                            `study_direction` TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
+                            PRIMARY KEY(`deck_id`, `study_direction`),
+                            FOREIGN KEY(`deck_id`) REFERENCES `decks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                        )
+                        """.trimIndent(),
+                    )
+                    db.execSQL(
+                        """
+                        INSERT OR REPLACE INTO `study_sessions_new` (
+                            `deck_id`,
+                            `part_index`,
+                            `current_card_index`,
+                            `queue_card_ids_json`,
+                            `retry_card_ids_json`,
+                            `is_completed`,
+                            `last_studied_at`,
+                            `completed_part_indices_json`,
+                            `study_direction`
+                        )
+                        SELECT
+                            s.deck_id,
+                            s.part_index,
+                            s.current_card_index,
+                            s.queue_card_ids_json,
+                            s.retry_card_ids_json,
+                            s.is_completed,
+                            s.last_studied_at,
+                            s.completed_part_indices_json,
+                            CASE
+                                WHEN s.deck_id LIKE 'bookmark_%' OR s.deck_id LIKE 'past_%' OR s.deck_id LIKE 'random_%'
+                                    THEN 'TERM_TO_DESCRIPTION'
+                                WHEN EXISTS (SELECT 1 FROM decks d WHERE d.id = s.deck_id AND d.reverse_mode = 1)
+                                    THEN 'DESCRIPTION_TO_TERM'
+                                ELSE 'TERM_TO_DESCRIPTION'
+                            END
+                        FROM study_sessions s
+                        """.trimIndent(),
+                    )
+                    db.execSQL("DROP TABLE `study_sessions`")
+                    db.execSQL("ALTER TABLE `study_sessions_new` RENAME TO `study_sessions`")
+                }
+            }
+        }
+
         private fun ensureSourceArticleUpgradeColumns(db: SupportSQLiteDatabase) {
             ensureColumnExists(
                 db = db,
@@ -207,23 +317,29 @@ abstract class AidomariDatabase : RoomDatabase() {
             }
         }
 
+        private fun hasColumn(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            columnName: String,
+        ): Boolean = db.query("PRAGMA table_info($tableName)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (nameIndex >= 0 && cursor.getString(nameIndex) == columnName) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+
         private fun ensureColumnExists(
             db: SupportSQLiteDatabase,
             tableName: String,
             columnName: String,
             alterSql: String,
         ): Boolean {
-            val exists = db.query("PRAGMA table_info($tableName)").use { cursor ->
-                val nameIndex = cursor.getColumnIndex("name")
-                var found = false
-                while (cursor.moveToNext()) {
-                    if (nameIndex >= 0 && cursor.getString(nameIndex) == columnName) {
-                        found = true
-                        break
-                    }
-                }
-                found
-            }
+            val exists = hasColumn(db, tableName, columnName)
             if (!exists) {
                 db.execSQL(alterSql)
             }
@@ -258,6 +374,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                     MIGRATION_13_14,
+                    MIGRATION_14_15,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

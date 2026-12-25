@@ -76,6 +76,7 @@ class WordsDataExporterTest {
             createdAt = 3000L,
             snoozedUntil = 9999999L,
             snoozeLevel = 2,
+            bookmarkedDirection = StudyDirection.DESCRIPTION_TO_TERM,
         )
         val card2 = Card(
             id = "card-2",
@@ -94,9 +95,22 @@ class WordsDataExporterTest {
             isCompleted = true,
             lastStudiedAt = 5000L,
             completedPartIndices = setOf(0),
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
         )
-        val log1 = CardStudyLog(id = "log-1", cardId = "card-1", isCorrect = false, studiedAt = 4000L)
-        val log2 = CardStudyLog(id = "log-2", cardId = "card-1", isCorrect = true, studiedAt = 4500L)
+        val log1 = CardStudyLog(
+            id = "log-1",
+            cardId = "card-1",
+            isCorrect = false,
+            studiedAt = 4000L,
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val log2 = CardStudyLog(
+            id = "log-2",
+            cardId = "card-1",
+            isCorrect = true,
+            studiedAt = 4500L,
+            studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
         val progress = SugorokuProgress(
             id = "default_progress",
             currentStepIndex = 7,
@@ -125,7 +139,7 @@ class WordsDataExporterTest {
         fakeRepository.subjects.add(sub)
         fakeRepository.decks.add(deck)
         fakeRepository.cards.addAll(listOf(card1, card2))
-        fakeRepository.sessions["deck-1"] = session
+        fakeRepository.sessionsByKey[deck.id to session.studyDirection] = session
         fakeRepository.studyLogs.addAll(listOf(log1, log2))
         fakeRepository.sugorokuProgress = progress
         fakeArticleRepository.articles.add(article)
@@ -159,7 +173,7 @@ class WordsDataExporterTest {
         assertEquals(listOf(sub), fakeRepository.subjects)
         assertEquals(listOf(deck), fakeRepository.decks)
         assertEquals(listOf(card1, card2), fakeRepository.cards)
-        assertEquals(session, fakeRepository.sessions["deck-1"])
+        assertEquals(session, fakeRepository.sessionsByKey["deck-1" to StudyDirection.DESCRIPTION_TO_TERM])
         assertEquals(listOf(log1, log2), fakeRepository.studyLogs)
         assertEquals(progress, fakeRepository.sugorokuProgress)
         assertEquals(listOf(article), fakeArticleRepository.articles)
@@ -383,11 +397,177 @@ class WordsDataExporterTest {
         assertTrue(fakeArticleRepository.articles.isEmpty())
     }
 
+    @Test
+    fun exportAndImport_v2PreservesPerDirectionFields_andLegacyJsonBackfillsFromParentDeck() = runBlocking {
+        // 1. New v2 roundtrip preserves bookmarkedDirection, log studyDirection, dual deck sessions & PastDay tokens
+        val subject = Subject(id = "sub-dir", name = "人文学")
+        val deck = Deck(
+            id = "deck-dir",
+            subjectId = subject.id,
+            name = "人文学概論",
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val virtualPastDeck = Deck(
+            id = "past_yesterday_${subject.id}",
+            subjectId = subject.id,
+            name = "昨日のカード",
+            studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val card = Card(
+            id = "card-dir",
+            deckId = deck.id,
+            term = "現象学",
+            description = "意識に現れる現象を記述する哲学",
+            isBookmarked = true,
+            bookmarkedDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val sessionTerm = StudySession(
+            deckId = deck.id,
+            partIndex = 0,
+            currentCardIndex = 1,
+            queueCardIds = listOf(card.id),
+            completedPartIndices = setOf(0),
+            studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val sessionDesc = StudySession(
+            deckId = deck.id,
+            partIndex = 1,
+            currentCardIndex = 0,
+            queueCardIds = listOf(card.id),
+            completedPartIndices = emptySet(),
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val pastSession = StudySession(
+            deckId = virtualPastDeck.id,
+            queueCardIds = listOf(
+                StudySession.encodeQueueEntry(card.id, StudyDirection.DESCRIPTION_TO_TERM),
+                StudySession.encodeQueueEntry(card.id, StudyDirection.TERM_TO_DESCRIPTION),
+            ),
+            studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val logDesc = CardStudyLog("l-desc", card.id, false, 1000L, StudyDirection.DESCRIPTION_TO_TERM)
+        val logTerm = CardStudyLog("l-term", card.id, true, 2000L, StudyDirection.TERM_TO_DESCRIPTION)
+
+        fakeRepository.saveSubject(subject)
+        fakeRepository.saveDeck(deck)
+        fakeRepository.saveDeck(virtualPastDeck)
+        fakeRepository.saveCards(listOf(card))
+        fakeRepository.saveSession(sessionTerm)
+        fakeRepository.saveSession(sessionDesc)
+        fakeRepository.saveSession(pastSession)
+        fakeRepository.studyLogs.addAll(listOf(logDesc, logTerm))
+
+        val exported = exporter.exportAll()
+
+        fakeRepository.restoreSnapshot(DatabaseBackupSnapshot(emptyList(), emptyList(), emptyList()))
+        val summary = importer.importJson(exported).getOrThrow()
+        assertEquals(3, summary.studySessionsCount)
+        assertEquals(StudyDirection.TERM_TO_DESCRIPTION, fakeRepository.cards.single().bookmarkedDirection)
+        assertEquals(
+            setOf(StudyDirection.DESCRIPTION_TO_TERM, StudyDirection.TERM_TO_DESCRIPTION),
+            fakeRepository.studyLogs.map { it.studyDirection }.toSet(),
+        )
+        assertEquals(setOf(0), fakeRepository.getSession(deck.id, StudyDirection.TERM_TO_DESCRIPTION)?.completedPartIndices)
+        assertEquals(1, fakeRepository.getSession(deck.id, StudyDirection.DESCRIPTION_TO_TERM)?.partIndex)
+        assertEquals(
+            listOf(
+                StudySession.encodeQueueEntry(card.id, StudyDirection.DESCRIPTION_TO_TERM),
+                StudySession.encodeQueueEntry(card.id, StudyDirection.TERM_TO_DESCRIPTION),
+            ),
+            fakeRepository.getSession(virtualPastDeck.id, StudyDirection.TERM_TO_DESCRIPTION)?.queueCardIds,
+        )
+
+        // 2. Legacy v2 JSON (modeled on user device backup without studyDirection / bookmarkedDirection on cards/logs/sessions)
+        val legacyBackupJson = """
+            {
+              "version": 2,
+              "exportedAt": 1798174804745,
+              "subjects": [
+                {
+                  "id": "ab478f18-acbc-4d1d-8981-a62b439af452",
+                  "name": "人文学概論",
+                  "decks": [
+                    {
+                      "id": "d-legacy-desc",
+                      "name": "人文学概論 本文文字起こし",
+                      "splitSize": 7,
+                      "studyDirection": "DESCRIPTION_TO_TERM",
+                      "reverseMode": true,
+                      "cards": [
+                        { "id": "c-bm", "term": "キーワード", "description": "意味", "isBookmarked": true },
+                        { "id": "c-unbm", "term": "単語2", "description": "意味2", "isBookmarked": false }
+                      ]
+                    },
+                    {
+                      "id": "past_yesterday_ab478f18-acbc-4d1d-8981-a62b439af452",
+                      "name": "昨日のカード",
+                      "studyDirection": "DESCRIPTION_TO_TERM",
+                      "reverseMode": true,
+                      "cards": []
+                    },
+                    {
+                      "id": "bookmark_ab478f18-acbc-4d1d-8981-a62b439af452",
+                      "name": "苦手単語（ブックマーク）",
+                      "studyDirection": "TERM_TO_DESCRIPTION",
+                      "reverseMode": false,
+                      "cards": []
+                    }
+                  ]
+                }
+              ],
+              "studySessions": [
+                {
+                  "deckId": "past_yesterday_ab478f18-acbc-4d1d-8981-a62b439af452",
+                  "queueCardIds": ["c-bm"],
+                  "isRetryRound": false,
+                  "carriedOverCardIds": []
+                },
+                {
+                  "deckId": "bookmark_ab478f18-acbc-4d1d-8981-a62b439af452",
+                  "completedPartIndices": [0]
+                },
+                {
+                  "deckId": "d-legacy-desc",
+                  "partIndex": 0,
+                  "completedPartIndices": [0]
+                }
+              ],
+              "cardStudyLogs": [
+                { "id": "legacy-log-1", "cardId": "c-bm", "isCorrect": false, "studiedAt": 1797697681399 }
+              ]
+            }
+        """.trimIndent()
+
+        val legacySummary = importer.importJson(legacyBackupJson).getOrThrow()
+        assertEquals(1, legacySummary.decksCount)
+        assertEquals(2, legacySummary.cardsCount)
+        assertEquals(3, legacySummary.studySessionsCount)
+        assertEquals(1, legacySummary.studyLogsCount)
+
+        val restoredBm = fakeRepository.cards.first { it.id == "c-bm" }
+        val restoredUnbm = fakeRepository.cards.first { it.id == "c-unbm" }
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, restoredBm.bookmarkedDirection)
+        assertEquals(null, restoredUnbm.bookmarkedDirection)
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, fakeRepository.studyLogs.single().studyDirection)
+        assertEquals(
+            setOf(0),
+            fakeRepository.getSession("d-legacy-desc", StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices,
+        )
+        assertEquals(
+            listOf("c-bm"),
+            fakeRepository.getSession(
+                "past_yesterday_ab478f18-acbc-4d1d-8981-a62b439af452",
+                StudyDirection.TERM_TO_DESCRIPTION,
+            )?.queueCardIds,
+        )
+    }
+
     private class FakeExportRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
         val cards = mutableListOf<Card>()
         val sessions = mutableMapOf<String, StudySession>()
+        val sessionsByKey = mutableMapOf<Pair<String, StudyDirection>, StudySession>()
         val studyLogs = mutableListOf<CardStudyLog>()
         var sugorokuProgress: SugorokuProgress = SugorokuProgress()
 
@@ -427,9 +607,18 @@ class WordsDataExporterTest {
         override suspend fun deleteCard(cardId: String) {
             cards.removeIf { it.id == cardId }
         }
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: StudyDirection?,
+        ) {
             val idx = cards.indexOfFirst { it.id == cardId }
-            if (idx != -1) cards[idx] = cards[idx].copy(isBookmarked = isBookmarked)
+            if (idx != -1) {
+                cards[idx] = cards[idx].copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = if (isBookmarked) bookmarkedDirection else null,
+                )
+            }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> =
             flowOf(cards.filter { it.isBookmarked })
@@ -437,13 +626,37 @@ class WordsDataExporterTest {
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cards
 
-        override suspend fun getSession(deckId: String): StudySession? = sessions[deckId]
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(sessions[deckId])
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: StudyDirection,
+        ): StudySession? = sessionsByKey[deckId to studyDirection]
+            ?: sessions[deckId]?.takeIf { it.studyDirection == studyDirection }
+
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: StudyDirection,
+        ): Flow<StudySession?> = flowOf(
+            sessionsByKey[deckId to studyDirection]
+                ?: sessions[deckId]?.takeIf { it.studyDirection == studyDirection },
+        )
+
         override suspend fun saveSession(session: StudySession) {
-            sessions[session.deckId] = session
+            sessionsByKey[session.deckId to session.studyDirection] = session
+            if (session.studyDirection == StudyDirection.TERM_TO_DESCRIPTION) {
+                sessions[session.deckId] = session
+            }
         }
-        override suspend fun deleteSession(deckId: String) {
-            sessions.remove(deckId)
+
+        override suspend fun deleteSession(deckId: String, studyDirection: StudyDirection?) {
+            if (studyDirection == null) {
+                sessionsByKey.keys.removeIf { it.first == deckId }
+                sessions.remove(deckId)
+            } else {
+                sessionsByKey.remove(deckId to studyDirection)
+                if (studyDirection == StudyDirection.TERM_TO_DESCRIPTION) {
+                    sessions.remove(deckId)
+                }
+            }
         }
 
         override suspend fun getAllStudyLogsSync(): List<CardStudyLog> = studyLogs.toList()
@@ -460,7 +673,13 @@ class WordsDataExporterTest {
             cards.clear()
             cards.addAll(snapshot.cards)
             sessions.clear()
-            snapshot.studySessions.forEach { sessions[it.deckId] = it }
+            sessionsByKey.clear()
+            snapshot.studySessions.forEach {
+                sessionsByKey[it.deckId to it.studyDirection] = it
+                if (it.studyDirection == StudyDirection.TERM_TO_DESCRIPTION) {
+                    sessions[it.deckId] = it
+                }
+            }
             studyLogs.clear()
             studyLogs.addAll(snapshot.cardStudyLogs)
             snapshot.sugorokuProgress?.let { sugorokuProgress = it }

@@ -3,7 +3,6 @@ package com.aidomari.app.core.database
 import android.content.Context
 import com.aidomari.app.core.database.entity.CardEntity
 import com.aidomari.app.core.database.entity.CardStudyLogEntity
-import com.aidomari.app.core.database.entity.CardWithLatestStudiedAt
 import com.aidomari.app.core.database.entity.DeckEntity
 import com.aidomari.app.core.database.entity.SourceArticleEntity
 import com.aidomari.app.core.database.entity.StudySessionEntity
@@ -16,6 +15,7 @@ import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.HokkaidoAct1Route
+import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
 import com.aidomari.app.domain.model.StudyDirection
@@ -156,8 +156,23 @@ class WordsRepositoryImpl(
         }
     }
 
-    override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
-        dao.setBookmark(cardId, isBookmarked)
+    override suspend fun setBookmark(
+        cardId: String,
+        isBookmarked: Boolean,
+        bookmarkedDirection: StudyDirection?,
+    ) {
+        val resolvedDirection = if (isBookmarked) {
+            bookmarkedDirection ?: resolveParentDeckDirection(cardId)
+        } else {
+            null
+        }
+        dao.setBookmark(cardId, isBookmarked, resolvedDirection?.name)
+    }
+
+    private suspend fun resolveParentDeckDirection(cardId: String): StudyDirection {
+        val card = dao.getCardById(cardId) ?: return StudyDirection.TERM_TO_DESCRIPTION
+        val deck = dao.getDeckById(card.deckId) ?: return StudyDirection.TERM_TO_DESCRIPTION
+        return deck.toDomain().studyDirection
     }
 
     override suspend fun snoozeCard(cardId: String): Card? {
@@ -215,32 +230,33 @@ class WordsRepositoryImpl(
     override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> {
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
-        return dao.getCardsWithLatestStudyTimeBeforeBySubject(subjectId, beforeTimestamp).map { list ->
-            calculatePastDayGroups(list, subjectId, beforeTimestamp, today)
+        return dao.getStudyLogsBeforeBySubjectFlow(subjectId, beforeTimestamp).map { logEntities ->
+            val cards = dao.getAllCardsInSubject(subjectId).map { it.toDomain() }
+            PastDayDecksCalculator.calculateFromLogs(
+                cards = cards,
+                studyLogsBeforeToday = logEntities.map { it.toDomain() },
+                today = today,
+            )
         }
     }
 
-    override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> {
+    override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> =
+        getPastDayEntriesSync(subjectId, type).map { it.card }
+
+    override suspend fun getPastDayEntriesSync(
+        subjectId: String,
+        type: PastDayDeckType,
+    ): List<PastDayCardEntry> {
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
-        val list = dao.getCardsWithLatestStudyTimeBeforeBySubjectSync(subjectId, beforeTimestamp)
-        return calculatePastDayGroups(list, subjectId, beforeTimestamp, today)[type]?.cards ?: emptyList()
-    }
-
-    private suspend fun calculatePastDayGroups(
-        cardsWithLatest: List<CardWithLatestStudiedAt>,
-        subjectId: String,
-        beforeTimestamp: Long,
-        today: LocalDate,
-    ): Map<PastDayDeckType, PastDayGroup> {
-        if (cardsWithLatest.isEmpty()) return emptyMap()
-        val pairs = cardsWithLatest.map { it.card.toDomain() to it.maxStudiedAt }
+        val cards = dao.getAllCardsInSubject(subjectId).map { it.toDomain() }
+        if (cards.isEmpty()) return emptyList()
         val logs = dao.getStudyLogsBeforeBySubjectSync(subjectId, beforeTimestamp).map { it.toDomain() }
-        return PastDayDecksCalculator.calculate(
-            cardsWithLatestStudy = pairs,
-            today = today,
+        return PastDayDecksCalculator.calculateFromLogs(
+            cards = cards,
             studyLogsBeforeToday = logs,
-        )
+            today = today,
+        )[type]?.entries ?: emptyList()
     }
 
     override suspend fun getRandomCard(bookmarkOnly: Boolean): Card? {
@@ -258,29 +274,44 @@ class WordsRepositoryImpl(
     override suspend fun getOldestStudiedCard(): Card? =
         dao.getOldestStudiedCard()?.toDomain()
 
-    override suspend fun getSession(deckId: String): StudySession? =
-        dao.getSession(deckId)?.toDomain()
+    override suspend fun getSession(deckId: String, studyDirection: StudyDirection): StudySession? {
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+        return dao.getSession(deckId, canonicalDir.name)?.toDomain()
+    }
 
-    override fun getSessionFlow(deckId: String): Flow<StudySession?> =
-        dao.getSessionFlow(deckId).map { it?.toDomain() }
+    override fun getSessionFlow(deckId: String, studyDirection: StudyDirection): Flow<StudySession?> {
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+        return dao.getSessionFlow(deckId, canonicalDir.name).map { it?.toDomain() }
+    }
 
     override fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> =
         dao.getSessionsBySubjectFlow(subjectId).map { list -> list.map { it.toDomain() } }
 
     override suspend fun saveSession(session: StudySession) {
-        dao.insertOrUpdateSession(session.toEntity())
+        val canonicalDir = StudyDirection.canonicalSessionDirection(session.deckId, session.studyDirection)
+        dao.insertOrUpdateSession(session.copy(studyDirection = canonicalDir).toEntity())
     }
 
-    override suspend fun deleteSession(deckId: String) {
-        dao.deleteSession(deckId)
+    override suspend fun deleteSession(deckId: String, studyDirection: StudyDirection?) {
+        if (studyDirection == null) {
+            dao.deleteSession(deckId)
+        } else {
+            val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+            dao.deleteSessionForDirection(deckId, canonicalDir.name)
+        }
     }
 
-    override suspend fun recordStudyLog(cardId: String, isCorrect: Boolean): CardStudyLog {
+    override suspend fun recordStudyLog(
+        cardId: String,
+        isCorrect: Boolean,
+        studyDirection: StudyDirection,
+    ): CardStudyLog {
         val log = CardStudyLog(
             id = UUID.randomUUID().toString(),
             cardId = cardId,
             isCorrect = isCorrect,
             studiedAt = System.currentTimeMillis(),
+            studyDirection = studyDirection,
         )
         dao.insertStudyLog(log.toEntity())
         return log
@@ -288,6 +319,11 @@ class WordsRepositoryImpl(
 
     override suspend fun getRecentLogsForCard(cardId: String, limit: Int): List<CardStudyLog> =
         dao.getRecentLogsForCard(cardId, limit).map { it.toDomain() }
+
+    override suspend fun getLatestLogForCard(
+        cardId: String,
+        studyDirection: StudyDirection,
+    ): CardStudyLog? = dao.getLatestLogForCard(cardId, studyDirection.name)?.toDomain()
 
     override fun getLogsForCardFlow(cardId: String): Flow<List<CardStudyLog>> =
         dao.getLogsForCardFlow(cardId).map { list -> list.map { it.toDomain() } }
@@ -479,6 +515,7 @@ class WordsRepositoryImpl(
         createdAt = createdAt,
         snoozedUntil = snoozedUntil,
         snoozeLevel = snoozeLevel,
+        bookmarkedDirection = if (isBookmarked) StudyDirection.fromStorageOrNull(bookmarkedDirection) else null,
     )
 
     private fun Card.toEntity() = CardEntity(
@@ -493,6 +530,7 @@ class WordsRepositoryImpl(
         createdAt = createdAt,
         snoozedUntil = snoozedUntil,
         snoozeLevel = snoozeLevel,
+        bookmarkedDirection = if (isBookmarked) bookmarkedDirection?.name else null,
     )
 
     private fun StudySessionEntity.toDomain() = StudySession(
@@ -504,6 +542,10 @@ class WordsRepositoryImpl(
         isCompleted = isCompleted,
         lastStudiedAt = lastStudiedAt,
         completedPartIndices = StudySession.parsePartIndices(completedPartIndicesJson),
+        studyDirection = StudyDirection.canonicalSessionDirection(
+            deckId = deckId,
+            studyDirection = StudyDirection.fromStorage(studyDirection),
+        ),
     )
 
     private fun StudySession.toEntity() = StudySessionEntity(
@@ -515,6 +557,7 @@ class WordsRepositoryImpl(
         isCompleted = isCompleted,
         lastStudiedAt = lastStudiedAt,
         completedPartIndicesJson = completedPartIndicesJson(),
+        studyDirection = StudyDirection.canonicalSessionDirection(deckId, studyDirection).name,
     )
 
     private fun CardStudyLogEntity.toDomain() = CardStudyLog(
@@ -522,6 +565,7 @@ class WordsRepositoryImpl(
         cardId = cardId,
         isCorrect = isCorrect,
         studiedAt = studiedAt,
+        studyDirection = StudyDirection.fromStorage(studyDirection),
     )
 
     private fun CardStudyLog.toEntity() = CardStudyLogEntity(
@@ -529,6 +573,7 @@ class WordsRepositoryImpl(
         cardId = cardId,
         isCorrect = isCorrect,
         studiedAt = studiedAt,
+        studyDirection = studyDirection.name,
     )
 
     override val restoresSourceArticlesAtomically: Boolean

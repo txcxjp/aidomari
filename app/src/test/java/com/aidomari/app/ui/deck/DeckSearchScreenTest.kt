@@ -193,10 +193,17 @@ class DeckSearchScreenTest {
             cardsList.removeIf { it.id == cardId }
         }
 
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             val idx = cardsList.indexOfFirst { it.id == cardId }
             if (idx != -1) {
-                cardsList[idx] = cardsList[idx].copy(isBookmarked = isBookmarked)
+                cardsList[idx] = cardsList[idx].copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = if (isBookmarked) bookmarkedDirection else null,
+                )
             }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
@@ -213,11 +220,20 @@ class DeckSearchScreenTest {
 
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cardsList
 
-        override suspend fun getSession(deckId: String): StudySession? = null
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = MutableStateFlow(null)
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? = null
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> = MutableStateFlow(null)
         override suspend fun saveSession(session: StudySession) {
         }
-        override suspend fun deleteSession(deckId: String) {
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
         }
     }
 }

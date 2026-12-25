@@ -240,7 +240,11 @@ class SubjectViewModelTest {
         override suspend fun deleteCard(cardId: String) {
             cardsList.removeIf { it.id == cardId }
         }
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
         }
 
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> =
@@ -252,14 +256,23 @@ class SubjectViewModelTest {
 
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cardsList
 
-        override suspend fun getSession(deckId: String): StudySession? = null
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? = null
 
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = MutableStateFlow(null)
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> = MutableStateFlow(null)
 
         override suspend fun saveSession(session: StudySession) {
         }
 
-        override suspend fun deleteSession(deckId: String) {
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
         }
     }
 }

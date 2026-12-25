@@ -12,7 +12,11 @@ data class Card(
     val createdAt: Long = System.currentTimeMillis(),
     val snoozedUntil: Long? = null,
     val snoozeLevel: Int = 0,
+    val bookmarkedDirection: StudyDirection? = null,
 ) {
     val isSnoozed: Boolean
         get() = snoozedUntil != null && snoozedUntil > System.currentTimeMillis()
+
+    fun effectiveBookmarkedDirection(fallbackDeckDirection: StudyDirection): StudyDirection =
+        bookmarkedDirection ?: fallbackDeckDirection
 }

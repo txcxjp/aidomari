@@ -35,10 +35,11 @@ object SampleData {
         sampleCards.forEachIndexed { index, card ->
             val cardId = UUID.randomUUID().toString()
             val isBookmarked = if (card.isBookmarked) 1 else 0
+            val bookmarkedDirection = if (card.isBookmarked) "TERM_TO_DESCRIPTION" else null
             db.execSQL(
                 """
-                INSERT INTO cards (id, deck_id, front, back, user_question, user_supplement, is_bookmarked, order_index, created_at, snoozed_until, snooze_level)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO cards (id, deck_id, front, back, user_question, user_supplement, is_bookmarked, order_index, created_at, snoozed_until, snooze_level, bookmarked_direction)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
                 arrayOf(
                     cardId,
@@ -52,6 +53,7 @@ object SampleData {
                     now + index,
                     null,
                     0,
+                    bookmarkedDirection,
                 ),
             )
         }

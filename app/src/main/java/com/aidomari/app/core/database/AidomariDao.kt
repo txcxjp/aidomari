@@ -116,8 +116,8 @@ interface AidomariDao {
     @Delete
     suspend fun deleteCard(card: CardEntity)
 
-    @Query("UPDATE cards SET is_bookmarked = :isBookmarked WHERE id = :cardId")
-    suspend fun setBookmark(cardId: String, isBookmarked: Boolean)
+    @Query("UPDATE cards SET is_bookmarked = :isBookmarked, bookmarked_direction = :bookmarkedDirection WHERE id = :cardId")
+    suspend fun setBookmark(cardId: String, isBookmarked: Boolean, bookmarkedDirection: String?)
 
     @Query("UPDATE cards SET snoozed_until = :snoozedUntil, snooze_level = :snoozeLevel WHERE id = :cardId")
     suspend fun setCardSnooze(cardId: String, snoozedUntil: Long?, snoozeLevel: Int)
@@ -208,9 +208,9 @@ interface AidomariDao {
         INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN subjects ON decks.subject_id = subjects.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
+            GROUP BY card_id, study_direction
         ) latest_log ON cards.id = latest_log.card_id
         WHERE subjects.is_archived = 0
           AND latest_log.max_studied_at <= :cutoffTimestamp
@@ -229,9 +229,9 @@ interface AidomariDao {
         INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN subjects ON decks.subject_id = subjects.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
+            GROUP BY card_id, study_direction
         ) latest_log ON cards.id = latest_log.card_id
         WHERE subjects.is_archived = 0
           AND (cards.snoozed_until IS NULL OR cards.snoozed_until <= :nowTimestamp)
@@ -242,11 +242,17 @@ interface AidomariDao {
     suspend fun getOldestStudiedCard(nowTimestamp: Long = System.currentTimeMillis()): CardEntity?
 
     // --- StudySession Operations (続きから再開・進捗永続化) ---
-    @Query("SELECT * FROM study_sessions WHERE deck_id = :deckId")
-    suspend fun getSession(deckId: String): StudySessionEntity?
+    @Query("SELECT * FROM study_sessions WHERE deck_id = :deckId AND study_direction = :studyDirection")
+    suspend fun getSession(
+        deckId: String,
+        studyDirection: String = "TERM_TO_DESCRIPTION",
+    ): StudySessionEntity?
 
-    @Query("SELECT * FROM study_sessions WHERE deck_id = :deckId")
-    fun getSessionFlow(deckId: String): Flow<StudySessionEntity?>
+    @Query("SELECT * FROM study_sessions WHERE deck_id = :deckId AND study_direction = :studyDirection")
+    fun getSessionFlow(
+        deckId: String,
+        studyDirection: String = "TERM_TO_DESCRIPTION",
+    ): Flow<StudySessionEntity?>
 
     @Query(
         """
@@ -263,12 +269,25 @@ interface AidomariDao {
     @Query("DELETE FROM study_sessions WHERE deck_id = :deckId")
     suspend fun deleteSession(deckId: String)
 
+    @Query("DELETE FROM study_sessions WHERE deck_id = :deckId AND study_direction = :studyDirection")
+    suspend fun deleteSessionForDirection(deckId: String, studyDirection: String)
+
     // --- StudyLog Operations (出題履歴・実績) ---
     @Upsert
     suspend fun insertStudyLog(log: CardStudyLogEntity): Long
 
     @Query("SELECT * FROM card_study_logs WHERE card_id = :cardId ORDER BY studied_at DESC LIMIT :limit")
     suspend fun getRecentLogsForCard(cardId: String, limit: Int = 10): List<CardStudyLogEntity>
+
+    @Query(
+        """
+        SELECT * FROM card_study_logs
+        WHERE card_id = :cardId AND study_direction = :studyDirection
+        ORDER BY studied_at DESC, rowid DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun getLatestLogForCard(cardId: String, studyDirection: String): CardStudyLogEntity?
 
     @Query("SELECT * FROM card_study_logs WHERE card_id = :cardId ORDER BY studied_at DESC")
     fun getLogsForCardFlow(cardId: String): Flow<List<CardStudyLogEntity>>
@@ -277,11 +296,14 @@ interface AidomariDao {
         """
         SELECT l.* FROM card_study_logs l
         INNER JOIN cards c ON c.id = l.card_id
+        INNER JOIN decks d ON c.deck_id = d.id
         WHERE c.deck_id = :deckId
+          AND l.study_direction = CASE WHEN d.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
           AND l.id = (
               SELECT l2.id FROM card_study_logs l2
               WHERE l2.card_id = l.card_id
-              ORDER BY l2.studied_at DESC, l2.id DESC
+                AND l2.study_direction = l.study_direction
+              ORDER BY l2.studied_at DESC, l2.rowid DESC
               LIMIT 1
           )
         """,
@@ -292,11 +314,14 @@ interface AidomariDao {
         """
         SELECT l.* FROM card_study_logs l
         INNER JOIN cards c ON c.id = l.card_id
+        INNER JOIN decks d ON c.deck_id = d.id
         WHERE c.deck_id = :deckId
+          AND l.study_direction = CASE WHEN d.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
           AND l.id = (
               SELECT l2.id FROM card_study_logs l2
               WHERE l2.card_id = l.card_id
-              ORDER BY l2.studied_at DESC, l2.id DESC
+                AND l2.study_direction = l.study_direction
+              ORDER BY l2.studied_at DESC, l2.rowid DESC
               LIMIT 1
           )
         """,
@@ -315,10 +340,12 @@ interface AidomariDao {
         FROM cards
         INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
-        ) latest_log ON cards.id = latest_log.card_id
+            GROUP BY card_id, study_direction
+        ) latest_log
+          ON cards.id = latest_log.card_id
+         AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
         WHERE decks.subject_id = :subjectId
         ORDER BY latest_log.max_studied_at DESC
         """,
@@ -331,10 +358,12 @@ interface AidomariDao {
         FROM cards
         INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
-        ) latest_log ON cards.id = latest_log.card_id
+            GROUP BY card_id, study_direction
+        ) latest_log
+          ON cards.id = latest_log.card_id
+         AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
         WHERE decks.subject_id = :subjectId
         ORDER BY latest_log.max_studied_at DESC
         """,
@@ -385,11 +414,14 @@ interface AidomariDao {
         """
         SELECT cards.*, latest_log.max_studied_at
         FROM cards
+        INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
-        ) latest_log ON cards.id = latest_log.card_id
+            GROUP BY card_id, study_direction
+        ) latest_log
+          ON cards.id = latest_log.card_id
+         AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
         WHERE cards.deck_id = :deckId
         ORDER BY latest_log.max_studied_at DESC
         """,
@@ -400,11 +432,14 @@ interface AidomariDao {
         """
         SELECT cards.*, latest_log.max_studied_at
         FROM cards
+        INNER JOIN decks ON cards.deck_id = decks.id
         INNER JOIN (
-            SELECT card_id, MAX(studied_at) AS max_studied_at
+            SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
             FROM card_study_logs
-            GROUP BY card_id
-        ) latest_log ON cards.id = latest_log.card_id
+            GROUP BY card_id, study_direction
+        ) latest_log
+          ON cards.id = latest_log.card_id
+         AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
         WHERE cards.deck_id = :deckId
         ORDER BY latest_log.max_studied_at DESC
         """,
@@ -416,6 +451,21 @@ interface AidomariDao {
 
     @Query("SELECT * FROM card_study_logs ORDER BY studied_at ASC")
     suspend fun getAllStudyLogsSync(): List<CardStudyLogEntity>
+
+    @Query(
+        """
+        SELECT l.* FROM card_study_logs l
+        INNER JOIN cards c ON l.card_id = c.id
+        INNER JOIN decks d ON c.deck_id = d.id
+        WHERE d.subject_id = :subjectId
+          AND l.studied_at < :beforeTimestamp
+        ORDER BY l.studied_at ASC
+        """,
+    )
+    fun getStudyLogsBeforeBySubjectFlow(
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): Flow<List<CardStudyLogEntity>>
 
     @Query(
         """

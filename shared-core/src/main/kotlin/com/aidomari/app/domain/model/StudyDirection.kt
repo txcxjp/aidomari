@@ -9,4 +9,25 @@ enum class StudyDirection(val label: String) {
         TERM_TO_DESCRIPTION -> DESCRIPTION_TO_TERM
         DESCRIPTION_TO_TERM -> TERM_TO_DESCRIPTION
     }
+
+    companion object {
+        fun fromStorageOrNull(raw: String?): StudyDirection? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            return entries.find { it.name.equals(trimmed, ignoreCase = true) }
+        }
+
+        fun fromStorage(raw: String?): StudyDirection =
+            fromStorageOrNull(raw) ?: TERM_TO_DESCRIPTION
+
+        fun canonicalSessionDirection(
+            deckId: String,
+            studyDirection: StudyDirection,
+        ): StudyDirection =
+            if (Deck.isVirtualDeck(deckId)) {
+                TERM_TO_DESCRIPTION
+            } else {
+                studyDirection
+            }
+    }
 }
