@@ -1214,18 +1214,122 @@ class StudyViewModelTest {
         assertEquals(2.0f, fakeRepository.lastWalkingDurationSeconds, 0.01f)
     }
 
+    @Test
+    fun subjectRandomBookmarkAndPastDay_resolvePerCardDirectionsAndRecordDirections() = runTest {
+        val deckDesc = testDeck.copy(
+            id = "deck-desc",
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        fakeRepository.decks.add(deckDesc)
+        val cTerm = Card(
+            id = "c-term",
+            deckId = "deck-1",
+            term = "apple",
+            description = "りんご",
+            isBookmarked = true,
+            bookmarkedDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val cDesc = Card(
+            id = "c-desc",
+            deckId = "deck-desc",
+            term = "philosophy",
+            description = "哲学",
+            isBookmarked = false,
+            orderIndex = 0,
+        )
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(listOf(cTerm, cDesc))
+
+        // 1. Subject random: plays each card with its parent deck's studyDirection
+        viewModel.loadDeckAndPart("random_10_sub-1", 0)
+        advanceUntilIdle()
+        val seenDirections = mutableMapOf<String, com.aidomari.app.domain.model.StudyDirection>()
+        repeat(2) {
+            val state = viewModel.uiState.value
+            val cur = state.currentCard!!
+            seenDirections[cur.id] = state.currentStudyDirection
+            viewModel.markDone()
+            advanceUntilIdle()
+        }
+        assertEquals(
+            mapOf(
+                "c-term" to com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+                "c-desc" to com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+            seenDirections,
+        )
+        assertEquals(
+            com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            fakeRepository.recordedDirections.first { it.first == "c-desc" }.third,
+        )
+
+        // 2. Bookmark: plays in bookmarkedDirection and bookmark toggle in study captures active direction
+        val cBmDesc = cDesc.copy(
+            isBookmarked = true,
+            bookmarkedDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        fakeRepository.cards.clear()
+        fakeRepository.cards.add(cBmDesc)
+        viewModel.loadDeckAndPart("bookmark_sub-1", 0)
+        advanceUntilIdle()
+        assertEquals(com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM, viewModel.uiState.value.currentStudyDirection)
+
+        // Toggle bookmark off & back on during study -> captures active direction
+        viewModel.toggleBookmark()
+        viewModel.toggleBookmark()
+        advanceUntilIdle()
+        assertEquals(
+            com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            fakeRepository.cards.single().bookmarkedDirection,
+        )
+
+        // 3. PastDay dual-direction entries: same card studied in both directions plays 2 separate items & saves encoded tokens
+        fakeRepository.pastDayEntries[PastDayDeckType.YESTERDAY] = listOf(
+            com.aidomari.app.domain.model.PastDayCardEntry(cTerm, com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM),
+            com.aidomari.app.domain.model.PastDayCardEntry(cTerm, com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION),
+        )
+        viewModel.loadDeckAndPart("past_yesterday_sub-1", 0)
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.uiState.value.totalInPart)
+        assertEquals(com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM, viewModel.uiState.value.currentStudyDirection)
+        assertEquals(com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION, viewModel.uiState.value.nextStudyDirection)
+
+        viewModel.markDone()
+        advanceUntilIdle()
+        assertEquals("c-term", viewModel.uiState.value.currentCard?.id)
+        assertEquals(com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION, viewModel.uiState.value.currentStudyDirection)
+        assertFalse(viewModel.uiState.value.isPartCompleted)
+
+        viewModel.markDone()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isPartCompleted)
+    }
+
     private class FakeStudyWordsRepository : WordsRepository {
         val subjects = mutableListOf<Subject>()
         val decks = mutableListOf<Deck>()
         val cards = mutableListOf<Card>()
         val learnedCards = mutableListOf<Card>()
         val recordedLogs = mutableListOf<Pair<String, Boolean>>()
+        val recordedDirections = mutableListOf<Triple<String, Boolean, com.aidomari.app.domain.model.StudyDirection>>()
+        val sessionsByKey = mutableMapOf<Pair<String, com.aidomari.app.domain.model.StudyDirection>, StudySession>()
         var lastSavedSession: StudySession? = null
         var saveSessionGate: CompletableDeferred<Unit>? = null
 
-        override suspend fun recordStudyLog(cardId: String, isCorrect: Boolean): CardStudyLog {
+        override suspend fun recordStudyLog(
+            cardId: String,
+            isCorrect: Boolean,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): CardStudyLog {
             recordedLogs.add(cardId to isCorrect)
-            return CardStudyLog(id = "log-${recordedLogs.size}", cardId = cardId, isCorrect = isCorrect)
+            recordedDirections.add(Triple(cardId, isCorrect, studyDirection))
+            return CardStudyLog(
+                id = "log-${recordedLogs.size}",
+                cardId = cardId,
+                isCorrect = isCorrect,
+                studyDirection = studyDirection,
+            )
         }
 
         override fun getAllSubjects(): Flow<List<Subject>> = flowOf(subjects)
@@ -1254,6 +1358,7 @@ class StudyViewModelTest {
             return newDeck
         }
         val pastDayCards = mutableMapOf<PastDayDeckType, List<Card>>()
+        val pastDayEntries = mutableMapOf<PastDayDeckType, List<com.aidomari.app.domain.model.PastDayCardEntry>>()
         var studyWalkingProgressCallCount = 0
         var lastWalkingDurationSeconds = 0f
         var lastWalkingSpeedMultiplier = 1.0f
@@ -1281,7 +1386,13 @@ class StudyViewModelTest {
             return newDeck
         }
         override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> =
-            pastDayCards[type] ?: emptyList()
+            pastDayEntries[type]?.map { it.card } ?: pastDayCards[type] ?: emptyList()
+
+        override suspend fun getPastDayEntriesSync(
+            subjectId: String,
+            type: PastDayDeckType,
+        ): List<com.aidomari.app.domain.model.PastDayCardEntry> =
+            pastDayEntries[type] ?: super.getPastDayEntriesSync(subjectId, type)
         override suspend fun saveDeck(deck: Deck) {
             decks.removeIf { it.id == deck.id }
             decks.add(deck)
@@ -1305,9 +1416,26 @@ class StudyViewModelTest {
         override suspend fun deleteCard(cardId: String) {
             cards.removeIf { it.id == cardId }
         }
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             val idx = cards.indexOfFirst { it.id == cardId }
-            if (idx != -1) cards[idx] = cards[idx].copy(isBookmarked = isBookmarked)
+            if (idx != -1) {
+                val card = cards[idx]
+                val resolvedDir = if (isBookmarked) {
+                    bookmarkedDirection
+                        ?: decks.find { it.id == card.deckId }?.studyDirection
+                        ?: com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION
+                } else {
+                    null
+                }
+                cards[idx] = card.copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = resolvedDir,
+                )
+            }
         }
         override suspend fun snoozeCard(cardId: String): Card? {
             val idx = cards.indexOfFirst { it.id == cardId }
@@ -1343,14 +1471,57 @@ class StudyViewModelTest {
         override suspend fun getLearnedCardsByDeckSync(deckId: String): List<Card> =
             learnedCards.filter { it.deckId == deckId }
 
-        override suspend fun getSession(deckId: String): StudySession? = lastSavedSession
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(lastSavedSession)
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? {
+            val canonicalDir = com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                deckId,
+                studyDirection,
+            )
+            return sessionsByKey[deckId to canonicalDir]
+                ?: lastSavedSession?.takeIf { it.deckId == deckId && it.studyDirection == canonicalDir }
+        }
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> {
+            val canonicalDir = com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                deckId,
+                studyDirection,
+            )
+            return flowOf(
+                sessionsByKey[deckId to canonicalDir]
+                    ?: lastSavedSession?.takeIf { it.deckId == deckId && it.studyDirection == canonicalDir },
+            )
+        }
         override suspend fun saveSession(session: StudySession) {
             saveSessionGate?.await()
-            lastSavedSession = session
+            val canonicalDir = com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                session.deckId,
+                session.studyDirection,
+            )
+            val normalized = session.copy(studyDirection = canonicalDir)
+            sessionsByKey[normalized.deckId to canonicalDir] = normalized
+            lastSavedSession = normalized
         }
-        override suspend fun deleteSession(deckId: String) {
-            lastSavedSession = null
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
+            if (studyDirection == null) {
+                sessionsByKey.keys.removeIf { it.first == deckId }
+                if (lastSavedSession?.deckId == deckId) lastSavedSession = null
+            } else {
+                val canonicalDir = com.aidomari.app.domain.model.StudyDirection.canonicalSessionDirection(
+                    deckId,
+                    studyDirection,
+                )
+                sessionsByKey.remove(deckId to canonicalDir)
+                if (lastSavedSession?.deckId == deckId && lastSavedSession?.studyDirection == canonicalDir) {
+                    lastSavedSession = null
+                }
+            }
         }
     }
 }

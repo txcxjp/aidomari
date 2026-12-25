@@ -79,7 +79,7 @@ fun StudyScreen(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     val autoSpeak = uiState.deck?.autoSpeak == true
-    val studyDirection = uiState.deck?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION
+    val studyDirection = uiState.currentStudyDirection
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
     val currentCard = uiState.currentCard
     val currentCardId = currentCard?.id
@@ -285,7 +285,7 @@ fun StudyContent(
     keyboardShortcutsEnabled: Boolean = true,
 ) {
     val autoSpeak = uiState.deck?.autoSpeak == true
-    val studyDirection = uiState.deck?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION
+    val studyDirection = uiState.currentStudyDirection
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
     val isAutoContinue = uiState.deck?.autoContinue == true
     val hasNextPart = uiState.hasNextPart
@@ -442,7 +442,7 @@ fun StudyContent(
                                         CardFaceFront(
                                             card = nextCard,
                                             onSpeak = {},
-                                            studyDirection = studyDirection,
+                                            studyDirection = uiState.nextStudyDirection,
                                         )
                                     }
                                 }

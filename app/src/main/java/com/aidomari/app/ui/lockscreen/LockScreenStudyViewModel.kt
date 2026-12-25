@@ -43,13 +43,21 @@ class LockScreenStudyViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, isSubmitting = false, isFlipped = false) }
             val config = preferences.config.value
+            var daysAgoCutoff: Long? = null
+            var fromDaysAgoCutoffQuery = false
             val card = when (config.target) {
                 LockScreenTarget.BOOKMARK_ONLY -> repository.getRandomCard(bookmarkOnly = true)
                 LockScreenTarget.DAYS_AGO -> {
                     val cutoffTimestamp = System.currentTimeMillis() -
                         (config.daysThreshold.toLong() * MILLIS_PER_DAY)
-                    repository.getRandomCardOverDaysAgo(cutoffTimestamp)
-                        ?: repository.getOldestStudiedCard()
+                    daysAgoCutoff = cutoffTimestamp
+                    val cutoffCard = repository.getRandomCardOverDaysAgo(cutoffTimestamp)
+                    if (cutoffCard != null) {
+                        fromDaysAgoCutoffQuery = true
+                        cutoffCard
+                    } else {
+                        repository.getOldestStudiedCard()
+                    }
                 }
                 LockScreenTarget.ALL -> repository.getRandomCard(bookmarkOnly = false)
             }
@@ -58,13 +66,24 @@ class LockScreenStudyViewModel(
             var speechRate = 1.0f
             if (card != null) {
                 val deck = repository.getDeckById(card.deckId)
+                val parentDirection = deck?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION
                 if (deck != null) {
-                    studyDirection = deck.studyDirection
                     speechRate = deck.speechRate
                     val subject = repository.getSubjectById(deck.subjectId)
                     if (subject != null) {
                         lang = subject.ttsLanguage
                     }
+                }
+                studyDirection = when (config.target) {
+                    LockScreenTarget.BOOKMARK_ONLY ->
+                        card.effectiveBookmarkedDirection(parentDirection)
+                    LockScreenTarget.DAYS_AGO ->
+                        resolvePastDayDirection(
+                            cardId = card.id,
+                            parentDirection = parentDirection,
+                            cutoffTimestamp = if (fromDaysAgoCutoffQuery) daysAgoCutoff else null,
+                        )
+                    LockScreenTarget.ALL -> parentDirection
                 }
             }
             _uiState.update {
@@ -103,15 +122,45 @@ class LockScreenStudyViewModel(
         val durationSeconds = ((System.currentTimeMillis() - cardShownAt) / 1000f).coerceAtLeast(0f)
         viewModelScope.launch {
             try {
-                repository.recordStudyLog(card.id, isCorrect = isCorrect)
+                repository.recordStudyLog(
+                    cardId = card.id,
+                    isCorrect = isCorrect,
+                    studyDirection = state.studyDirection,
+                )
                 if (!isCorrect) {
-                    repository.setBookmark(card.id, true)
+                    repository.setBookmark(
+                        cardId = card.id,
+                        isBookmarked = true,
+                        bookmarkedDirection = state.studyDirection,
+                    )
                 }
                 repository.recordStudyWalkingProgress(durationSeconds)
             } finally {
                 _uiState.update { it.copy(isSubmitting = false) }
             }
             onFinish()
+        }
+    }
+
+    private suspend fun resolvePastDayDirection(
+        cardId: String,
+        parentDirection: StudyDirection,
+        cutoffTimestamp: Long?,
+    ): StudyDirection {
+        val logs = repository.getRecentLogsForCard(cardId, limit = 50)
+        if (logs.isEmpty()) return parentDirection
+        val latestByDirection = logs
+            .groupBy { it.studyDirection }
+            .mapValues { (_, dirLogs) -> dirLogs.maxOf { it.studiedAt } }
+        return if (cutoffTimestamp != null) {
+            val qualifying = latestByDirection.filterValues { it <= cutoffTimestamp }
+            when {
+                parentDirection in qualifying -> parentDirection
+                qualifying.isNotEmpty() -> qualifying.minByOrNull { it.value }!!.key
+                else -> parentDirection
+            }
+        } else {
+            latestByDirection.minByOrNull { it.value }?.key ?: parentDirection
         }
     }
 

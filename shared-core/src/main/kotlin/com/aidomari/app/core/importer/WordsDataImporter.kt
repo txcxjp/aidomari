@@ -320,6 +320,11 @@ class WordsDataImporter(
                                 userSupplement = userSupplement,
                                 isBookmarked = isBookmarked,
                                 orderIndex = index,
+                                bookmarkedDirection = parseBookmarkedDirection(
+                                    cardObj = cardObj,
+                                    isBookmarked = isBookmarked,
+                                    fallbackDirection = studyDirection,
+                                ),
                             ),
                         )
                     }
@@ -394,6 +399,7 @@ class WordsDataImporter(
                     val rawCardId = cardObj.optNonBlankString("id") ?: UUID.randomUUID().toString()
                     if (!seenCardIds.add(rawCardId)) return@forEach
                     val explicitOrder = cardObj.optIntOrNull("orderIndex")
+                    val isBookmarked = cardObj.optBooleanOrNull("isBookmarked") ?: false
                     val card = Card(
                         id = rawCardId,
                         deckId = deck.id,
@@ -401,11 +407,16 @@ class WordsDataImporter(
                         description = description,
                         userQuestion = cardObj.optNonBlankString("userQuestion") ?: "",
                         userSupplement = cardObj.optNonBlankString("userSupplement") ?: "",
-                        isBookmarked = cardObj.optBooleanOrNull("isBookmarked") ?: false,
+                        isBookmarked = isBookmarked,
                         orderIndex = explicitOrder ?: rawCardsForDeck.size,
                         createdAt = cardObj.optLongOrNull("createdAt")?.takeIf { it > 0L } ?: now,
                         snoozedUntil = cardObj.optLongOrNull("snoozedUntil"),
                         snoozeLevel = cardObj.optIntOrNull("snoozeLevel") ?: 0,
+                        bookmarkedDirection = parseBookmarkedDirection(
+                            cardObj = cardObj,
+                            isBookmarked = isBookmarked,
+                            fallbackDirection = deck.studyDirection,
+                        ),
                     )
                     rawCardsForDeck.add(explicitOrder to card)
                 }
@@ -418,8 +429,12 @@ class WordsDataImporter(
             }
         }
 
-        val validDeckIds = decks.map { it.id }.toSet()
-        val validCardIds = cards.map { it.id }.toSet()
+        val decksById = decks.associateBy { it.id }
+        val cardParentDirectionById = cards.associate { card ->
+            card.id to (decksById[card.deckId]?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION)
+        }
+        val validDeckIds = decksById.keys
+        val validCardIds = cardParentDirectionById.keys
 
         val sessionsArray = rootObj.optArrayOrNull("studySessions") ?: JsonArray(emptyList())
         val sessions = sessionsArray.mapNotNull { elem ->
@@ -428,13 +443,20 @@ class WordsDataImporter(
             if (deckId !in validDeckIds) return@mapNotNull null
             val queueIds = obj.optArrayOrNull("queueCardIds")?.mapNotNull {
                 it.asNonNullString()
-            }?.filter { it in validCardIds }.orEmpty()
+            }?.filter { StudySession.extractCardId(it) in validCardIds }.orEmpty()
             val retryIds = obj.optArrayOrNull("retryCardIds")?.mapNotNull {
                 it.asNonNullString()
-            }?.filter { it in validCardIds }.orEmpty()
+            }?.filter { StudySession.extractCardId(it) in validCardIds }.orEmpty()
             val completedParts = obj.optArrayOrNull("completedPartIndices")?.mapNotNull {
                 it.asNonNullPrimitive()?.intOrNull
             }?.toSet().orEmpty()
+            val explicitDirection = StudyDirection.fromStorageOrNull(obj.optNonBlankString("studyDirection"))
+            val resolvedDirection = StudyDirection.canonicalSessionDirection(
+                deckId = deckId,
+                studyDirection = explicitDirection
+                    ?: decksById[deckId]?.studyDirection
+                    ?: StudyDirection.TERM_TO_DESCRIPTION,
+            )
             StudySession(
                 deckId = deckId,
                 partIndex = obj.optIntOrNull("partIndex") ?: 0,
@@ -444,8 +466,9 @@ class WordsDataImporter(
                 isCompleted = obj.optBooleanOrNull("isCompleted") ?: false,
                 lastStudiedAt = obj.optLongOrNull("lastStudiedAt")?.takeIf { it > 0L } ?: now,
                 completedPartIndices = completedParts,
+                studyDirection = resolvedDirection,
             )
-        }.distinctBy { it.deckId }
+        }.distinctBy { it.deckId to it.studyDirection }
 
         val logsArray = rootObj.optArrayOrNull("cardStudyLogs") ?: JsonArray(emptyList())
         val seenLogIds = mutableSetOf<String>()
@@ -455,11 +478,15 @@ class WordsDataImporter(
             if (cardId !in validCardIds) return@mapNotNull null
             val logId = obj.optNonBlankString("id") ?: UUID.randomUUID().toString()
             if (!seenLogIds.add(logId)) return@mapNotNull null
+            val logDirection = StudyDirection.fromStorageOrNull(obj.optNonBlankString("studyDirection"))
+                ?: cardParentDirectionById[cardId]
+                ?: StudyDirection.TERM_TO_DESCRIPTION
             CardStudyLog(
                 id = logId,
                 cardId = cardId,
                 isCorrect = obj.optBooleanOrNull("isCorrect") ?: false,
                 studiedAt = obj.optLongOrNull("studiedAt")?.takeIf { it > 0L } ?: now,
+                studyDirection = logDirection,
             )
         }
 
@@ -548,6 +575,16 @@ class WordsDataImporter(
         keys.firstNotNullOfOrNull { key ->
             cardObj.optStringOrNull(key)?.takeIf { it.isNotEmpty() }
         } ?: ""
+
+    private fun parseBookmarkedDirection(
+        cardObj: JsonObject,
+        isBookmarked: Boolean,
+        fallbackDirection: StudyDirection,
+    ): StudyDirection? {
+        if (!isBookmarked) return null
+        return StudyDirection.fromStorageOrNull(cardObj.optNonBlankString("bookmarkedDirection"))
+            ?: fallbackDirection
+    }
 
     private fun parseStudyDirection(obj: JsonObject?): StudyDirection {
         val raw = obj?.optNonBlankString("studyDirection")?.trim()

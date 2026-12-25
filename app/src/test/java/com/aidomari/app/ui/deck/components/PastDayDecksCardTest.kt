@@ -117,7 +117,7 @@ class PastDayDecksCardTest {
         composeTestRule.onAllNodesWithText("5 枚")[0].assertExists()
         composeTestRule.onNodeWithText("自動継続").assertExists()
         composeTestRule.onNodeWithText("シャッフル").assertExists()
-        composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertExists()
+        composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertDoesNotExist()
         composeTestRule.onNodeWithText("1日前").assertDoesNotExist()
         composeTestRule.onNodeWithText("8日前").assertDoesNotExist()
 

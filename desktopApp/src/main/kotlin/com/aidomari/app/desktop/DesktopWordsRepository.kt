@@ -4,6 +4,7 @@ import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DatabaseBackupSnapshot
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
 import com.aidomari.app.domain.model.StudyDirection
@@ -245,14 +246,36 @@ class DesktopWordsRepository(
         }
     }
 
-    override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+    override suspend fun setBookmark(
+        cardId: String,
+        isBookmarked: Boolean,
+        bookmarkedDirection: StudyDirection?,
+    ) {
         db.write { conn ->
-            conn.prepareStatement("UPDATE cards SET is_bookmarked = ? WHERE id = ?").use { ps ->
+            val resolvedDirection = if (isBookmarked) {
+                bookmarkedDirection ?: resolveParentDeckDirection(conn, cardId)
+            } else {
+                null
+            }
+            conn.prepareStatement(
+                "UPDATE cards SET is_bookmarked = ?, bookmarked_direction = ? WHERE id = ?",
+            ).use { ps ->
                 ps.setInt(1, if (isBookmarked) 1 else 0)
-                ps.setString(2, cardId)
+                if (resolvedDirection != null) {
+                    ps.setString(2, resolvedDirection.name)
+                } else {
+                    ps.setNull(2, Types.VARCHAR)
+                }
+                ps.setString(3, cardId)
                 ps.executeUpdate()
             }
         }
+    }
+
+    private fun resolveParentDeckDirection(conn: Connection, cardId: String): StudyDirection {
+        val card = queryCardById(conn, cardId) ?: return StudyDirection.TERM_TO_DESCRIPTION
+        val deck = queryDeckById(conn, card.deckId) ?: return StudyDirection.TERM_TO_DESCRIPTION
+        return deck.studyDirection
     }
 
     override suspend fun snoozeCard(cardId: String): Card? {
@@ -380,8 +403,14 @@ class DesktopWordsRepository(
         queryPastDayGroups(conn, subjectId)
     }
 
-    override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> = db.read { conn ->
-        queryPastDayGroups(conn, subjectId)[type]?.cards ?: emptyList()
+    override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> =
+        getPastDayEntriesSync(subjectId, type).map { it.card }
+
+    override suspend fun getPastDayEntriesSync(
+        subjectId: String,
+        type: PastDayDeckType,
+    ): List<PastDayCardEntry> = db.read { conn ->
+        queryPastDayGroups(conn, subjectId)[type]?.entries ?: emptyList()
     }
 
     private fun queryPastDayGroups(
@@ -390,13 +419,13 @@ class DesktopWordsRepository(
     ): Map<PastDayDeckType, PastDayGroup> {
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
-        val pairs = queryCardsWithLatestStudyTimeBeforeBySubject(conn, subjectId, beforeTimestamp)
-        if (pairs.isEmpty()) return emptyMap()
+        val cards = queryAllCardsInSubject(conn, subjectId)
+        if (cards.isEmpty()) return emptyMap()
         val logs = queryStudyLogsBeforeBySubject(conn, subjectId, beforeTimestamp)
-        return PastDayDecksCalculator.calculate(
-            cardsWithLatestStudy = pairs,
-            today = today,
+        return PastDayDecksCalculator.calculateFromLogs(
+            cards = cards,
             studyLogsBeforeToday = logs,
+            today = today,
         )
     }
 
@@ -453,9 +482,9 @@ class DesktopWordsRepository(
             INNER JOIN decks ON cards.deck_id = decks.id
             INNER JOIN subjects ON decks.subject_id = subjects.id
             INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
+                SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
                 FROM card_study_logs
-                GROUP BY card_id
+                GROUP BY card_id, study_direction
             ) latest_log ON cards.id = latest_log.card_id
             WHERE subjects.is_archived = 0
               AND latest_log.max_studied_at <= ?
@@ -479,9 +508,9 @@ class DesktopWordsRepository(
             INNER JOIN decks ON cards.deck_id = decks.id
             INNER JOIN subjects ON decks.subject_id = subjects.id
             INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
+                SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
                 FROM card_study_logs
-                GROUP BY card_id
+                GROUP BY card_id, study_direction
             ) latest_log ON cards.id = latest_log.card_id
             WHERE subjects.is_archived = 0
               AND (cards.snoozed_until IS NULL OR cards.snoozed_until <= ?)
@@ -496,12 +525,14 @@ class DesktopWordsRepository(
         }
     }
 
-    override suspend fun getSession(deckId: String): StudySession? = db.read { conn ->
-        querySession(conn, deckId)
+    override suspend fun getSession(deckId: String, studyDirection: StudyDirection): StudySession? = db.read { conn ->
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+        querySession(conn, deckId, canonicalDir)
     }
 
-    override fun getSessionFlow(deckId: String): Flow<StudySession?> = reactiveQuery { conn ->
-        querySession(conn, deckId)
+    override fun getSessionFlow(deckId: String, studyDirection: StudyDirection): Flow<StudySession?> = reactiveQuery { conn ->
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+        querySession(conn, deckId, canonicalDir)
     }
 
     override fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> = reactiveQuery { conn ->
@@ -509,15 +540,17 @@ class DesktopWordsRepository(
     }
 
     override suspend fun saveSession(session: StudySession) {
+        val canonicalDir = StudyDirection.canonicalSessionDirection(session.deckId, session.studyDirection)
         db.write { conn ->
             conn.prepareStatement(
                 """
                 INSERT INTO study_sessions (
                     deck_id, part_index, current_card_index, queue_card_ids_json,
-                    retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json
+                    retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json,
+                    study_direction
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(deck_id) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(deck_id, study_direction) DO UPDATE SET
                     part_index = excluded.part_index,
                     current_card_index = excluded.current_card_index,
                     queue_card_ids_json = excluded.queue_card_ids_json,
@@ -535,46 +568,85 @@ class DesktopWordsRepository(
                 ps.setInt(6, if (session.isCompleted) 1 else 0)
                 ps.setLong(7, session.lastStudiedAt)
                 ps.setString(8, session.completedPartIndicesJson())
+                ps.setString(9, canonicalDir.name)
                 ps.executeUpdate()
             }
         }
     }
 
-    override suspend fun deleteSession(deckId: String) {
+    override suspend fun deleteSession(deckId: String, studyDirection: StudyDirection?) {
         db.write { conn ->
-            conn.prepareStatement("DELETE FROM study_sessions WHERE deck_id = ?").use { ps ->
-                ps.setString(1, deckId)
-                ps.executeUpdate()
+            if (studyDirection == null) {
+                conn.prepareStatement("DELETE FROM study_sessions WHERE deck_id = ?").use { ps ->
+                    ps.setString(1, deckId)
+                    ps.executeUpdate()
+                }
+            } else {
+                val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+                conn.prepareStatement(
+                    "DELETE FROM study_sessions WHERE deck_id = ? AND study_direction = ?",
+                ).use { ps ->
+                    ps.setString(1, deckId)
+                    ps.setString(2, canonicalDir.name)
+                    ps.executeUpdate()
+                }
             }
         }
     }
 
-    override suspend fun recordStudyLog(cardId: String, isCorrect: Boolean): CardStudyLog {
+    override suspend fun recordStudyLog(
+        cardId: String,
+        isCorrect: Boolean,
+        studyDirection: StudyDirection,
+    ): CardStudyLog {
         val log = CardStudyLog(
             id = UUID.randomUUID().toString(),
             cardId = cardId,
             isCorrect = isCorrect,
             studiedAt = System.currentTimeMillis(),
+            studyDirection = studyDirection,
         )
         db.write { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO card_study_logs (id, card_id, is_correct, studied_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO card_study_logs (id, card_id, is_correct, studied_at, study_direction)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     card_id = excluded.card_id,
                     is_correct = excluded.is_correct,
-                    studied_at = excluded.studied_at
+                    studied_at = excluded.studied_at,
+                    study_direction = excluded.study_direction
                 """.trimIndent(),
             ).use { ps ->
                 ps.setString(1, log.id)
                 ps.setString(2, log.cardId)
                 ps.setInt(3, if (log.isCorrect) 1 else 0)
                 ps.setLong(4, log.studiedAt)
+                ps.setString(5, log.studyDirection.name)
                 ps.executeUpdate()
             }
         }
         return log
+    }
+
+    override suspend fun getLatestLogForCard(
+        cardId: String,
+        studyDirection: StudyDirection,
+    ): CardStudyLog? = db.read { conn ->
+        conn.prepareStatement(
+            """
+            SELECT * FROM card_study_logs
+            WHERE card_id = ? AND study_direction = ?
+            ORDER BY studied_at DESC, rowid DESC
+            LIMIT 1
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, cardId)
+            ps.setString(2, studyDirection.name)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) rs.toStudyLog() else null
+            }
+        }
     }
 
     override suspend fun getRecentLogsForCard(cardId: String, limit: Int): List<CardStudyLog> = db.read { conn ->
@@ -653,9 +725,12 @@ class DesktopWordsRepository(
             }
         }
 
-    private fun querySession(conn: Connection, deckId: String): StudySession? =
-        conn.prepareStatement("SELECT * FROM study_sessions WHERE deck_id = ?").use { ps ->
+    private fun querySession(conn: Connection, deckId: String, studyDirection: StudyDirection): StudySession? =
+        conn.prepareStatement(
+            "SELECT * FROM study_sessions WHERE deck_id = ? AND study_direction = ?",
+        ).use { ps ->
             ps.setString(1, deckId)
+            ps.setString(2, studyDirection.name)
             ps.executeQuery().use { rs ->
                 if (rs.next()) rs.toStudySession() else null
             }
@@ -698,11 +773,14 @@ class DesktopWordsRepository(
             """
             SELECT l.* FROM card_study_logs l
             INNER JOIN cards c ON c.id = l.card_id
+            INNER JOIN decks d ON c.deck_id = d.id
             WHERE c.deck_id = ?
+              AND l.study_direction = CASE WHEN d.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
               AND l.id = (
                   SELECT l2.id FROM card_study_logs l2
                   WHERE l2.card_id = l.card_id
-                  ORDER BY l2.studied_at DESC, l2.id DESC
+                    AND l2.study_direction = l.study_direction
+                  ORDER BY l2.studied_at DESC, l2.rowid DESC
                   LIMIT 1
               )
             """.trimIndent(),
@@ -724,37 +802,6 @@ class DesktopWordsRepository(
             }
         }
 
-    private fun queryCardsWithLatestStudyTimeBeforeBySubject(
-        conn: Connection,
-        subjectId: String,
-        beforeTimestamp: Long,
-    ): List<Pair<Card, Long>> =
-        conn.prepareStatement(
-            """
-            SELECT cards.*, latest_log.max_studied_at
-            FROM cards
-            INNER JOIN decks ON cards.deck_id = decks.id
-            INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
-                FROM card_study_logs
-                WHERE studied_at < ?
-                GROUP BY card_id
-            ) latest_log ON cards.id = latest_log.card_id
-            WHERE decks.subject_id = ?
-            ORDER BY latest_log.max_studied_at DESC
-            """.trimIndent(),
-        ).use { ps ->
-            ps.setLong(1, beforeTimestamp)
-            ps.setString(2, subjectId)
-            ps.executeQuery().use { rs ->
-                buildList {
-                    while (rs.next()) {
-                        add(rs.toCard() to rs.getLong("max_studied_at"))
-                    }
-                }
-            }
-        }
-
     private fun queryCardsWithLatestStudyTimeBySubject(
         conn: Connection,
         subjectId: String,
@@ -765,10 +812,12 @@ class DesktopWordsRepository(
             FROM cards
             INNER JOIN decks ON cards.deck_id = decks.id
             INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
+                SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
                 FROM card_study_logs
-                GROUP BY card_id
-            ) latest_log ON cards.id = latest_log.card_id
+                GROUP BY card_id, study_direction
+            ) latest_log
+              ON cards.id = latest_log.card_id
+             AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
             WHERE decks.subject_id = ?
             ORDER BY latest_log.max_studied_at DESC
             """.trimIndent(),
@@ -791,11 +840,14 @@ class DesktopWordsRepository(
             """
             SELECT cards.*, latest_log.max_studied_at
             FROM cards
+            INNER JOIN decks ON cards.deck_id = decks.id
             INNER JOIN (
-                SELECT card_id, MAX(studied_at) AS max_studied_at
+                SELECT card_id, study_direction, MAX(studied_at) AS max_studied_at
                 FROM card_study_logs
-                GROUP BY card_id
-            ) latest_log ON cards.id = latest_log.card_id
+                GROUP BY card_id, study_direction
+            ) latest_log
+              ON cards.id = latest_log.card_id
+             AND latest_log.study_direction = CASE WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM' ELSE 'TERM_TO_DESCRIPTION' END
             WHERE cards.deck_id = ?
             ORDER BY latest_log.max_studied_at DESC
             """.trimIndent(),
@@ -849,9 +901,10 @@ class DesktopWordsRepository(
             """
             INSERT INTO cards (
                 id, deck_id, front, back, user_question, user_supplement,
-                is_bookmarked, order_index, created_at, snoozed_until, snooze_level
+                is_bookmarked, order_index, created_at, snoozed_until, snooze_level,
+                bookmarked_direction
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 deck_id = excluded.deck_id,
                 front = excluded.front,
@@ -862,7 +915,8 @@ class DesktopWordsRepository(
                 order_index = excluded.order_index,
                 created_at = excluded.created_at,
                 snoozed_until = excluded.snoozed_until,
-                snooze_level = excluded.snooze_level
+                snooze_level = excluded.snooze_level,
+                bookmarked_direction = excluded.bookmarked_direction
             """.trimIndent(),
         ).use { ps ->
             ps.setString(1, card.id)
@@ -880,6 +934,11 @@ class DesktopWordsRepository(
                 ps.setNull(10, Types.INTEGER)
             }
             ps.setInt(11, card.snoozeLevel)
+            if (card.isBookmarked && card.bookmarkedDirection != null) {
+                ps.setString(12, card.bookmarkedDirection!!.name)
+            } else {
+                ps.setNull(12, Types.VARCHAR)
+            }
             ps.executeUpdate()
         }
     }
@@ -915,6 +974,7 @@ class DesktopWordsRepository(
     private fun ResultSet.toCard(): Card {
         val rawSnooze = getLong("snoozed_until")
         val snoozedUntil = if (wasNull()) null else rawSnooze
+        val isBookmarked = getInt("is_bookmarked") != 0
         return Card(
             id = getString("id"),
             deckId = getString("deck_id"),
@@ -922,30 +982,43 @@ class DesktopWordsRepository(
             description = getString("back"),
             userQuestion = getString("user_question"),
             userSupplement = getString("user_supplement"),
-            isBookmarked = getInt("is_bookmarked") != 0,
+            isBookmarked = isBookmarked,
             orderIndex = getInt("order_index"),
             createdAt = getLong("created_at"),
             snoozedUntil = snoozedUntil,
             snoozeLevel = getInt("snooze_level"),
+            bookmarkedDirection = if (isBookmarked) {
+                StudyDirection.fromStorageOrNull(getString("bookmarked_direction"))
+            } else {
+                null
+            },
         )
     }
 
-    private fun ResultSet.toStudySession(): StudySession = StudySession(
-        deckId = getString("deck_id"),
-        partIndex = getInt("part_index"),
-        currentCardIndex = getInt("current_card_index"),
-        queueCardIds = StudySession.parseCardIds(getString("queue_card_ids_json")),
-        retryCardIds = StudySession.parseCardIds(getString("retry_card_ids_json")),
-        isCompleted = getInt("is_completed") != 0,
-        lastStudiedAt = getLong("last_studied_at"),
-        completedPartIndices = StudySession.parsePartIndices(getString("completed_part_indices_json")),
-    )
+    private fun ResultSet.toStudySession(): StudySession {
+        val deckId = getString("deck_id")
+        return StudySession(
+            deckId = deckId,
+            partIndex = getInt("part_index"),
+            currentCardIndex = getInt("current_card_index"),
+            queueCardIds = StudySession.parseCardIds(getString("queue_card_ids_json")),
+            retryCardIds = StudySession.parseCardIds(getString("retry_card_ids_json")),
+            isCompleted = getInt("is_completed") != 0,
+            lastStudiedAt = getLong("last_studied_at"),
+            completedPartIndices = StudySession.parsePartIndices(getString("completed_part_indices_json")),
+            studyDirection = StudyDirection.canonicalSessionDirection(
+                deckId = deckId,
+                studyDirection = StudyDirection.fromStorage(getString("study_direction")),
+            ),
+        )
+    }
 
     private fun ResultSet.toStudyLog(): CardStudyLog = CardStudyLog(
         id = getString("id"),
         cardId = getString("card_id"),
         isCorrect = getInt("is_correct") != 0,
         studiedAt = getLong("studied_at"),
+        studyDirection = StudyDirection.fromStorage(getString("study_direction")),
     )
 
     override fun getSugorokuProgress(): Flow<SugorokuProgress> = reactiveQuery { conn ->
@@ -1088,12 +1161,17 @@ class DesktopWordsRepository(
                     """
                     INSERT INTO study_sessions (
                         deck_id, part_index, current_card_index, queue_card_ids_json,
-                        retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json
+                        retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json,
+                        study_direction
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
                 ).use { ps ->
                     for (session in snapshot.studySessions) {
+                        val canonicalDir = StudyDirection.canonicalSessionDirection(
+                            session.deckId,
+                            session.studyDirection,
+                        )
                         ps.setString(1, session.deckId)
                         ps.setInt(2, session.partIndex)
                         ps.setInt(3, session.currentCardIndex)
@@ -1102,6 +1180,7 @@ class DesktopWordsRepository(
                         ps.setInt(6, if (session.isCompleted) 1 else 0)
                         ps.setLong(7, session.lastStudiedAt)
                         ps.setString(8, session.completedPartIndicesJson())
+                        ps.setString(9, canonicalDir.name)
                         ps.executeUpdate()
                     }
                 }
@@ -1110,8 +1189,8 @@ class DesktopWordsRepository(
             if (snapshot.cardStudyLogs.isNotEmpty()) {
                 conn.prepareStatement(
                     """
-                    INSERT INTO card_study_logs (id, card_id, is_correct, studied_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO card_study_logs (id, card_id, is_correct, studied_at, study_direction)
+                    VALUES (?, ?, ?, ?, ?)
                     """.trimIndent(),
                 ).use { ps ->
                     for (log in snapshot.cardStudyLogs) {
@@ -1119,6 +1198,7 @@ class DesktopWordsRepository(
                         ps.setString(2, log.cardId)
                         ps.setInt(3, if (log.isCorrect) 1 else 0)
                         ps.setLong(4, log.studiedAt)
+                        ps.setString(5, log.studyDirection.name)
                         ps.executeUpdate()
                     }
                 }

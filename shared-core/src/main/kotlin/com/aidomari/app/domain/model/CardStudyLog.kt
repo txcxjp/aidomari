@@ -5,4 +5,5 @@ data class CardStudyLog(
     val cardId: String,
     val isCorrect: Boolean,
     val studiedAt: Long = System.currentTimeMillis(),
+    val studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
 )

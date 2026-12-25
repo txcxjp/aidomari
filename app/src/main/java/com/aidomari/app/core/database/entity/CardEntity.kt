@@ -46,4 +46,6 @@ data class CardEntity(
     val snoozedUntil: Long? = null,
     @ColumnInfo(name = "snooze_level", defaultValue = "0")
     val snoozeLevel: Int = 0,
+    @ColumnInfo(name = "bookmarked_direction")
+    val bookmarkedDirection: String? = null,
 )

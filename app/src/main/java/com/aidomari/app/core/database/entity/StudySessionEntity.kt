@@ -3,10 +3,11 @@ package com.aidomari.app.core.database.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
-import androidx.room.PrimaryKey
+import com.aidomari.app.domain.model.StudyDirection
 
 @Entity(
     tableName = "study_sessions",
+    primaryKeys = ["deck_id", "study_direction"],
     foreignKeys = [
         ForeignKey(
             entity = DeckEntity::class,
@@ -17,7 +18,6 @@ import androidx.room.PrimaryKey
     ],
 )
 data class StudySessionEntity(
-    @PrimaryKey
     @ColumnInfo(name = "deck_id")
     val deckId: String,
     @ColumnInfo(name = "part_index")
@@ -34,4 +34,6 @@ data class StudySessionEntity(
     val lastStudiedAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "completed_part_indices_json")
     val completedPartIndicesJson: String = "[]",
+    @ColumnInfo(name = "study_direction", defaultValue = "TERM_TO_DESCRIPTION")
+    val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
 )

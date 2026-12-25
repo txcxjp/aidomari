@@ -2,6 +2,7 @@ package com.aidomari.app.ui.study
 
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.StudyDirection
 
 data class StudyUiState(
     val isLoading: Boolean = true,
@@ -10,6 +11,8 @@ data class StudyUiState(
     val partIndex: Int = 0,
     val currentCard: Card? = null,
     val nextCard: Card? = null,
+    val currentStudyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+    val nextStudyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
     val isFlipped: Boolean = false,
     val queueSize: Int = 0,
     val totalInPart: Int = 0,

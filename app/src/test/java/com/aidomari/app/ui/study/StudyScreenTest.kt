@@ -614,10 +614,17 @@ class StudyScreenTest {
         override suspend fun deleteCard(cardId: String) {
             cards.removeIf { it.id == cardId }
         }
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             val idx = cards.indexOfFirst { it.id == cardId }
             if (idx >= 0) {
-                cards[idx] = cards[idx].copy(isBookmarked = isBookmarked)
+                cards[idx] = cards[idx].copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = if (isBookmarked) bookmarkedDirection else null,
+                )
             }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> =
@@ -626,9 +633,18 @@ class StudyScreenTest {
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cards.toList()
 
-        override suspend fun getSession(deckId: String): StudySession? = null
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(null)
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? = null
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> = flowOf(null)
         override suspend fun saveSession(session: StudySession) {}
-        override suspend fun deleteSession(deckId: String) {}
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {}
     }
 }

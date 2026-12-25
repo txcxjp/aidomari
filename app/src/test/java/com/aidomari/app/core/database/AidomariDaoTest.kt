@@ -171,10 +171,11 @@ class AidomariDaoTest {
         val card = CardEntity(id = "card-1", deckId = "deck-1", term = "difficult", description = "難しい", isBookmarked = false)
         dao.insertCard(card)
 
-        dao.setBookmark("card-1", true)
+        dao.setBookmark("card-1", true, "TERM_TO_DESCRIPTION")
         val bookmarked = dao.getBookmarkedCardsBySubject("sub-1").first()
         assertEquals(1, bookmarked.size)
         assertEquals("difficult", bookmarked[0].term)
+        assertEquals("TERM_TO_DESCRIPTION", bookmarked[0].bookmarkedDirection)
     }
 
     @Test
@@ -799,6 +800,7 @@ class AidomariDaoTest {
                 AidomariDatabase.MIGRATION_11_12,
                 AidomariDatabase.MIGRATION_12_13,
                 AidomariDatabase.MIGRATION_13_14,
+                AidomariDatabase.MIGRATION_14_15,
             )
             .build()
     }
@@ -881,5 +883,92 @@ class AidomariDaoTest {
             upgradedV13.close()
             context.getDatabasePath(v13Name).delete()
         }
+    }
+
+    @Test
+    fun upgradeFromV14_toV15_backfillsDirectionsAndSupportsDualDirectionSessions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "upgrade_v14_to_v15.db"
+        val upgraded = openRealMigrationDb(context, dbName, initialVersion = 14) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
+            db.execSQL("INSERT INTO subjects VALUES ('sub-1', '人文学', 'ja-JP', 0, 1000, 0, 'INDIGO')")
+            db.execSQL("INSERT INTO decks VALUES ('deck-term', 'sub-1', '正順', 50, 0, 0, 0, 0, 1.0, 0, 1000)")
+            db.execSQL("INSERT INTO decks VALUES ('deck-desc', 'sub-1', '逆順', 7, 0, 0, 1, 0, 1.0, 1, 1000)")
+            db.execSQL("INSERT INTO decks VALUES ('past_yesterday_sub-1', 'sub-1', '昨日のカード', 50, 1, 0, 1, 0, 1.0, 0, 1000)")
+            db.execSQL("INSERT INTO decks VALUES ('bookmark_sub-1', 'sub-1', '苦手単語（ブックマーク）', 50, 1, 0, 0, 0, 1.0, 0, 1000)")
+
+            db.execSQL("INSERT INTO cards VALUES ('c-term-bm', 'deck-term', 'word1', 'desc1', '', '', 1, 0, 1000, NULL, 0)")
+            db.execSQL("INSERT INTO cards VALUES ('c-desc-bm', 'deck-desc', 'word2', 'desc2', '', '', 1, 0, 1000, NULL, 0)")
+            db.execSQL("INSERT INTO cards VALUES ('c-desc-plain', 'deck-desc', 'word3', 'desc3', '', '', 0, 1, 1000, NULL, 0)")
+
+            db.execSQL("INSERT INTO card_study_logs VALUES ('log-t', 'c-term-bm', 1, 1500)")
+            db.execSQL("INSERT INTO card_study_logs VALUES ('log-d', 'c-desc-bm', 0, 1600)")
+
+            db.execSQL("INSERT INTO study_sessions VALUES ('deck-desc', 0, 2, '[\"c-desc-bm\"]', '[]', 0, 1700, '[0]')")
+            db.execSQL("INSERT INTO study_sessions VALUES ('past_yesterday_sub-1', 0, 1, '[\"c-desc-bm\"]', '[]', 0, 1750, '[]')")
+        }
+        try {
+            val dao = upgraded.aidomariDao()
+            assertEquals("TERM_TO_DESCRIPTION", dao.getCardById("c-term-bm")?.bookmarkedDirection)
+            assertEquals("DESCRIPTION_TO_TERM", dao.getCardById("c-desc-bm")?.bookmarkedDirection)
+            assertEquals(null, dao.getCardById("c-desc-plain")?.bookmarkedDirection)
+
+            val logsById = dao.getAllStudyLogsSync().associateBy { it.id }
+            assertEquals("TERM_TO_DESCRIPTION", logsById["log-t"]?.studyDirection)
+            assertEquals("DESCRIPTION_TO_TERM", logsById["log-d"]?.studyDirection)
+
+            val migratedDescSession = dao.getSession("deck-desc", "DESCRIPTION_TO_TERM")
+            assertNotNull(migratedDescSession)
+            assertEquals(setOf(0), com.aidomari.app.domain.model.StudySession.parsePartIndices(migratedDescSession!!.completedPartIndicesJson))
+
+            val migratedPastSession = dao.getSession("past_yesterday_sub-1", "TERM_TO_DESCRIPTION")
+            assertNotNull(migratedPastSession)
+
+            // Same deck can now persist independent sessions for BOTH directions
+            dao.insertOrUpdateSession(
+                StudySessionEntity(
+                    deckId = "deck-desc",
+                    partIndex = 1,
+                    completedPartIndicesJson = "[1]",
+                    studyDirection = "TERM_TO_DESCRIPTION",
+                ),
+            )
+            assertNotNull(dao.getSession("deck-desc", "TERM_TO_DESCRIPTION"))
+            assertNotNull(dao.getSession("deck-desc", "DESCRIPTION_TO_TERM"))
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(dbName).delete()
+        }
+    }
+
+    @Test
+    fun directionAwareProgressAndLearnedCardsQueries_filterByParentDeckDirection() = runBlocking {
+        val subject = SubjectEntity(id = "sub-dir", name = "英語")
+        dao.insertSubject(subject)
+        val deck = DeckEntity(id = "deck-dir", subjectId = "sub-dir", name = "単語", reverseMode = false)
+        dao.insertDeck(deck)
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "c1", deckId = "deck-dir", term = "A", description = "あ"),
+                CardEntity(id = "c2", deckId = "deck-dir", term = "B", description = "い"),
+            ),
+        )
+        dao.insertStudyLogs(
+            listOf(
+                CardStudyLogEntity("l1", "c1", isCorrect = true, studiedAt = 1000L, studyDirection = "TERM_TO_DESCRIPTION"),
+                CardStudyLogEntity("l2", "c2", isCorrect = false, studiedAt = 1100L, studyDirection = "DESCRIPTION_TO_TERM"),
+            ),
+        )
+
+        // When reverseMode = false (TERM_TO_DESCRIPTION): only c1's log/learned status matches
+        assertEquals(listOf("l1"), dao.getLatestLogsForDeckSync("deck-dir").map { it.id })
+        assertEquals(listOf("c1"), dao.getCardsWithLatestStudyTimeByDeckSync("deck-dir").map { it.card.id })
+        assertEquals(listOf("c1"), dao.getCardsWithLatestStudyTimeBySubjectSync("sub-dir").map { it.card.id })
+
+        // Switch deck to DESCRIPTION_TO_TERM (reverseMode = true): only c2's log/learned status matches
+        dao.insertDeck(deck.copy(reverseMode = true))
+        assertEquals(listOf("l2"), dao.getLatestLogsForDeckSync("deck-dir").map { it.id })
+        assertEquals(listOf("c2"), dao.getCardsWithLatestStudyTimeByDeckSync("deck-dir").map { it.card.id })
+        assertEquals(listOf("c2"), dao.getCardsWithLatestStudyTimeBySubjectSync("sub-dir").map { it.card.id })
     }
 }

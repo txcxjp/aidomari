@@ -404,10 +404,17 @@ class CardListViewModelTest {
             cards.removeIf { it.id == cardId }
             syncCardsFlow()
         }
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
             val idx = cards.indexOfFirst { it.id == cardId }
             if (idx != -1) {
-                cards[idx] = cards[idx].copy(isBookmarked = isBookmarked)
+                cards[idx] = cards[idx].copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = if (isBookmarked) bookmarkedDirection else null,
+                )
                 syncCardsFlow()
             }
         }
@@ -417,14 +424,23 @@ class CardListViewModelTest {
             cards.filter { it.term.contains(query) }
         override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cards.toList()
         override fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> = cardsFlow
-        override suspend fun getSession(deckId: String): StudySession? = null
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): StudySession? = null
         override suspend fun saveSession(session: StudySession) {
         }
-        override suspend fun deleteSession(deckId: String) {
+        override suspend fun deleteSession(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection?,
+        ) {
         }
         override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck = deck
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? =
             cards.find { it.term.equals(frontWord, ignoreCase = true) }
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> = flowOf(null)
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): Flow<StudySession?> = flowOf(null)
     }
 }

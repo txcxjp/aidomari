@@ -150,7 +150,16 @@ class DeckViewModel(
 
     fun toggleBookmark(card: Card) {
         val newBookmarkState = !card.isBookmarked
-        val updatedCard = card.copy(isBookmarked = newBookmarkState)
+        val resolvedDirection = if (newBookmarkState) {
+            _decksWithParts.value.find { it.deck.id == card.deckId }?.deck?.studyDirection
+                ?: StudyDirection.TERM_TO_DESCRIPTION
+        } else {
+            null
+        }
+        val updatedCard = card.copy(
+            isBookmarked = newBookmarkState,
+            bookmarkedDirection = resolvedDirection,
+        )
         _searchResults.value = _searchResults.value.map {
             if (it.id == card.id) updatedCard else it
         }
@@ -158,7 +167,7 @@ class DeckViewModel(
             if (it.id == card.id) updatedCard else it
         }
         viewModelScope.launch {
-            repository.setBookmark(card.id, newBookmarkState)
+            repository.setBookmark(card.id, newBookmarkState, resolvedDirection)
         }
     }
 
@@ -218,7 +227,7 @@ class DeckViewModel(
                 val uiModels = decks.map { deck ->
                     val cards = repository.getCardsByDeckSync(deck.id)
                     val parts = deck.calculateParts(cards.size)
-                    val session = repository.getSession(deck.id)
+                    val session = repository.getSession(deck.id, deck.studyDirection)
                     val partModels = buildPartModels(deck.id, parts, cards, session)
 
                     val latestLogs = repository.getLatestLogsForDeckSync(deck.id)
@@ -257,19 +266,23 @@ class DeckViewModel(
         bookmarksJob = viewModelScope.launch {
             combine(
                 repository.getBookmarkedCardsBySubject(subjectId),
-                repository.getSessionFlow("bookmark_$subjectId"),
+                repository.getSessionFlow("bookmark_$subjectId", StudyDirection.TERM_TO_DESCRIPTION),
+                repository.getDecksBySubject(subjectId).onStart { emit(emptyList()) },
                 repository.getAllStudyLogsFlow().onStart { emit(emptyList()) },
-            ) { bookmarkedCards, session, _ ->
-                bookmarkedCards to session
-            }.collect { (bookmarkedCards, session) ->
+            ) { bookmarkedCards, session, decks, _ ->
+                Triple(bookmarkedCards, session, decks)
+            }.collect { (bookmarkedCards, session, decks) ->
                 if (bookmarkedCards.isEmpty()) {
                     _bookmarkDeckUiModel.value = null
                     // ブックマークが0件になったら不要セッションを掃除（空書き込みでReactiveループしないよう存在時のみ削除）
                     val bookmarkDeckId = "bookmark_$subjectId"
-                    if (session != null || repository.getSession(bookmarkDeckId) != null) {
+                    if (session != null ||
+                        repository.getSession(bookmarkDeckId, StudyDirection.TERM_TO_DESCRIPTION) != null
+                    ) {
                         repository.deleteSession(bookmarkDeckId)
                     }
                 } else {
+                    val decksById = decks.associateBy { it.id }
                     val bookmarkDeck = repository.getOrCreateBookmarkDeck(subjectId)
                     val parts = bookmarkDeck.calculateParts(bookmarkedCards.size)
                     val partModels = buildPartModels(bookmarkDeck.id, parts, bookmarkedCards, session)
@@ -277,8 +290,10 @@ class DeckViewModel(
                     var learnedCardCount = 0
                     var activeLearnedCardCount = 0
                     for (card in bookmarkedCards) {
-                        val isCorrect = repository.getRecentLogsForCard(card.id, limit = 1)
-                            .firstOrNull()?.isCorrect == true
+                        val fallbackDir = decksById[card.deckId]?.studyDirection
+                            ?: StudyDirection.TERM_TO_DESCRIPTION
+                        val targetDir = card.effectiveBookmarkedDirection(fallbackDir)
+                        val isCorrect = repository.getLatestLogForCard(card.id, targetDir)?.isCorrect == true
                         if (isCorrect) {
                             learnedCardCount++
                             if (!card.isSnoozed) {
@@ -302,7 +317,8 @@ class DeckViewModel(
     private fun observePastDayDecks() {
         viewModelScope.launch {
             val sessionSignals = PastDayDeckType.entries.map { type ->
-                repository.getSessionFlow("${type.idPrefix}$subjectId").map { }
+                repository.getSessionFlow("${type.idPrefix}$subjectId", StudyDirection.TERM_TO_DESCRIPTION)
+                    .map { }
             }
             val sessionTriggerFlow = merge(*sessionSignals.toTypedArray())
                 .onStart { emit(Unit) }
@@ -330,7 +346,7 @@ class DeckViewModel(
                     val deck = repository.getOrCreatePastDayDeck(subjectId, group.type)
                     val parts = deck.calculateParts(group.cards.size)
                     // 仮想デッキIDは日替わりで固定のため、前日以前のセッションは引き継がない
-                    val session = repository.getSession(deck.id)?.takeIf {
+                    val session = repository.getSession(deck.id, StudyDirection.TERM_TO_DESCRIPTION)?.takeIf {
                         PastDayDecksCalculator.isSameLocalDay(it.lastStudiedAt, today = today)
                     }
                     val partModels = buildPartModels(deck.id, parts, group.cards, session)
@@ -405,6 +421,7 @@ class DeckViewModel(
                     partIndex = part.partIndex,
                     isCompleted = true,
                     completedPartIndices = completedParts,
+                    studyDirection = session?.studyDirection ?: StudyDirection.TERM_TO_DESCRIPTION,
                 )
             } else {
                 null

@@ -1248,16 +1248,20 @@ private class FakeWordsRepository : WordsRepository {
     override suspend fun deleteCard(cardId: String) {
         cardsList.removeIf { it.id == cardId }
     }
-    override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {}
+    override suspend fun setBookmark(
+        cardId: String,
+        isBookmarked: Boolean,
+        bookmarkedDirection: StudyDirection?,
+    ) {}
 
     override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
     override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> = emptyList()
     override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
     override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = cardsList
-    override suspend fun getSession(deckId: String): StudySession? = null
-    override fun getSessionFlow(deckId: String): Flow<StudySession?> = MutableStateFlow(null)
+    override suspend fun getSession(deckId: String, studyDirection: StudyDirection): StudySession? = null
+    override fun getSessionFlow(deckId: String, studyDirection: StudyDirection): Flow<StudySession?> = MutableStateFlow(null)
     override suspend fun saveSession(session: StudySession) {}
-    override suspend fun deleteSession(deckId: String) {}
+    override suspend fun deleteSession(deckId: String, studyDirection: StudyDirection?) {}
 }
 
 private class FakeGeminiApiClient : GeminiApiClient {

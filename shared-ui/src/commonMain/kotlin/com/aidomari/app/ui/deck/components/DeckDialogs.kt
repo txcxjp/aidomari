@@ -180,6 +180,7 @@ fun EditDeckDialog(
     onDismissRequest: () -> Unit,
     onConfirm: (updated: Deck) -> Unit,
     allowRename: Boolean = true,
+    showStudyDirection: Boolean = Deck.supportsDeckLevelDirectionSetting(deck.id),
 ) {
     var deckName by remember(deck) { mutableStateOf(deck.name) }
     var splitSizeText by remember(deck) { mutableStateOf(deck.splitSize.toString()) }
@@ -246,17 +247,19 @@ fun EditDeckDialog(
                     Text(text = "シャッフル出題")
                     Switch(checked = shuffleMode, onCheckedChange = { shuffleMode = it })
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "出題の向き",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                StudyDirectionSelector(
-                    selected = studyDirection,
-                    onSelect = { studyDirection = it },
-                )
+                if (showStudyDirection) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "出題の向き",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StudyDirectionSelector(
+                        selected = studyDirection,
+                        onSelect = { studyDirection = it },
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -301,7 +304,7 @@ fun EditDeckDialog(
                             splitSize = splitSize,
                             autoContinue = autoContinue,
                             shuffleMode = shuffleMode,
-                            studyDirection = studyDirection,
+                            studyDirection = if (showStudyDirection) studyDirection else deck.studyDirection,
                             autoSpeak = autoSpeak,
                             speechRate = speechRate,
                         )

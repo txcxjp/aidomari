@@ -14,7 +14,7 @@ import java.sql.DriverManager
 import java.util.UUID
 
 /**
- * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v12 schema.
+ * Thread-safe SQLite helper for Aidomari Desktop matching the Android Room v15 schema.
  */
 class DesktopDatabase(
     databaseFile: File = DesktopAppDirs.databaseFile(),
@@ -132,17 +132,43 @@ class DesktopDatabase(
                     created_at INTEGER NOT NULL,
                     snoozed_until INTEGER,
                     snooze_level INTEGER NOT NULL DEFAULT 0,
+                    bookmarked_direction TEXT,
                     FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
                 )
                 """.trimIndent(),
             )
+            val addedCardBookmarkedDir = ensureColumnExists(
+                stmt = stmt,
+                tableName = "cards",
+                columnName = "bookmarked_direction",
+                columnDefinition = "TEXT",
+            )
+            if (addedCardBookmarkedDir) {
+                stmt.execute(
+                    """
+                    UPDATE cards
+                    SET bookmarked_direction = COALESCE(
+                        (
+                            SELECT CASE
+                                WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                ELSE 'TERM_TO_DESCRIPTION'
+                            END
+                            FROM decks
+                            WHERE decks.id = cards.deck_id
+                        ),
+                        'TERM_TO_DESCRIPTION'
+                    )
+                    WHERE is_bookmarked = 1 AND bookmarked_direction IS NULL
+                    """.trimIndent(),
+                )
+            }
             stmt.execute("CREATE INDEX IF NOT EXISTS index_cards_deck_id ON cards(deck_id)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_cards_front ON cards(front)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_cards_snoozed_until ON cards(snoozed_until)")
             stmt.execute(
                 """
                 CREATE TABLE IF NOT EXISTS study_sessions (
-                    deck_id TEXT NOT NULL PRIMARY KEY,
+                    deck_id TEXT NOT NULL,
                     part_index INTEGER NOT NULL DEFAULT 0,
                     current_card_index INTEGER NOT NULL DEFAULT 0,
                     queue_card_ids_json TEXT NOT NULL DEFAULT '[]',
@@ -150,10 +176,59 @@ class DesktopDatabase(
                     is_completed INTEGER NOT NULL DEFAULT 0,
                     last_studied_at INTEGER NOT NULL,
                     completed_part_indices_json TEXT NOT NULL DEFAULT '[]',
+                    study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
+                    PRIMARY KEY(deck_id, study_direction),
                     FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
                 )
                 """.trimIndent(),
             )
+            if (!hasColumn(stmt, "study_sessions", "study_direction")) {
+                stmt.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS study_sessions_new (
+                        deck_id TEXT NOT NULL,
+                        part_index INTEGER NOT NULL DEFAULT 0,
+                        current_card_index INTEGER NOT NULL DEFAULT 0,
+                        queue_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                        retry_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                        is_completed INTEGER NOT NULL DEFAULT 0,
+                        last_studied_at INTEGER NOT NULL,
+                        completed_part_indices_json TEXT NOT NULL DEFAULT '[]',
+                        study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
+                        PRIMARY KEY(deck_id, study_direction),
+                        FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    INSERT OR REPLACE INTO study_sessions_new (
+                        deck_id, part_index, current_card_index, queue_card_ids_json,
+                        retry_card_ids_json, is_completed, last_studied_at,
+                        completed_part_indices_json, study_direction
+                    )
+                    SELECT
+                        s.deck_id,
+                        s.part_index,
+                        s.current_card_index,
+                        s.queue_card_ids_json,
+                        s.retry_card_ids_json,
+                        s.is_completed,
+                        s.last_studied_at,
+                        s.completed_part_indices_json,
+                        CASE
+                            WHEN s.deck_id LIKE 'bookmark_%' OR s.deck_id LIKE 'past_%' OR s.deck_id LIKE 'random_%'
+                                THEN 'TERM_TO_DESCRIPTION'
+                            WHEN EXISTS (SELECT 1 FROM decks d WHERE d.id = s.deck_id AND d.reverse_mode = 1)
+                                THEN 'DESCRIPTION_TO_TERM'
+                            ELSE 'TERM_TO_DESCRIPTION'
+                        END
+                    FROM study_sessions s
+                    """.trimIndent(),
+                )
+                stmt.execute("DROP TABLE study_sessions")
+                stmt.execute("ALTER TABLE study_sessions_new RENAME TO study_sessions")
+            }
             stmt.execute(
                 """
                 CREATE TABLE IF NOT EXISTS card_study_logs (
@@ -161,10 +236,36 @@ class DesktopDatabase(
                     card_id TEXT NOT NULL,
                     is_correct INTEGER NOT NULL,
                     studied_at INTEGER NOT NULL,
+                    study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
                     FOREIGN KEY(card_id) REFERENCES cards(id) ON DELETE CASCADE
                 )
                 """.trimIndent(),
             )
+            val addedLogDir = ensureColumnExists(
+                stmt = stmt,
+                tableName = "card_study_logs",
+                columnName = "study_direction",
+                columnDefinition = "TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION'",
+            )
+            if (addedLogDir) {
+                stmt.execute(
+                    """
+                    UPDATE card_study_logs
+                    SET study_direction = COALESCE(
+                        (
+                            SELECT CASE
+                                WHEN decks.reverse_mode = 1 THEN 'DESCRIPTION_TO_TERM'
+                                ELSE 'TERM_TO_DESCRIPTION'
+                            END
+                            FROM cards
+                            INNER JOIN decks ON cards.deck_id = decks.id
+                            WHERE cards.id = card_study_logs.card_id
+                        ),
+                        'TERM_TO_DESCRIPTION'
+                    )
+                    """.trimIndent(),
+                )
+            }
             stmt.execute("CREATE INDEX IF NOT EXISTS index_card_study_logs_card_id ON card_study_logs(card_id)")
             stmt.execute("CREATE INDEX IF NOT EXISTS index_card_study_logs_studied_at ON card_study_logs(studied_at)")
             stmt.execute(
@@ -229,25 +330,32 @@ class DesktopDatabase(
         }
     }
 
+    private fun hasColumn(
+        stmt: java.sql.Statement,
+        tableName: String,
+        columnName: String,
+    ): Boolean = stmt.executeQuery("PRAGMA table_info($tableName)").use { rs ->
+        var found = false
+        while (rs.next()) {
+            if (rs.getString("name") == columnName) {
+                found = true
+                break
+            }
+        }
+        found
+    }
+
     private fun ensureColumnExists(
         stmt: java.sql.Statement,
         tableName: String,
         columnName: String,
         columnDefinition: String,
-    ) {
-        val exists = stmt.executeQuery("PRAGMA table_info($tableName)").use { rs ->
-            var found = false
-            while (rs.next()) {
-                if (rs.getString("name") == columnName) {
-                    found = true
-                    break
-                }
-            }
-            found
-        }
+    ): Boolean {
+        val exists = hasColumn(stmt, tableName, columnName)
         if (!exists) {
             stmt.execute("ALTER TABLE $tableName ADD COLUMN $columnName $columnDefinition")
         }
+        return !exists
     }
 
     private fun seedInitialDataIfEmpty() {
@@ -300,8 +408,8 @@ class DesktopDatabase(
 
         connection.prepareStatement(
             """
-            INSERT INTO cards (id, deck_id, front, back, user_question, user_supplement, is_bookmarked, order_index, created_at, snoozed_until, snooze_level)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO cards (id, deck_id, front, back, user_question, user_supplement, is_bookmarked, order_index, created_at, snoozed_until, snooze_level, bookmarked_direction)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { ps ->
             DefaultSampleData.sampleCards.forEachIndexed { index, card ->
@@ -316,6 +424,11 @@ class DesktopDatabase(
                 ps.setLong(9, now + index)
                 ps.setNull(10, java.sql.Types.INTEGER)
                 ps.setInt(11, 0)
+                if (card.isBookmarked) {
+                    ps.setString(12, "TERM_TO_DESCRIPTION")
+                } else {
+                    ps.setNull(12, java.sql.Types.VARCHAR)
+                }
                 ps.executeUpdate()
             }
         }

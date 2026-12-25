@@ -900,6 +900,91 @@ class DeckViewModelTest {
         assertFalse(model.hasResumableSession)
     }
 
+    @Test
+    fun regularDeck_separatesProgressAndPartSessionsPerStudyDirection() = runTest {
+        val deck = Deck(
+            id = "d-dual",
+            subjectId = "sub-1",
+            name = "両向きテスト",
+            splitSize = 5,
+            studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val c1 = Card(id = "c-1", deckId = deck.id, term = "T1", description = "D1")
+        val c2 = Card(id = "c-2", deckId = deck.id, term = "T2", description = "D2")
+        fakeRepository.saveDeck(deck)
+        fakeRepository.saveCards(listOf(c1, c2))
+        fakeRepository.studyLogs.addAll(
+            listOf(
+                CardStudyLog("l-t1", c1.id, isCorrect = true, studiedAt = 1000L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+                CardStudyLog("l-t2", c2.id, isCorrect = true, studiedAt = 1100L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+            ),
+        )
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                isCompleted = true,
+                completedPartIndices = setOf(0),
+                studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+        )
+        advanceUntilIdle()
+
+        var model = viewModel.decksWithParts.value.first { it.deck.id == deck.id }
+        assertEquals(1f, model.masteryRate, 0.001f)
+        assertTrue(model.parts.single().isCompleted)
+
+        // Toggle to DESCRIPTION_TO_TERM: progress drops to 0% and part completion is independent
+        viewModel.toggleStudyDirection(deck.id)
+        advanceUntilIdle()
+
+        model = viewModel.decksWithParts.value.first { it.deck.id == deck.id }
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, model.deck.studyDirection)
+        assertEquals(0f, model.masteryRate, 0.001f)
+        assertFalse(model.parts.single().isCompleted)
+
+        // Toggle back to TERM_TO_DESCRIPTION: both masteryRate and Part completion remain preserved
+        viewModel.toggleStudyDirection(deck.id)
+        advanceUntilIdle()
+
+        model = viewModel.decksWithParts.value.first { it.deck.id == deck.id }
+        assertEquals(1f, model.masteryRate, 0.001f)
+        assertTrue(model.parts.single().isCompleted)
+    }
+
+    @Test
+    fun bookmarkDeckProgress_tracksLatestLogInBookmarkedDirectionOnly() = runTest {
+        val deckDesc = Deck(
+            id = "d-hum",
+            subjectId = "sub-1",
+            name = "人文学",
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val c1 = Card(
+            id = "c-bm-dir",
+            deckId = deckDesc.id,
+            term = "T",
+            description = "D",
+            isBookmarked = true,
+            bookmarkedDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        fakeRepository.saveDeck(deckDesc)
+        fakeRepository.cardsList.add(c1)
+        fakeRepository.bookmarkedFlow.value = listOf(c1)
+        // Latest log overall is correct in TERM_TO_DESCRIPTION, but DESCRIPTION_TO_TERM was missed
+        fakeRepository.studyLogs.addAll(
+            listOf(
+                CardStudyLog("l-desc", c1.id, isCorrect = false, studiedAt = 1000L, studyDirection = StudyDirection.DESCRIPTION_TO_TERM),
+                CardStudyLog("l-term", c1.id, isCorrect = true, studiedAt = 2000L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+            ),
+        )
+        advanceUntilIdle()
+
+        val bm = viewModel.bookmarkDeckUiModel.value!!
+        assertEquals(0, bm.activeLearnedCardCount)
+        assertEquals(0f, bm.masteryRate, 0.001f)
+    }
+
     private class FakeDeckRepository : WordsRepository {
         val subjectsList = mutableListOf<Subject>()
         val decksList = mutableListOf<Deck>()
@@ -1009,10 +1094,24 @@ class DeckViewModelTest {
 
         override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> = pastDayFlow
 
-        override suspend fun setBookmark(cardId: String, isBookmarked: Boolean) {
+        override suspend fun setBookmark(
+            cardId: String,
+            isBookmarked: Boolean,
+            bookmarkedDirection: StudyDirection?,
+        ) {
             val idx = cardsList.indexOfFirst { it.id == cardId }
             if (idx != -1) {
-                cardsList[idx] = cardsList[idx].copy(isBookmarked = isBookmarked)
+                val card = cardsList[idx]
+                val resolvedDir = if (isBookmarked) {
+                    bookmarkedDirection ?: decksList.find { it.id == card.deckId }?.studyDirection
+                        ?: StudyDirection.TERM_TO_DESCRIPTION
+                } else {
+                    null
+                }
+                cardsList[idx] = card.copy(
+                    isBookmarked = isBookmarked,
+                    bookmarkedDirection = resolvedDir,
+                )
             }
         }
         override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = bookmarkedFlow
@@ -1033,24 +1132,53 @@ class DeckViewModelTest {
             sessionsFlow.map { it.values.toList() }
         override fun getAllStudyLogsFlow(): Flow<List<CardStudyLog>> = studyLogsFlow
 
-        override suspend fun getSession(deckId: String): StudySession? =
-            sessionsFlow.value[deckId] ?: savedSession?.takeIf { it.deckId == deckId }
-        override fun getSessionFlow(deckId: String): Flow<StudySession?> =
-            sessionsFlow.map { map -> map[deckId] ?: savedSession?.takeIf { it.deckId == deckId } }
-        override suspend fun saveSession(session: StudySession) {
-            savedSession = session
-            sessionsFlow.value = sessionsFlow.value + (session.deckId to session)
+        override suspend fun getSession(
+            deckId: String,
+            studyDirection: StudyDirection,
+        ): StudySession? {
+            val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+            return sessionsFlow.value.values.find {
+                it.deckId == deckId && it.studyDirection == canonicalDir
+            } ?: savedSession?.takeIf { it.deckId == deckId && it.studyDirection == canonicalDir }
         }
-        override suspend fun deleteSession(deckId: String) {
-            if (savedSession?.deckId == deckId) savedSession = null
-            sessionsFlow.value = sessionsFlow.value - deckId
+        override fun getSessionFlow(
+            deckId: String,
+            studyDirection: StudyDirection,
+        ): Flow<StudySession?> {
+            val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+            return sessionsFlow.map { map ->
+                map.values.find { it.deckId == deckId && it.studyDirection == canonicalDir }
+                    ?: savedSession?.takeIf { it.deckId == deckId && it.studyDirection == canonicalDir }
+            }
+        }
+        override suspend fun saveSession(session: StudySession) {
+            val canonicalDir = StudyDirection.canonicalSessionDirection(session.deckId, session.studyDirection)
+            val normalized = session.copy(studyDirection = canonicalDir)
+            savedSession = normalized
+            val key = "${normalized.deckId}|${canonicalDir.name}"
+            sessionsFlow.value = sessionsFlow.value + (key to normalized)
+        }
+        override suspend fun deleteSession(deckId: String, studyDirection: StudyDirection?) {
+            if (studyDirection == null) {
+                if (savedSession?.deckId == deckId) savedSession = null
+                sessionsFlow.value = sessionsFlow.value.filterValues { it.deckId != deckId }
+            } else {
+                val canonicalDir = StudyDirection.canonicalSessionDirection(deckId, studyDirection)
+                if (savedSession?.deckId == deckId && savedSession?.studyDirection == canonicalDir) {
+                    savedSession = null
+                }
+                val key = "$deckId|${canonicalDir.name}"
+                sessionsFlow.value = sessionsFlow.value - key
+            }
         }
 
         val studyLogs = mutableListOf<CardStudyLog>()
         override suspend fun getLatestLogsForDeckSync(deckId: String): List<CardStudyLog> {
+            val deckDirection = decksList.find { it.id == deckId }?.studyDirection
+                ?: StudyDirection.TERM_TO_DESCRIPTION
             val deckCardIds = cardsList.filter { it.deckId == deckId }.map { it.id }.toSet()
             return studyLogs
-                .filter { it.cardId in deckCardIds }
+                .filter { it.cardId in deckCardIds && it.studyDirection == deckDirection }
                 .groupBy { it.cardId }
                 .mapValues { (_, logs) -> logs.maxByOrNull { it.studiedAt }!! }
                 .values

@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aidomari.app.domain.model.Deck
-import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.ui.deck.PastDayDeckUiModel
 
 @Composable
@@ -195,7 +194,6 @@ private fun PastDayDeckItem(
 
             val hasStatusBadges = deck.autoContinue ||
                 deck.shuffleMode ||
-                deck.studyDirection == StudyDirection.DESCRIPTION_TO_TERM ||
                 deck.autoSpeak
             if (hasStatusBadges) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -209,9 +207,6 @@ private fun PastDayDeckItem(
                     }
                     if (deck.shuffleMode) {
                         SettingStatusBadge(text = "シャッフル")
-                    }
-                    if (deck.studyDirection == StudyDirection.DESCRIPTION_TO_TERM) {
-                        SettingStatusBadge(text = deck.studyDirection.label)
                     }
                     if (deck.autoSpeak) {
                         SettingStatusBadge(text = "自動読み上げ")

@@ -137,7 +137,7 @@ class DesktopPersistenceTest {
         wordsRepo.saveSession(session)
         assertEquals(setOf(0), wordsRepo.getSession("deck-1")?.completedPartIndices)
 
-        wordsRepo.recordStudyLog("c-1", isCorrect = true)
+        wordsRepo.recordStudyLog("c-1", isCorrect = true, studyDirection = StudyDirection.DESCRIPTION_TO_TERM)
         assertEquals(1, wordsRepo.getLatestLogsForDeckSync("deck-1").size)
         assertEquals(1, wordsRepo.getLearnedCardsByDeckSync("deck-1").size)
         val pastGroups = wordsRepo.getPastDayCardsBySubject("sub-1").first()
@@ -530,5 +530,97 @@ class DesktopPersistenceTest {
         val saved = articleRepo.getAllArticlesSync()
         assertEquals(2, saved.size)
         assertEquals(setOf("ノートA", "ノートB"), saved.map { it.title }.toSet())
+    }
+
+    @Test
+    fun desktopDatabase_perDirectionLogsProgressSessionsAndPastDayEntries_matchAndroidParity() = runTest {
+        val subject = Subject(id = "sub-d-dir", name = "人文学")
+        val deck = Deck(
+            id = "deck-d-dir",
+            subjectId = subject.id,
+            name = "人文学概論",
+            studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val c1 = Card(id = "c-d1", deckId = deck.id, term = "T1", description = "D1")
+        wordsRepo.saveSubject(subject)
+        wordsRepo.saveDeck(deck)
+        wordsRepo.saveCards(listOf(c1))
+
+        wordsRepo.setBookmark(c1.id, isBookmarked = true)
+        assertEquals(StudyDirection.DESCRIPTION_TO_TERM, wordsRepo.getCardById(c1.id)?.bookmarkedDirection)
+
+        val yesterdayMillis = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis() - 43_200_000L
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at, study_direction) VALUES (?, ?, ?, ?, ?)",
+            ).use { ps ->
+                ps.setString(1, "log-d-desc")
+                ps.setString(2, c1.id)
+                ps.setInt(3, 0)
+                ps.setLong(4, yesterdayMillis)
+                ps.setString(5, StudyDirection.DESCRIPTION_TO_TERM.name)
+                ps.executeUpdate()
+
+                ps.setString(1, "log-d-term")
+                ps.setString(2, c1.id)
+                ps.setInt(3, 1)
+                ps.setLong(4, yesterdayMillis + 5000L)
+                ps.setString(5, StudyDirection.TERM_TO_DESCRIPTION.name)
+                ps.executeUpdate()
+            }
+        }
+
+        // Latest deck log follows deck's current DESCRIPTION_TO_TERM direction
+        assertEquals(listOf("log-d-desc"), wordsRepo.getLatestLogsForDeckSync(deck.id).map { it.id })
+        assertEquals("log-d-term", wordsRepo.getLatestLogForCard(c1.id, StudyDirection.TERM_TO_DESCRIPTION)?.id)
+
+        val entries = wordsRepo.getPastDayEntriesSync(subject.id, PastDayDeckType.YESTERDAY)
+        assertEquals(
+            listOf(
+                c1.id to StudyDirection.DESCRIPTION_TO_TERM,
+                c1.id to StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+            entries.map { it.card.id to it.studyDirection },
+        )
+
+        // Independent sessions per direction
+        wordsRepo.saveSession(StudySession(deckId = deck.id, completedPartIndices = setOf(0), studyDirection = StudyDirection.DESCRIPTION_TO_TERM))
+        wordsRepo.saveSession(StudySession(deckId = deck.id, completedPartIndices = setOf(1), studyDirection = StudyDirection.TERM_TO_DESCRIPTION))
+        assertEquals(setOf(0), wordsRepo.getSession(deck.id, StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices)
+        assertEquals(setOf(1), wordsRepo.getSession(deck.id, StudyDirection.TERM_TO_DESCRIPTION)?.completedPartIndices)
+    }
+
+    @Test
+    fun desktopDatabase_upgradesLegacySchemaWithoutDirectionColumnsAndBackfills() = runTest {
+        val legacyFile = File(tempFolder.newFolder("legacy-db"), "legacy_desktop.db")
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${legacyFile.absolutePath}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("CREATE TABLE subjects (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, tts_language TEXT NOT NULL DEFAULT 'auto', sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0, color_theme TEXT)")
+                stmt.execute("CREATE TABLE decks (id TEXT NOT NULL PRIMARY KEY, subject_id TEXT NOT NULL, name TEXT NOT NULL, split_size INTEGER NOT NULL DEFAULT 50, auto_continue INTEGER NOT NULL DEFAULT 0, shuffle_mode INTEGER NOT NULL DEFAULT 0, reverse_mode INTEGER NOT NULL DEFAULT 0, auto_speak INTEGER NOT NULL DEFAULT 0, speech_rate REAL NOT NULL DEFAULT 1.0, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
+                stmt.execute("CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, deck_id TEXT NOT NULL, front TEXT NOT NULL, back TEXT NOT NULL, user_question TEXT NOT NULL DEFAULT '', user_supplement TEXT NOT NULL DEFAULT '', is_bookmarked INTEGER NOT NULL DEFAULT 0, order_index INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, snoozed_until INTEGER, snooze_level INTEGER NOT NULL DEFAULT 0)")
+                stmt.execute("CREATE TABLE study_sessions (deck_id TEXT NOT NULL PRIMARY KEY, part_index INTEGER NOT NULL DEFAULT 0, current_card_index INTEGER NOT NULL DEFAULT 0, queue_card_ids_json TEXT NOT NULL DEFAULT '[]', retry_card_ids_json TEXT NOT NULL DEFAULT '[]', is_completed INTEGER NOT NULL DEFAULT 0, last_studied_at INTEGER NOT NULL, completed_part_indices_json TEXT NOT NULL DEFAULT '[]')")
+                stmt.execute("CREATE TABLE card_study_logs (id TEXT NOT NULL PRIMARY KEY, card_id TEXT NOT NULL, is_correct INTEGER NOT NULL, studied_at INTEGER NOT NULL)")
+
+                stmt.execute("INSERT INTO subjects VALUES ('s1', '人文学', 'ja', 0, 1000, 0, NULL)")
+                stmt.execute("INSERT INTO decks VALUES ('d1', 's1', '逆順デッキ', 7, 0, 0, 1, 0, 1.0, 0, 1000)")
+                stmt.execute("INSERT INTO cards VALUES ('c1', 'd1', 'Q', 'A', '', '', 1, 0, 1000, NULL, 0)")
+                stmt.execute("INSERT INTO study_sessions VALUES ('d1', 0, 1, '[\"c1\"]', '[]', 0, 2000, '[0]')")
+                stmt.execute("INSERT INTO card_study_logs VALUES ('l1', 'c1', 1, 1500)")
+            }
+        }
+
+        val upgradedDb = DesktopDatabase(databaseFile = legacyFile, seedSampleDataIfEmpty = false)
+        try {
+            val upgradedRepo = DesktopWordsRepository(upgradedDb)
+            assertEquals(StudyDirection.DESCRIPTION_TO_TERM, upgradedRepo.getCardById("c1")?.bookmarkedDirection)
+            assertEquals(StudyDirection.DESCRIPTION_TO_TERM, upgradedRepo.getAllStudyLogsSync().single().studyDirection)
+            assertEquals(setOf(0), upgradedRepo.getSession("d1", StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices)
+            // Can now also store TERM_TO_DESCRIPTION session without conflict
+            upgradedRepo.saveSession(StudySession(deckId = "d1", completedPartIndices = setOf(2), studyDirection = StudyDirection.TERM_TO_DESCRIPTION))
+            assertEquals(setOf(2), upgradedRepo.getSession("d1", StudyDirection.TERM_TO_DESCRIPTION)?.completedPartIndices)
+            assertEquals(setOf(0), upgradedRepo.getSession("d1", StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices)
+        } finally {
+            upgradedDb.close()
+        }
     }
 }

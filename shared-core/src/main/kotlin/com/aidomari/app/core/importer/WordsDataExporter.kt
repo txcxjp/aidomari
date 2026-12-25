@@ -47,6 +47,7 @@ data class ExportCard(
     val createdAt: Long = 0L,
     val snoozedUntil: Long? = null,
     val snoozeLevel: Int = 0,
+    val bookmarkedDirection: String? = null,
 )
 
 @Serializable
@@ -59,6 +60,7 @@ data class ExportStudySession(
     val isCompleted: Boolean = false,
     val lastStudiedAt: Long = 0L,
     val completedPartIndices: List<Int> = emptyList(),
+    val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
 )
 
 @Serializable
@@ -67,6 +69,7 @@ data class ExportCardStudyLog(
     val cardId: String,
     val isCorrect: Boolean,
     val studiedAt: Long,
+    val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
 )
 
 @Serializable
@@ -142,6 +145,7 @@ class WordsDataExporter(
                         createdAt = card.createdAt,
                         snoozedUntil = card.snoozedUntil,
                         snoozeLevel = card.snoozeLevel,
+                        bookmarkedDirection = if (card.isBookmarked) card.bookmarkedDirection?.name else null,
                     )
                 }
                 ExportDeck(
@@ -181,6 +185,7 @@ class WordsDataExporter(
                 isCompleted = session.isCompleted,
                 lastStudiedAt = session.lastStudiedAt,
                 completedPartIndices = session.completedPartIndices.sorted(),
+                studyDirection = session.studyDirection.name,
             )
         }
 
@@ -190,6 +195,7 @@ class WordsDataExporter(
                 cardId = log.cardId,
                 isCorrect = log.isCorrect,
                 studiedAt = log.studiedAt,
+                studyDirection = log.studyDirection.name,
             )
         }
 

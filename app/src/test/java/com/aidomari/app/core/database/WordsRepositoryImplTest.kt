@@ -332,4 +332,99 @@ class WordsRepositoryImplTest {
         )
         assertTrue(articleDao.getAllArticlesSync().isEmpty())
     }
+
+    @Test
+    fun studyDirection_separatesLogsProgressBookmarksSessionsAndPastDayEntries() = runBlocking {
+        val subject = com.aidomari.app.domain.model.Subject(id = "sub-sd", name = "人文学")
+        val deckDesc = com.aidomari.app.domain.model.Deck(
+            id = "deck-sd",
+            subjectId = subject.id,
+            name = "人文学概論",
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val card1 = com.aidomari.app.domain.model.Card(
+            id = "c-sd1",
+            deckId = deckDesc.id,
+            term = "現象学",
+            description = "意識経験の構造を記述する立場",
+        )
+        val card2 = com.aidomari.app.domain.model.Card(
+            id = "c-sd2",
+            deckId = deckDesc.id,
+            term = "トピカ",
+            description = "議論の発見術",
+        )
+        repository.saveSubject(subject)
+        repository.saveDeck(deckDesc)
+        repository.saveCards(listOf(card1, card2))
+
+        // setBookmark without explicit direction resolves parent deck's DESCRIPTION_TO_TERM
+        repository.setBookmark(card1.id, isBookmarked = true)
+        assertEquals(
+            com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            repository.getCardById(card1.id)?.bookmarkedDirection,
+        )
+        // Switching bookmark off clears bookmarkedDirection
+        repository.setBookmark(card1.id, isBookmarked = false)
+        assertEquals(null, repository.getCardById(card1.id)?.bookmarkedDirection)
+
+        // Same card studied yesterday in BOTH directions -> 2 PastDay entries
+        val yesterdayNoon = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis() - 43_200_000L
+        db.aidomariDao().insertStudyLogs(
+            listOf(
+                com.aidomari.app.core.database.entity.CardStudyLogEntity(
+                    id = "l-y-desc",
+                    cardId = card1.id,
+                    isCorrect = false,
+                    studiedAt = yesterdayNoon - 10_000L,
+                    studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM.name,
+                ),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity(
+                    id = "l-y-term",
+                    cardId = card1.id,
+                    isCorrect = true,
+                    studiedAt = yesterdayNoon,
+                    studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION.name,
+                ),
+            ),
+        )
+        val yesterdayEntries = repository.getPastDayEntriesSync(
+            subject.id,
+            com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY,
+        )
+        assertEquals(
+            listOf(
+                card1.id to com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+                card1.id to com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+            yesterdayEntries.map { it.card.id to it.studyDirection },
+        )
+
+        // Independent sessions for BOTH directions on same regular deck
+        val sDesc = com.aidomari.app.domain.model.StudySession(
+            deckId = deckDesc.id,
+            completedPartIndices = setOf(0),
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val sTerm = com.aidomari.app.domain.model.StudySession(
+            deckId = deckDesc.id,
+            completedPartIndices = setOf(1),
+            studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        repository.saveSession(sDesc)
+        repository.saveSession(sTerm)
+        assertEquals(
+            setOf(0),
+            repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM)?.completedPartIndices,
+        )
+        assertEquals(
+            setOf(1),
+            repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION)?.completedPartIndices,
+        )
+
+        // Deleting with studyDirection=null deletes both
+        repository.deleteSession(deckDesc.id)
+        assertEquals(null, repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM))
+        assertEquals(null, repository.getSession(deckDesc.id, com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION))
+    }
 }
