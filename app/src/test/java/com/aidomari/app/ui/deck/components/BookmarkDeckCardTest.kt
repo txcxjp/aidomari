@@ -81,7 +81,7 @@ class BookmarkDeckCardTest {
     }
 
     @Test
-    fun bookmarkDeckCard_allCardsSnoozed_disablesPartClickAndShowsSnoozedState() {
+    fun bookmarkDeckCard_allCardsSnoozed_hidesSnoozeLabelsAndEmptyParts() {
         val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "苦手単語")
         val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 2, count = 2)
         val model = BookmarkDeckUiModel(
@@ -90,18 +90,45 @@ class BookmarkDeckCardTest {
             totalCount = 2,
             activeCount = 0,
         )
-        var clicked = false
 
         composeTestRule.setContent {
             BookmarkDeckCard(
                 model = model,
-                onPartClick = { _, _ -> clicked = true },
+                onPartClick = { _, _ -> },
             )
         }
 
-        composeTestRule.onNodeWithText("全 2 単語スヌーズ中").assertIsDisplayed()
-        composeTestRule.onNodeWithText("すべてスヌーズ中 (2 枚)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("集中学習をはじめる").performClick()
-        assertEquals(false, clicked)
+        composeTestRule.onNodeWithText("全 2 単語スヌーズ中").assertDoesNotExist()
+        composeTestRule.onNodeWithText("すべてスヌーズ中 (2 枚)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("スヌーズ中").assertDoesNotExist()
+        composeTestRule.onNodeWithText("集中学習をはじめる").assertDoesNotExist()
+    }
+
+    @Test
+    fun bookmarkDeckCard_partialSnoozedParts_hidesOnlyEmptyPart() {
+        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "苦手単語")
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 2, count = 2)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 2, endIndex = 5, count = 3)
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = null, activeCount = 0),
+                DeckPartWithSession(part = part1, session = null, activeCount = 2),
+            ),
+            totalCount = 5,
+            activeCount = 2,
+        )
+        var clickedPartIndex: Int? = null
+
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, idx -> clickedPartIndex = idx },
+            )
+        }
+
+        composeTestRule.onNodeWithText("スヌーズ中").assertDoesNotExist()
+        composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed().performClick()
+        assertEquals(1, clickedPartIndex)
     }
 }
