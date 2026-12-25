@@ -480,16 +480,6 @@ fun DeckListContent(
                         }
                     }
 
-                    if (!isSubjectArchived && pastDayDecks.isNotEmpty()) {
-                        item(key = "past_day_decks_section") {
-                            PastDayDecksCard(
-                                decks = pastDayDecks,
-                                onPartClick = onPartClick,
-                                onEditDeck = onEditDeck,
-                            )
-                        }
-                    }
-
                     if (!isSubjectArchived && activeTotalCards > 0) {
                         item(key = "random_study_section") {
                             RandomQuestionsCard(
@@ -513,6 +503,16 @@ fun DeckListContent(
                                 null
                             },
                         )
+                    }
+
+                    if (!isSubjectArchived && pastDayDecks.isNotEmpty()) {
+                        item(key = "past_day_decks_section") {
+                            PastDayDecksCard(
+                                decks = pastDayDecks,
+                                onPartClick = onPartClick,
+                                onEditDeck = onEditDeck,
+                            )
+                        }
                     }
                 }
             }
