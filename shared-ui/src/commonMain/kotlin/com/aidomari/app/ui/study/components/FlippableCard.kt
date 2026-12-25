@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,40 @@ import kotlin.math.roundToInt
 
 private const val DRAG_THRESHOLD = 220f
 
+enum class CardSwipeDirection {
+    DONE,
+    RETRY,
+}
+
+@Stable
+class FlippableCardState {
+    internal var pendingDirection by mutableStateOf<CardSwipeDirection?>(null)
+        private set
+
+    var isDismissing by mutableStateOf(false)
+        private set
+
+    val isBusy: Boolean
+        get() = isDismissing || pendingDirection != null
+
+    fun dismiss(direction: CardSwipeDirection) {
+        if (!isBusy) {
+            pendingDirection = direction
+        }
+    }
+
+    internal fun markDismissing() {
+        isDismissing = true
+    }
+
+    internal fun resetPending() {
+        pendingDirection = null
+    }
+}
+
+@Composable
+fun rememberFlippableCardState(): FlippableCardState = remember { FlippableCardState() }
+
 @Composable
 fun FlippableCard(
     isFlipped: Boolean,
@@ -54,6 +89,7 @@ fun FlippableCard(
     onDone: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    state: FlippableCardState = rememberFlippableCardState(),
     frontContent: @Composable () -> Unit,
     backContent: @Composable () -> Unit,
 ) {
@@ -64,8 +100,29 @@ fun FlippableCard(
         val screenWidthPx = constraints.maxWidth.takeIf { it > 0 }?.toFloat() ?: (400f * density)
         val offscreenTarget = (screenWidthPx * 1.2f).coerceAtLeast(1200f)
 
-        var isDismissing by remember { mutableStateOf(false) }
         val dragOffsetX = remember { Animatable(0f) }
+
+        LaunchedEffect(state.pendingDirection) {
+            val direction = state.pendingDirection ?: return@LaunchedEffect
+            if (!isFlipped || state.isDismissing) {
+                if (!isFlipped) state.resetPending()
+                return@LaunchedEffect
+            }
+            state.markDismissing()
+            val targetX = if (direction == CardSwipeDirection.DONE) offscreenTarget else -offscreenTarget
+            dragOffsetX.animateTo(
+                targetValue = targetX,
+                animationSpec = tween(
+                    durationMillis = 180,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            if (direction == CardSwipeDirection.DONE) {
+                onDone()
+            } else {
+                onRetry()
+            }
+        }
 
         // Subtle scale entrance from stack (0.94 -> 1.0)
         val entranceScale = remember { Animatable(0.94f) }
@@ -90,10 +147,10 @@ fun FlippableCard(
 
         val isBackFace = abs(rotation.value) > 90f
 
-        val gestureModifier = if (isDismissing) {
+        val gestureModifier = if (state.isDismissing) {
             Modifier
         } else {
-            Modifier.pointerInput(isFlipped) {
+            Modifier.pointerInput(isFlipped, state) {
                 val touchSlop = viewConfiguration.touchSlop
                 val flipDistance = (screenWidthPx * 0.45f).coerceIn(300f, 600f)
 
@@ -139,9 +196,10 @@ fun FlippableCard(
                                     // Back face drag end: Tinder swipe decision
                                     val offset = totalDragX
                                     coroutineScope.launch {
+                                        if (state.isDismissing) return@launch
                                         when {
                                             offset > DRAG_THRESHOLD -> {
-                                                isDismissing = true
+                                                state.markDismissing()
                                                 dragOffsetX.animateTo(
                                                     targetValue = offscreenTarget,
                                                     animationSpec = tween(
@@ -152,7 +210,7 @@ fun FlippableCard(
                                                 onDone()
                                             }
                                             offset < -DRAG_THRESHOLD -> {
-                                                isDismissing = true
+                                                state.markDismissing()
                                                 dragOffsetX.animateTo(
                                                     targetValue = -offscreenTarget,
                                                     animationSpec = tween(

@@ -1,15 +1,20 @@
 package com.aidomari.app.ui.study
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import com.aidomari.app.core.input.VolumeKeyHandler
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
@@ -327,8 +332,8 @@ class StudyScreenTest {
         // Card 1 is displayed
         composeTestRule.onNodeWithText("Delete Card 1").assertIsDisplayed()
 
-        // Open more options menu
-        composeTestRule.onNodeWithContentDescription("More Options").performClick()
+        // Open card pencil menu
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
 
         // Click "カードを削除"
         composeTestRule.onNodeWithText("カードを削除").performClick()
@@ -648,6 +653,173 @@ class StudyScreenTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("前のパートから持ち越した復習 2枚を含む").assertIsDisplayed()
+    }
+
+    @Test
+    fun studyScreen_bookmarkToggle_livesInsideCard_notInTopBar() {
+        val deck = deckWithoutAutoContinue.copy(id = "deck-bm-card")
+        val card = Card(
+            id = "bm-1",
+            deckId = deck.id,
+            term = "Star",
+            description = "星",
+            isBookmarked = false,
+        )
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.add(card)
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = deck.id,
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Exactly one Bookmark toggle exists (inside the card, not in TopBar)
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.uiState.value.currentCard?.isBookmarked == true)
+
+        // Toggles back off on back face too
+        composeTestRule.runOnUiThread { viewModel.flipCard() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(viewModel.uiState.value.currentCard?.isBookmarked == true)
+    }
+
+    @Test
+    fun studyScreen_menusAreSeparated_andTappingNotesDoesNotOpenEditDialog() {
+        val deck = deckWithoutAutoContinue.copy(id = "deck-menus")
+        val card = Card(
+            id = "m-card",
+            deckId = deck.id,
+            term = "Word",
+            description = "意味",
+            userQuestion = "Front question?",
+            userSupplement = "Back supplement note",
+        )
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.add(card)
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = deck.id,
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Front: tapping userQuestion does NOT open edit dialog
+        composeTestRule.onNodeWithText("Front question?").assertHasNoClickAction()
+        composeTestRule.onNodeWithText("カードの質問・メモを編集").assertDoesNotExist()
+
+        // Flip to back -> no "休眠" button, supplement not clickable
+        composeTestRule.runOnUiThread { viewModel.flipCard() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("休眠").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Back supplement note").assertHasNoClickAction()
+        composeTestRule.onNodeWithText("カードの質問・メモを編集").assertDoesNotExist()
+
+        // Open card pencil menu -> open edit notes dialog -> cancel
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
+        composeTestRule.onNodeWithText("しばらく表示しない", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("カードを削除").assertIsDisplayed()
+        composeTestRule.onNodeWithText("メモ・疑問点を編集").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("カードの質問・メモを編集").assertIsDisplayed()
+        composeTestRule.onNodeWithText("キャンセル").performClick()
+        composeTestRule.waitForIdle()
+
+        // TopBar More Options only contains study-wide actions
+        composeTestRule.onNodeWithContentDescription("More Options").performClick()
+        composeTestRule.onNodeWithText("音声読み上げ設定").assertIsDisplayed()
+        composeTestRule.onNodeWithText("最初からやり直す").assertIsDisplayed()
+        composeTestRule.onNodeWithText("メモ・疑問点を編集").assertDoesNotExist()
+        composeTestRule.onNodeWithText("しばらく表示しない", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("カードを削除").assertDoesNotExist()
+    }
+
+    @Test
+    fun studyScreen_volumeKeys_flipFront_andAnimateSwipeOnBack() {
+        val deck = deckWithoutAutoContinue.copy(id = "deck-vol", splitSize = 3)
+        val volCards = listOf(
+            Card(id = "v1", deckId = deck.id, term = "Vol 1", description = "意味1", orderIndex = 0),
+            Card(id = "v2", deckId = deck.id, term = "Vol 2", description = "意味2", orderIndex = 1),
+            Card(id = "v3", deckId = deck.id, term = "Vol 3", description = "意味3", orderIndex = 2),
+        )
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(volCards)
+
+        composeTestRule.setContent {
+            StudyScreen(
+                deckId = deck.id,
+                partIndex = 0,
+                viewModel = viewModel,
+                onNavigateBack = {},
+                onNavigateToPart = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Front: Volume Down flips to back
+        composeTestRule.runOnUiThread {
+            assertTrue(VolumeKeyHandler.listener?.invoke(false) == true)
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.uiState.value.isFlipped)
+
+        // Back: Volume Down animates swipe right ("覚えた") before advancing to v2
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread {
+            Snapshot.withMutableSnapshot {
+                assertTrue(VolumeKeyHandler.listener?.invoke(false) == true)
+                // Rapid repeat during slide-out must not double-trigger
+                assertTrue(VolumeKeyHandler.listener?.invoke(false) == true)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(96L)
+        assertEquals("v1", viewModel.uiState.value.currentCard?.id)
+        composeTestRule.onAllNodesWithText("覚えた", useUnmergedTree = true).assertCountEquals(2)
+
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
+        assertEquals("v2", viewModel.uiState.value.currentCard?.id)
+        assertEquals(1, viewModel.uiState.value.completedCount)
+
+        // Front on v2 -> flip -> Volume Up animates swipe left ("もう一度") before advancing to v3
+        composeTestRule.runOnUiThread {
+            assertTrue(VolumeKeyHandler.listener?.invoke(true) == true)
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.uiState.value.isFlipped)
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread {
+            Snapshot.withMutableSnapshot {
+                assertTrue(VolumeKeyHandler.listener?.invoke(true) == true)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(96L)
+        assertEquals("v2", viewModel.uiState.value.currentCard?.id)
+        composeTestRule.onAllNodesWithText("もう一度", useUnmergedTree = true).assertCountEquals(2)
+
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
+        assertEquals("v3", viewModel.uiState.value.currentCard?.id)
+        assertEquals(1, viewModel.uiState.value.retryCount)
     }
 
     private class FakeStudyWordsRepository : WordsRepository {

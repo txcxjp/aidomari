@@ -48,7 +48,9 @@ import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.study.components.CardEditNotesDialog
 import com.aidomari.app.ui.study.components.CardFaceBack
 import com.aidomari.app.ui.study.components.CardFaceFront
+import com.aidomari.app.ui.study.components.CardSwipeDirection
 import com.aidomari.app.ui.study.components.FlippableCard
+import com.aidomari.app.ui.study.components.FlippableCardState
 import com.aidomari.app.ui.study.components.KeywordBottomSheet
 import com.aidomari.app.ui.study.components.StudyCompletionDialog
 import com.aidomari.app.ui.study.components.StudyProgressBar
@@ -88,6 +90,14 @@ fun StudyScreen(
         CardSnoozeCalculator.calculateNextSnooze(it.snoozeLevel).durationLabel
     }
 
+    val currentCardKey = currentCard?.let { it.id to uiState.cardSequenceIndex }
+    val cardState = remember(currentCardKey) { FlippableCardState() }
+    val hasOpenDialog = showEditNotesDialog ||
+        showTtsSettingsDialog ||
+        showSearchDialog ||
+        showDeleteConfirmDialog ||
+        bottomSheetCard != null
+
     // Auto-speak on card display (オモテ面: 設問)
     LaunchedEffect(currentCardId, uiState.cardSequenceIndex, autoSpeak) {
         if (autoSpeak && currentCard != null) {
@@ -106,7 +116,18 @@ fun StudyScreen(
 
     // Register hardware volume key handler on platforms that support it
     PlatformVolumeKeyEffect(key = viewModel) { isUp ->
-        viewModel.onVolumeKey(isUp)
+        val state = viewModel.uiState.value
+        if (hasOpenDialog || state.isLoading || state.currentCard == null || state.isPartCompleted) {
+            return@PlatformVolumeKeyEffect false
+        }
+        if (!state.isFlipped) {
+            if (!cardState.isBusy) {
+                viewModel.flipCard()
+            }
+        } else {
+            cardState.dismiss(if (isUp) CardSwipeDirection.RETRY else CardSwipeDirection.DONE)
+        }
+        true
     }
 
     // Load deck and part when screen opens or parameters change (preserved across configuration changes)
@@ -156,11 +177,8 @@ fun StudyScreen(
             null
         },
         snoozeDurationLabel = nextSnoozeLabel,
-        keyboardShortcutsEnabled = !showEditNotesDialog &&
-            !showTtsSettingsDialog &&
-            !showSearchDialog &&
-            !showDeleteConfirmDialog &&
-            bottomSheetCard == null,
+        cardState = cardState,
+        keyboardShortcutsEnabled = !hasOpenDialog,
         modifier = modifier,
     )
 
@@ -283,6 +301,9 @@ fun StudyContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onSnoozeCard: (() -> Unit)? = null,
     snoozeDurationLabel: String? = null,
+    cardState: FlippableCardState = remember(uiState.currentCard?.id, uiState.cardSequenceIndex) {
+        FlippableCardState()
+    },
     keyboardShortcutsEnabled: Boolean = true,
 ) {
     val autoSpeak = uiState.deck?.autoSpeak == true
@@ -291,6 +312,8 @@ fun StudyContent(
     val isAutoContinue = uiState.deck?.autoContinue == true
     val hasNextPart = uiState.hasNextPart
     val focusRequester = remember { FocusRequester() }
+    val animateDone: () -> Unit = { cardState.dismiss(CardSwipeDirection.DONE) }
+    val animateRetry: () -> Unit = { cardState.dismiss(CardSwipeDirection.RETRY) }
 
     LaunchedEffect(uiState.currentCard?.id, uiState.isPartCompleted, keyboardShortcutsEnabled) {
         if (keyboardShortcutsEnabled && !uiState.isPartCompleted && uiState.currentCard != null) {
@@ -315,22 +338,28 @@ fun StudyContent(
                 }
                 when (keyEvent.key) {
                     Key.Spacebar, Key.Enter -> {
-                        onFlipCard()
+                        if (!cardState.isBusy) {
+                            onFlipCard()
+                        }
                         true
                     }
                     Key.DirectionRight, Key.D -> {
                         if (!uiState.isFlipped) {
-                            onFlipCard()
+                            if (!cardState.isBusy) {
+                                onFlipCard()
+                            }
                         } else {
-                            onMarkDone()
+                            animateDone()
                         }
                         true
                     }
                     Key.DirectionLeft, Key.A -> {
                         if (!uiState.isFlipped) {
-                            onFlipCard()
+                            if (!cardState.isBusy) {
+                                onFlipCard()
+                            }
                         } else {
-                            onMarkRetry()
+                            animateRetry()
                         }
                         true
                     }
@@ -352,17 +381,11 @@ fun StudyContent(
             StudyTopBar(
                 title = uiState.deck?.name ?: "学習",
                 subtitle = partTitle,
-                isBookmarked = uiState.currentCard?.isBookmarked ?: false,
                 onBack = onNavigateBack,
-                onToggleBookmark = onToggleBookmark,
                 onRestart = onRestartPart,
                 autoSpeakEnabled = autoSpeak,
                 onOpenTtsSettings = onOpenTtsSettings,
                 onSearchClick = onSearchClick,
-                onDeleteCard = if (uiState.currentCard != null) onDeleteCard else null,
-                onEditNotes = if (uiState.currentCard != null) onEditNotes else null,
-                onSnoozeCard = onSnoozeCard,
-                snoozeDurationLabel = snoozeDurationLabel,
             )
         },
     ) { innerPadding ->
@@ -472,6 +495,7 @@ fun StudyContent(
                                     onFlip = onFlipCard,
                                     onDone = onMarkDone,
                                     onRetry = onMarkRetry,
+                                    state = cardState,
                                     modifier = Modifier.fillMaxSize(),
                                     frontContent = {
                                         CardFaceFront(
@@ -485,7 +509,11 @@ fun StudyContent(
                                                 onSpeakText(frontText)
                                             },
                                             studyDirection = studyDirection,
-                                            onEditClick = onEditNotes,
+                                            onToggleBookmark = onToggleBookmark,
+                                            onEditNotes = onEditNotes,
+                                            onSnoozeCard = onSnoozeCard,
+                                            snoozeDurationLabel = snoozeDurationLabel,
+                                            onDeleteCard = onDeleteCard,
                                         )
                                     },
                                     backContent = {
@@ -493,8 +521,8 @@ fun StudyContent(
                                             card = card,
                                             candidateCards = uiState.subjectCards,
                                             onKeywordClick = onKeywordClick,
-                                            onDone = onMarkDone,
-                                            onRetry = onMarkRetry,
+                                            onDone = animateDone,
+                                            onRetry = animateRetry,
                                             studyDirection = studyDirection,
                                             onSpeak = {
                                                 val backText = if (studyDirection == StudyDirection.DESCRIPTION_TO_TERM) {
@@ -504,8 +532,11 @@ fun StudyContent(
                                                 }
                                                 onSpeakText(backText)
                                             },
-                                            onEditClick = onEditNotes,
-                                            onSnooze = onSnoozeCard,
+                                            onToggleBookmark = onToggleBookmark,
+                                            onEditNotes = onEditNotes,
+                                            onSnoozeCard = onSnoozeCard,
+                                            snoozeDurationLabel = snoozeDurationLabel,
+                                            onDeleteCard = onDeleteCard,
                                         )
                                     },
                                 )

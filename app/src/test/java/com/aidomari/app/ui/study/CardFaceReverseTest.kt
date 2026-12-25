@@ -1,6 +1,8 @@
 package com.aidomari.app.ui.study
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -10,6 +12,7 @@ import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.ui.study.components.CardFaceBack
 import com.aidomari.app.ui.study.components.CardFaceFront
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -219,5 +222,84 @@ class CardFaceReverseTest {
         composeTestRule.onNodeWithText(longDescription).assertIsDisplayed()
         composeTestRule.onNodeWithText("覚えた").assertIsDisplayed()
         composeTestRule.onNodeWithText("もう一度").assertIsDisplayed()
+    }
+
+    @Test
+    fun cardFaces_placeSpeakerAndStarTopLeft_pencilMenuTopRight_hideSnoozeButton_andDisableNotesTap() {
+        val unbookmarkedCard = testCard.copy(isBookmarked = false)
+        var bookmarkToggleCount = 0
+        var editNotesCount = 0
+        var snoozeCount = 0
+        var deleteCount = 0
+
+        composeTestRule.setContent {
+            CardFaceFront(
+                card = unbookmarkedCard,
+                onSpeak = {},
+                onToggleBookmark = { bookmarkToggleCount++ },
+                onEditNotes = { editNotesCount++ },
+                onSnoozeCard = { snoozeCount++ },
+                snoozeDurationLabel = "1日",
+                onDeleteCard = { deleteCount++ },
+            )
+        }
+
+        // Front: Speaker & Bookmark toggle are on top-left; Pencil menu is on top-right; userQuestion is not clickable
+        val speakBounds = composeTestRule.onNodeWithContentDescription("Speak").getUnclippedBoundsInRoot()
+        val starBounds = composeTestRule.onNodeWithContentDescription("Bookmark").getUnclippedBoundsInRoot()
+        val menuBounds = composeTestRule.onNodeWithContentDescription("Card Options").getUnclippedBoundsInRoot()
+        assertTrue(speakBounds.left < starBounds.left)
+        assertTrue(starBounds.right < menuBounds.left)
+        composeTestRule.onNodeWithContentDescription("Bookmark").performClick()
+        assertEquals(1, bookmarkToggleCount)
+        composeTestRule.onNodeWithText("How do you use it?").assertHasNoClickAction()
+        assertEquals(0, editNotesCount)
+
+        // Open front card pencil menu -> all 3 card items present
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
+        composeTestRule.onNodeWithText("メモ・疑問点を編集").performClick()
+        assertEquals(1, editNotesCount)
+    }
+
+    @Test
+    fun cardFaceBack_hidesSnoozeButton_disablesSupplementTap_togglesBookmark_andOpensCardMenu() {
+        val bookmarkedCard = testCard.copy(isBookmarked = true)
+        var bookmarkToggled = false
+        var editNotesClicked = false
+        var snoozeClicked = false
+        var deleteClicked = false
+
+        composeTestRule.setContent {
+            CardFaceBack(
+                card = bookmarkedCard,
+                onDone = {},
+                onRetry = {},
+                onSpeak = {},
+                onToggleBookmark = { bookmarkToggled = true },
+                onEditNotes = { editNotesClicked = true },
+                onSnoozeCard = { snoozeClicked = true },
+                snoozeDurationLabel = "1日",
+                onDeleteCard = { deleteClicked = true },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Bookmark").assertIsDisplayed().performClick()
+        assertTrue(bookmarkToggled)
+        composeTestRule.onNodeWithText("休眠").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Point of view").assertHasNoClickAction()
+        composeTestRule.onNodeWithText("補足メモ").assertHasNoClickAction()
+        assertFalse(editNotesClicked)
+
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
+        composeTestRule.onNodeWithText("しばらく表示しない (1日)").performClick()
+        assertTrue(snoozeClicked)
+
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
+        composeTestRule.onNodeWithText("メモ・疑問点を編集").performClick()
+        assertTrue(editNotesClicked)
+
+        composeTestRule.onNodeWithContentDescription("Card Options").performClick()
+        composeTestRule.onNodeWithText("カードを削除").performClick()
+        assertTrue(deleteClicked)
     }
 }

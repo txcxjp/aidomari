@@ -1,6 +1,5 @@
 package com.aidomari.app.ui.study.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,7 +34,11 @@ fun CardFaceFront(
     onSpeak: () -> Unit,
     modifier: Modifier = Modifier,
     studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
-    onEditClick: (() -> Unit)? = null,
+    onToggleBookmark: (() -> Unit)? = null,
+    onEditNotes: (() -> Unit)? = null,
+    onSnoozeCard: (() -> Unit)? = null,
+    snoozeDurationLabel: String? = null,
+    onDeleteCard: (() -> Unit)? = null,
 ) {
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
     val promptText = if (isDescriptionFirst) card.description else card.term
@@ -57,29 +54,16 @@ fun CardFaceFront(
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
-        // Bookmarked indicator icon at top start if bookmarked
-        if (card.isBookmarked) {
-            Icon(
-                imageVector = Icons.Default.Star,
-                contentDescription = "Bookmarked",
-                tint = Color(0xFFFFB300),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp),
-            )
-        }
-
-        // Speaker icon at top end to replay front face audio
-        IconButton(
-            onClick = onSpeak,
-            modifier = Modifier.align(Alignment.TopEnd),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                contentDescription = "Speak",
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
+        CardFaceHeader(
+            isBookmarked = card.isBookmarked,
+            onSpeak = onSpeak,
+            modifier = Modifier.align(Alignment.TopCenter),
+            onToggleBookmark = onToggleBookmark,
+            onEditNotes = onEditNotes,
+            onSnoozeCard = onSnoozeCard,
+            snoozeDurationLabel = snoozeDurationLabel,
+            onDeleteCard = onDeleteCard,
+        )
 
         // Center content: prompt word/meaning and question
         Column(
@@ -110,7 +94,6 @@ fun CardFaceFront(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ),
-                    modifier = if (onEditClick != null) Modifier.clickable { onEditClick() } else Modifier,
                 ) {
                     Text(
                         text = card.userQuestion,
@@ -143,7 +126,7 @@ private fun CardFaceFrontPreview() {
             card = PreviewSampleData.sampleCard,
             onSpeak = {},
             studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
-            onEditClick = {},
+            onEditNotes = {},
         )
     }
 }

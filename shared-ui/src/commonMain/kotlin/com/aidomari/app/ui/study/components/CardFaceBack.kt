@@ -1,6 +1,5 @@
 package com.aidomari.app.ui.study.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,22 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Snooze
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -55,8 +49,11 @@ fun CardFaceBack(
     onKeywordClick: (DomainCard) -> Unit = {},
     studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
     onSpeak: (() -> Unit)? = null,
-    onEditClick: (() -> Unit)? = null,
-    onSnooze: (() -> Unit)? = null,
+    onToggleBookmark: (() -> Unit)? = null,
+    onEditNotes: (() -> Unit)? = null,
+    onSnoozeCard: (() -> Unit)? = null,
+    snoozeDurationLabel: String? = null,
+    onDeleteCard: (() -> Unit)? = null,
 ) {
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
     val scrollState = rememberScrollState()
@@ -68,37 +65,23 @@ fun CardFaceBack(
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
-        if (card.isBookmarked) {
-            Icon(
-                imageVector = Icons.Default.Star,
-                contentDescription = "Bookmarked",
-                tint = Color(0xFFFFB300),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp),
-            )
-        }
-
-        // Speaker icon at top end to replay back face audio
-        if (onSpeak != null) {
-            IconButton(
-                onClick = onSpeak,
-                modifier = Modifier.align(Alignment.TopEnd),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = "Speak",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
+        CardFaceHeader(
+            isBookmarked = card.isBookmarked,
+            onSpeak = onSpeak,
+            modifier = Modifier.align(Alignment.TopCenter),
+            onToggleBookmark = onToggleBookmark,
+            onEditNotes = onEditNotes,
+            onSnoozeCard = onSnoozeCard,
+            snoozeDurationLabel = snoozeDurationLabel,
+            onDeleteCard = onDeleteCard,
+        )
 
         // Center scrollable content
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 44.dp, bottom = 56.dp)
+                .padding(start = 8.dp, end = 8.dp, top = 48.dp, bottom = 56.dp)
                 .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -184,9 +167,7 @@ fun CardFaceBack(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (onEditClick != null) Modifier.clickable { onEditClick() } else Modifier),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -216,7 +197,7 @@ fun CardFaceBack(
             }
         }
 
-        // Bottom grading action buttons (Left: Retry, Center: Snooze, Right: Done)
+        // Bottom grading action buttons (Left: Retry, Right: Done)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -238,24 +219,6 @@ fun CardFaceBack(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(text = "もう一度")
-            }
-
-            if (onSnooze != null) {
-                OutlinedButton(
-                    onClick = onSnooze,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Snooze,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "休眠")
-                }
             }
 
             OutlinedButton(
@@ -288,7 +251,7 @@ private fun CardFaceBackPreview() {
             onKeywordClick = {},
             studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
             onSpeak = {},
-            onEditClick = {},
+            onEditNotes = {},
         )
     }
 }
