@@ -1,5 +1,6 @@
 package com.aidomari.app.ui.deck.components
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,7 +27,7 @@ class BookmarkDeckCardTest {
 
     @Test
     fun bookmarkDeckCard_displaysInfo_andHandlesPartClick() {
-        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "苦手単語")
+        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "ブックマーク")
         val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 5, count = 5)
         val partWithSession = DeckPartWithSession(part = part, session = null)
         val model = BookmarkDeckUiModel(
@@ -48,7 +49,11 @@ class BookmarkDeckCardTest {
             )
         }
 
-        composeTestRule.onNodeWithText("苦手単語（ブックマーク）").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ブックマーク").assertIsDisplayed()
+        composeTestRule.onNodeWithText("苦手単語（ブックマーク）").assertDoesNotExist()
+        composeTestRule.onNodeWithText("0 / 5 単語").assertIsDisplayed()
+        // Only the part row displays "5 枚" (top-right card count chip was removed)
+        composeTestRule.onAllNodesWithText("5 枚").assertCountEquals(1)
         composeTestRule.onAllNodesWithText("5 枚")[0].assertIsDisplayed()
         composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed()
 

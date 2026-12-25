@@ -4,8 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Card
@@ -102,7 +101,6 @@ fun PastDayDecksCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PastDayDeckItem(
     model: PastDayDeckUiModel,
@@ -126,7 +124,7 @@ private fun PastDayDeckItem(
                 .fillMaxWidth()
                 .padding(12.dp),
         ) {
-            // Title, count badge & edit button
+            // Title, optional auto-speak icon & edit button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -135,8 +133,16 @@ private fun PastDayDeckItem(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (deck.autoSpeak) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Auto-Speak ON",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
                         text = deck.name,
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -158,58 +164,19 @@ private fun PastDayDeckItem(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                if (onEditDeck != null) {
+                    IconButton(
+                        onClick = { onEditDeck(deck) },
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("EditPastDayDeckButton_${model.type.name}"),
                     ) {
-                        Text(
-                            text = "${model.totalCount} 枚",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "${deck.name}の設定",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    if (onEditDeck != null) {
-                        IconButton(
-                            onClick = { onEditDeck(deck) },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("EditPastDayDeckButton_${model.type.name}"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "${deck.name}の設定",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            val hasStatusBadges = deck.autoContinue ||
-                deck.shuffleMode ||
-                deck.autoSpeak
-            if (hasStatusBadges) {
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (deck.autoContinue) {
-                        SettingStatusBadge(text = "自動継続")
-                    }
-                    if (deck.shuffleMode) {
-                        SettingStatusBadge(text = "シャッフル")
-                    }
-                    if (deck.autoSpeak) {
-                        SettingStatusBadge(text = "自動読み上げ")
                     }
                 }
             }
@@ -248,20 +215,5 @@ private fun PastDayDeckItem(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingStatusBadge(text: String) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
     }
 }

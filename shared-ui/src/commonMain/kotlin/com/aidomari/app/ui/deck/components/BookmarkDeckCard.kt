@@ -57,7 +57,6 @@ fun BookmarkDeckCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -71,23 +70,10 @@ fun BookmarkDeckCard(
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
-                        text = "苦手単語（ブックマーク）",
+                        text = "ブックマーク",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                         ),
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        text = "${model.activeCount} 枚",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
             }

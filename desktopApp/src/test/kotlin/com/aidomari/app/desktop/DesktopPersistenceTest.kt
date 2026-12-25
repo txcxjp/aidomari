@@ -717,4 +717,30 @@ class DesktopPersistenceTest {
             assertEquals(listOf("c1", "c2"), updated.carriedOverCardIds)
         }
     }
+
+    @Test
+    fun getOrCreateBookmarkDeck_createsBookmarkName_andRenamesLegacyDeck() = runTest {
+        val subjectNew = Subject(id = "sub-bm-new", name = "新規")
+        val subjectLegacy = Subject(id = "sub-bm-old", name = "既存")
+        wordsRepo.saveSubject(subjectNew)
+        wordsRepo.saveSubject(subjectLegacy)
+
+        val created = wordsRepo.getOrCreateBookmarkDeck(subjectNew.id)
+        assertEquals("bookmark_${subjectNew.id}", created.id)
+        assertEquals("ブックマーク", created.name)
+        assertEquals("ブックマーク", wordsRepo.getDeckById(created.id)?.name)
+
+        wordsRepo.saveDeck(
+            Deck(
+                id = "bookmark_${subjectLegacy.id}",
+                subjectId = subjectLegacy.id,
+                name = "苦手単語（ブックマーク）",
+                splitSize = 20,
+            ),
+        )
+        val migrated = wordsRepo.getOrCreateBookmarkDeck(subjectLegacy.id)
+        assertEquals("ブックマーク", migrated.name)
+        assertEquals(20, migrated.splitSize)
+        assertEquals("ブックマーク", wordsRepo.getDeckById(migrated.id)?.name)
+    }
 }

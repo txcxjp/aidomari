@@ -4,8 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +22,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -50,24 +47,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.ui.deck.DeckWithPartsUiModel
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.ThemePreviews
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeckItemCard(
     item: DeckWithPartsUiModel,
     onPartClick: (deckId: String, partIndex: Int) -> Unit,
-    onToggleShuffle: () -> Unit,
-    onToggleAutoSpeak: () -> Unit,
     onManageCardsClick: () -> Unit,
     onEditDeck: () -> Unit,
     onDeleteDeck: () -> Unit,
     modifier: Modifier = Modifier,
-    onToggleStudyDirection: () -> Unit = {},
     onRandomStudyClick: (() -> Unit)? = null,
 ) {
     val deck = item.deck
@@ -89,33 +81,31 @@ fun DeckItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = deck.name,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                    ),
+                Row(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (deck.autoSpeak) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Auto-Speak ON",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = deck.name,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                        ),
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(
-                        onClick = onToggleAutoSpeak,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (deck.autoSpeak) "Auto-Speak ON" else "Auto-Speak OFF",
-                            modifier = Modifier.size(20.dp),
-                            tint = if (deck.autoSpeak) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                            },
-                        )
-                    }
                     IconButton(
                         onClick = onManageCardsClick,
                         modifier = Modifier
@@ -151,7 +141,7 @@ fun DeckItemCard(
                         ) {
                             if (onRandomStudyClick != null && item.activeCardCount > 0) {
                                 DropdownMenuItem(
-                                    text = { Text("ランダム出題") },
+                                    text = { Text("デッキ全体からランダム出題") },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Shuffle,
@@ -197,129 +187,6 @@ fun DeckItemCard(
                                 },
                             )
                         }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Badges row: Spans full width and wraps naturally without squishing
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        text = "${item.activeCardCount} 単語",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                if (deck.autoContinue) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                    ) {
-                        Text(
-                            text = "自動継続",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (deck.shuffleMode) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
-                    modifier = Modifier.clickable { onToggleShuffle() },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shuffle,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = if (deck.shuffleMode) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            },
-                        )
-                        Text(
-                            text = if (deck.shuffleMode) "シャッフル" else "通常順",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (deck.shuffleMode) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            },
-                            fontWeight = if (deck.shuffleMode) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    }
-                }
-                val isDescriptionFirst = deck.studyDirection == StudyDirection.DESCRIPTION_TO_TERM
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isDescriptionFirst) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onToggleStudyDirection() }
-                        .testTag("StudyDirectionBadge_${deck.id}"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapHoriz,
-                            contentDescription = "出題の向き切替",
-                            modifier = Modifier.size(12.dp),
-                            tint = if (isDescriptionFirst) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            },
-                        )
-                        Text(
-                            text = deck.studyDirection.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isDescriptionFirst) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                            },
-                            fontWeight = if (isDescriptionFirst) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    }
-                }
-                if (deck.autoSpeak) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                    ) {
-                        Text(
-                            text = "自動音声 (${deck.speechRate}x)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
                     }
                 }
             }
@@ -480,8 +347,6 @@ private fun DeckItemCardPreview() {
         DeckItemCard(
             item = PreviewSampleData.sampleDeckWithParts,
             onPartClick = { _, _ -> },
-            onToggleShuffle = {},
-            onToggleAutoSpeak = {},
             onManageCardsClick = {},
             onEditDeck = {},
             onDeleteDeck = {},

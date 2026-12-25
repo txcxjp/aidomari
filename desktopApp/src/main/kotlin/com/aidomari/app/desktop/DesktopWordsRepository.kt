@@ -144,7 +144,7 @@ class DesktopWordsRepository(
         getOrCreateVirtualDeck(
             id = "bookmark_$subjectId",
             subjectId = subjectId,
-            name = "苦手単語（ブックマーク）",
+            name = "ブックマーク",
             splitSize = 50,
             autoContinue = true,
             shuffleMode = false,
