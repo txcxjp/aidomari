@@ -591,6 +591,35 @@ class StudyViewModelTest {
     }
 
     @Test
+    fun loadDeckAndPart_withTwoWeeksAndThreeWeeksPastDayDecks_loadsExpectedOrder() = runTest {
+        val twoWeeksCards = listOf(
+            Card(id = "past-2w-low", deckId = "deck-1", term = "2w low", description = "14日低正答"),
+            Card(id = "past-2w-high", deckId = "deck-1", term = "2w high", description = "14日高正答"),
+        )
+        fakeRepository.pastDayCards[PastDayDeckType.TWO_WEEKS] = twoWeeksCards
+
+        viewModel.loadDeckAndPart("past_two_weeks_sub-1", 0)
+        advanceUntilIdle()
+
+        var state = viewModel.uiState.value
+        assertEquals("14日前のカード", state.deck?.name)
+        assertEquals("past-2w-low", state.currentCard?.id)
+        assertEquals("past-2w-high", state.nextCard?.id)
+
+        val threeWeeksCards = listOf(
+            Card(id = "past-3w-1", deckId = "deck-1", term = "3w", description = "21日"),
+        )
+        fakeRepository.pastDayCards[PastDayDeckType.THREE_WEEKS] = threeWeeksCards
+
+        viewModel.loadDeckAndPart("past_three_weeks_sub-1", 0)
+        advanceUntilIdle()
+
+        state = viewModel.uiState.value
+        assertEquals("21日前のカード", state.deck?.name)
+        assertEquals("past-3w-1", state.currentCard?.id)
+    }
+
+    @Test
     fun loadDeckAndPart_withPastDayDeck_ignoresStalePreviousDaySession() = runTest {
         val pastCards = listOf(
             Card(id = "past-today-1", deckId = "deck-1", term = "New 1", description = "新1"),

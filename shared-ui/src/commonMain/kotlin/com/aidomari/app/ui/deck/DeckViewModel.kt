@@ -319,6 +319,8 @@ class DeckViewModel(
                 val order = listOf(
                     PastDayDeckType.YESTERDAY,
                     PastDayDeckType.WEEK,
+                    PastDayDeckType.TWO_WEEKS,
+                    PastDayDeckType.THREE_WEEKS,
                     PastDayDeckType.MONTH,
                 )
                 val uiModels = order.mapNotNull { type ->
@@ -341,18 +343,13 @@ class DeckViewModel(
                             else -> 0
                         }
                     }.coerceIn(0, group.cards.size)
-                    val dateDescription = when (group.type) {
-                        PastDayDeckType.YESTERDAY -> "1日前"
-                        PastDayDeckType.WEEK -> "${group.daysAgo}日前"
-                        PastDayDeckType.MONTH -> "${group.daysAgo}日前"
-                    }
                     PastDayDeckUiModel(
                         type = group.type,
                         deck = deck,
                         parts = partModels,
                         totalCount = group.cards.size,
                         learnedCardCount = learnedCardCount,
-                        targetDateDescription = dateDescription,
+                        targetDateDescription = null,
                     )
                 }
                 _pastDayDecks.value = uiModels

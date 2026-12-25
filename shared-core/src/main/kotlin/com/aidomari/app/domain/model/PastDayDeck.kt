@@ -12,7 +12,15 @@ enum class PastDayDeckType(
     ),
     WEEK(
         idPrefix = "past_week_",
-        title = "先週のカード",
+        title = "7日前のカード",
+    ),
+    TWO_WEEKS(
+        idPrefix = "past_two_weeks_",
+        title = "14日前のカード",
+    ),
+    THREE_WEEKS(
+        idPrefix = "past_three_weeks_",
+        title = "21日前のカード",
     ),
     MONTH(
         idPrefix = "past_month_",

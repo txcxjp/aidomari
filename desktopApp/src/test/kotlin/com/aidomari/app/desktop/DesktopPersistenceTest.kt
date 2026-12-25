@@ -171,6 +171,38 @@ class DesktopPersistenceTest {
         assertFalse(pastDecks.single().autoContinue)
         assertEquals(listOf("deck-1"), wordsRepo.getDecksBySubject("sub-1").first().map { it.id })
 
+        // Legacy week deck title migrates to 7日前のカード while keeping custom settings, and accuracy sorting matches Android
+        wordsRepo.saveDeck(Deck(id = "past_week_sub-1", subjectId = "sub-1", name = "先週のカード", splitSize = 15, autoContinue = false))
+        val renamedWeek = wordsRepo.getOrCreatePastDayDeck("sub-1", PastDayDeckType.WEEK)
+        assertEquals("7日前のカード", renamedWeek.name)
+        assertEquals(15, renamedWeek.splitSize)
+        assertFalse(renamedWeek.autoContinue)
+
+        val dayMs = 86_400_000L
+        val startOfToday = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis()
+        val day8 = startOfToday - (8L * dayMs) + (12L * 3_600_000L)
+        val day10 = startOfToday - (10L * dayMs) + (12L * 3_600_000L)
+        val c3 = Card(id = "c-3", deckId = "deck-1", term = "cherry", description = "さくらんぼ")
+        val c4 = Card(id = "c-4", deckId = "deck-1", term = "date", description = "デーツ")
+        wordsRepo.saveCards(listOf(c3, c4))
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at) VALUES (?, ?, ?, ?)",
+            ).use { ps ->
+                fun addLog(id: String, cid: String, ok: Int, at: Long) {
+                    ps.setString(1, id)
+                    ps.setString(2, cid)
+                    ps.setInt(3, ok)
+                    ps.setLong(4, at)
+                    ps.executeUpdate()
+                }
+                addLog("log-w-c3", "c-3", 1, day8) // 1/1 = 100%
+                addLog("log-w-c4-1", "c-4", 0, day10 - 10_000L)
+                addLog("log-w-c4-2", "c-4", 1, day10) // 1/2 = 50%
+            }
+        }
+        assertEquals(listOf("c-4", "c-3"), wordsRepo.getCardsForPastDayDeckSync("sub-1", PastDayDeckType.WEEK).map { it.id })
+
         // Deleting subject cascades to decks, cards, sessions, and logs
         wordsRepo.deleteSubject("sub-1")
         assertNull(wordsRepo.getDeckById("deck-1"))

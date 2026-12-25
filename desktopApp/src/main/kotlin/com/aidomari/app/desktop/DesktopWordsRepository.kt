@@ -178,7 +178,12 @@ class DesktopWordsRepository(
         shuffleMode: Boolean,
     ): Deck {
         val existing = getDeckById(id)
-        if (existing != null) return existing
+        if (existing != null) {
+            if (existing.name == name) return existing
+            val renamed = existing.copy(name = name)
+            saveDeck(renamed)
+            return renamed
+        }
         val newDeck = Deck(
             id = id,
             subjectId = subjectId,
@@ -372,18 +377,52 @@ class DesktopWordsRepository(
     }
 
     override fun getPastDayCardsBySubject(subjectId: String): Flow<Map<PastDayDeckType, PastDayGroup>> = reactiveQuery { conn ->
-        val today = LocalDate.now()
-        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
-        val pairs = queryCardsWithLatestStudyTimeBeforeBySubject(conn, subjectId, beforeTimestamp)
-        PastDayDecksCalculator.calculate(pairs, today = today)
+        queryPastDayGroups(conn, subjectId)
     }
 
     override suspend fun getCardsForPastDayDeckSync(subjectId: String, type: PastDayDeckType): List<Card> = db.read { conn ->
+        queryPastDayGroups(conn, subjectId)[type]?.cards ?: emptyList()
+    }
+
+    private fun queryPastDayGroups(
+        conn: Connection,
+        subjectId: String,
+    ): Map<PastDayDeckType, PastDayGroup> {
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
         val pairs = queryCardsWithLatestStudyTimeBeforeBySubject(conn, subjectId, beforeTimestamp)
-        PastDayDecksCalculator.calculate(pairs, today = today)[type]?.cards ?: emptyList()
+        if (pairs.isEmpty()) return emptyMap()
+        val logs = queryStudyLogsBeforeBySubject(conn, subjectId, beforeTimestamp)
+        return PastDayDecksCalculator.calculate(
+            cardsWithLatestStudy = pairs,
+            today = today,
+            studyLogsBeforeToday = logs,
+        )
     }
+
+    private fun queryStudyLogsBeforeBySubject(
+        conn: Connection,
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): List<CardStudyLog> =
+        conn.prepareStatement(
+            """
+            SELECT l.* FROM card_study_logs l
+            INNER JOIN cards c ON l.card_id = c.id
+            INNER JOIN decks d ON c.deck_id = d.id
+            WHERE d.subject_id = ?
+              AND l.studied_at < ?
+            ORDER BY l.studied_at ASC
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, subjectId)
+            ps.setLong(2, beforeTimestamp)
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(rs.toStudyLog())
+                }
+            }
+        }
 
     override suspend fun getRandomCard(bookmarkOnly: Boolean): Card? = db.read { conn ->
         val now = System.currentTimeMillis()

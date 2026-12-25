@@ -444,8 +444,11 @@ class DeckViewModelTest {
     fun pastDayDecks_emitsUiModels_whenPastDayCardsExist() = runTest {
         val cardYesterday = Card(id = "c-y", deckId = "d-1", term = "apple", description = "りんご")
         val cardWeek = Card(id = "c-w", deckId = "d-1", term = "book", description = "本")
+        val cardTwoWeeks = Card(id = "c-2w", deckId = "d-1", term = "cat", description = "猫")
+        val cardThreeWeeks = Card(id = "c-3w", deckId = "d-1", term = "dog", description = "犬")
+        val cardMonth = Card(id = "c-m", deckId = "d-1", term = "egg", description = "卵")
 
-        fakeRepository.cardsList.addAll(listOf(cardYesterday, cardWeek))
+        fakeRepository.cardsList.addAll(listOf(cardYesterday, cardWeek, cardTwoWeeks, cardThreeWeeks, cardMonth))
 
         val map = mapOf(
             PastDayDeckType.YESTERDAY to PastDayGroup(
@@ -460,25 +463,47 @@ class DeckViewModelTest {
                 daysAgo = 8,
                 cards = listOf(cardWeek),
             ),
+            PastDayDeckType.TWO_WEEKS to PastDayGroup(
+                type = PastDayDeckType.TWO_WEEKS,
+                targetDate = LocalDate.of(2026, 10, 22),
+                daysAgo = 16,
+                cards = listOf(cardTwoWeeks),
+            ),
+            PastDayDeckType.THREE_WEEKS to PastDayGroup(
+                type = PastDayDeckType.THREE_WEEKS,
+                targetDate = LocalDate.of(2026, 10, 14),
+                daysAgo = 24,
+                cards = listOf(cardThreeWeeks),
+            ),
+            PastDayDeckType.MONTH to PastDayGroup(
+                type = PastDayDeckType.MONTH,
+                targetDate = LocalDate.of(2026, 10, 1),
+                daysAgo = 37,
+                cards = listOf(cardMonth),
+            ),
         )
 
         fakeRepository.pastDayFlow.value = map
         advanceUntilIdle()
 
         val models = viewModel.pastDayDecks.value
-        assertEquals(2, models.size)
+        assertEquals(5, models.size)
 
-        // Yesterday model
-        assertEquals(PastDayDeckType.YESTERDAY, models[0].type)
-        assertEquals("昨日のカード", models[0].deck.name)
-        assertEquals(1, models[0].totalCount)
-        assertEquals("1日前", models[0].targetDateDescription)
-
-        // Week model
-        assertEquals(PastDayDeckType.WEEK, models[1].type)
-        assertEquals("先週のカード", models[1].deck.name)
-        assertEquals(1, models[1].totalCount)
-        assertEquals("8日前", models[1].targetDateDescription)
+        assertEquals(
+            listOf(
+                PastDayDeckType.YESTERDAY,
+                PastDayDeckType.WEEK,
+                PastDayDeckType.TWO_WEEKS,
+                PastDayDeckType.THREE_WEEKS,
+                PastDayDeckType.MONTH,
+            ),
+            models.map { it.type },
+        )
+        assertEquals(
+            listOf("昨日のカード", "7日前のカード", "14日前のカード", "21日前のカード", "先月のカード"),
+            models.map { it.deck.name },
+        )
+        assertTrue(models.all { it.targetDateDescription == null })
     }
 
     @Test

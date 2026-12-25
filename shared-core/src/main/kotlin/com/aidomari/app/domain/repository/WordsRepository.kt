@@ -60,7 +60,12 @@ interface WordsRepository {
     suspend fun getOrCreatePastDayDeck(subjectId: String, type: PastDayDeckType): Deck {
         val id = "${type.idPrefix}$subjectId"
         val existing = getDeckById(id)
-        if (existing != null) return existing
+        if (existing != null) {
+            if (existing.name == type.title) return existing
+            val renamed = existing.copy(name = type.title)
+            saveDeck(renamed)
+            return renamed
+        }
         val newDeck = Deck(
             id = id,
             subjectId = subjectId,

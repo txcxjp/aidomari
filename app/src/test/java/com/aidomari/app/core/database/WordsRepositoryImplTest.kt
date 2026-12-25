@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -210,6 +211,70 @@ class WordsRepositoryImplTest {
 
         assertEquals(listOf("c-y"), groups[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
         assertEquals(listOf("c-y"), syncCards.map { it.id })
+    }
+
+    @Test
+    fun pastDayDecks_renamesLegacyWeekTitle_andSortsBucketsByLowestAccuracyIgnoringTodayLogs() = runBlocking {
+        val subject = com.aidomari.app.domain.model.Subject(id = "sub-acc", name = "英語")
+        val deck = com.aidomari.app.domain.model.Deck(id = "deck-acc", subjectId = subject.id, name = "単語")
+        val cardLow = com.aidomari.app.domain.model.Card(id = "c-low", deckId = deck.id, term = "low", description = "低正答")
+        val cardHigh = com.aidomari.app.domain.model.Card(id = "c-high", deckId = deck.id, term = "high", description = "高正答")
+        val card8Days = com.aidomari.app.domain.model.Card(id = "c-w8", deckId = deck.id, term = "w8", description = "8日前")
+        val card11Days = com.aidomari.app.domain.model.Card(id = "c-w11", deckId = deck.id, term = "w11", description = "11日前")
+        val card16Days = com.aidomari.app.domain.model.Card(id = "c-2w", deckId = deck.id, term = "2w", description = "16日前")
+        val card24Days = com.aidomari.app.domain.model.Card(id = "c-3w", deckId = deck.id, term = "3w", description = "24日前")
+
+        repository.saveSubject(subject)
+        repository.saveDeck(deck)
+        repository.saveCards(listOf(cardLow, cardHigh, card8Days, card11Days, card16Days, card24Days))
+        // 既存の旧名称「先週のカード」が設定付きで保存されているケース
+        repository.saveDeck(
+            com.aidomari.app.domain.model.Deck(
+                id = "past_week_${subject.id}",
+                subjectId = subject.id,
+                name = "先週のカード",
+                splitSize = 20,
+                autoContinue = false,
+            ),
+        )
+
+        val renamedWeek = repository.getOrCreatePastDayDeck(subject.id, com.aidomari.app.domain.model.PastDayDeckType.WEEK)
+        assertEquals("7日前のカード", renamedWeek.name)
+        assertEquals(20, renamedWeek.splitSize)
+        assertFalse(renamedWeek.autoContinue)
+
+        val startOfToday = com.aidomari.app.domain.util.PastDayDecksCalculator.startOfTodayEpochMillis()
+        val dayMs = 86_400_000L
+        val yesterdayNoon = startOfToday - (12L * 3_600_000L)
+        val day8Noon = startOfToday - (8L * dayMs) + (12L * 3_600_000L)
+        val day11Noon = startOfToday - (11L * dayMs) + (12L * 3_600_000L)
+        val day16Noon = startOfToday - (16L * dayMs) + (12L * 3_600_000L)
+        val day24Noon = startOfToday - (24L * dayMs) + (12L * 3_600_000L)
+
+        db.aidomariDao().insertStudyLogs(
+            listOf(
+                // 昨日: cardLow は 1/3 (33%)、cardHigh は 1/1 (100%)
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y1", cardLow.id, false, yesterdayNoon - 20_000L),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y2", cardLow.id, false, yesterdayNoon - 10_000L),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y3", cardLow.id, true, yesterdayNoon),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-y4", cardHigh.id, true, yesterdayNoon + 10_000L),
+                // 7〜13日前: day11 の card11Days (50%) が day8 の card8Days (100%) より先に来る
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-w1", card11Days.id, false, day11Noon - 10_000L),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-w2", card11Days.id, true, day11Noon),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-w3", card8Days.id, true, day8Noon),
+                // 14〜20日前 / 21〜27日前
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-2w", card16Days.id, true, day16Noon),
+                com.aidomari.app.core.database.entity.CardStudyLogEntity("l-3w", card24Days.id, true, day24Noon),
+            ),
+        )
+        // 当日（今日）cardHigh をミスしても昨日の正答率順には影響しない
+        repository.recordStudyLog(cardHigh.id, isCorrect = false)
+
+        val groups = repository.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(listOf("c-low", "c-high"), groups[com.aidomari.app.domain.model.PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
+        assertEquals(listOf("c-w11", "c-w8"), groups[com.aidomari.app.domain.model.PastDayDeckType.WEEK]?.cards?.map { it.id })
+        assertEquals(listOf("c-2w"), groups[com.aidomari.app.domain.model.PastDayDeckType.TWO_WEEKS]?.cards?.map { it.id })
+        assertEquals(listOf("c-3w"), groups[com.aidomari.app.domain.model.PastDayDeckType.THREE_WEEKS]?.cards?.map { it.id })
     }
 
     @Test

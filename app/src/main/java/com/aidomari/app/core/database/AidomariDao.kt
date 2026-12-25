@@ -417,6 +417,21 @@ interface AidomariDao {
     @Query("SELECT * FROM card_study_logs ORDER BY studied_at ASC")
     suspend fun getAllStudyLogsSync(): List<CardStudyLogEntity>
 
+    @Query(
+        """
+        SELECT l.* FROM card_study_logs l
+        INNER JOIN cards c ON l.card_id = c.id
+        INNER JOIN decks d ON c.deck_id = d.id
+        WHERE d.subject_id = :subjectId
+          AND l.studied_at < :beforeTimestamp
+        ORDER BY l.studied_at ASC
+        """,
+    )
+    suspend fun getStudyLogsBeforeBySubjectSync(
+        subjectId: String,
+        beforeTimestamp: Long,
+    ): List<CardStudyLogEntity>
+
     // --- Sugoroku Operations ---
     @Query("SELECT * FROM sugoroku_progress WHERE id = :id LIMIT 1")
     fun getSugorokuProgress(id: String = "default_progress"): Flow<SugorokuProgressEntity?>

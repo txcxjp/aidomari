@@ -471,10 +471,23 @@ class AidomariDaoTest {
         val bookmarkDeck = DeckEntity(id = "bookmark_sub-virtual", subjectId = "sub-virtual", name = "苦手単語")
         val randomDeck = DeckEntity(id = "random_10_sub-virtual", subjectId = "sub-virtual", name = "ランダム出題")
         val pastYesterdayDeck = DeckEntity(id = "past_yesterday_sub-virtual", subjectId = "sub-virtual", name = "昨日のカード")
-        val pastWeekDeck = DeckEntity(id = "past_week_sub-virtual", subjectId = "sub-virtual", name = "先週のカード")
+        val pastWeekDeck = DeckEntity(id = "past_week_sub-virtual", subjectId = "sub-virtual", name = "7日前のカード")
+        val pastTwoWeeksDeck = DeckEntity(id = "past_two_weeks_sub-virtual", subjectId = "sub-virtual", name = "14日前のカード")
+        val pastThreeWeeksDeck = DeckEntity(id = "past_three_weeks_sub-virtual", subjectId = "sub-virtual", name = "21日前のカード")
         val pastMonthDeck = DeckEntity(id = "past_month_sub-virtual", subjectId = "sub-virtual", name = "先月のカード")
 
-        dao.insertDecks(listOf(normalDeck, bookmarkDeck, randomDeck, pastYesterdayDeck, pastWeekDeck, pastMonthDeck))
+        dao.insertDecks(
+            listOf(
+                normalDeck,
+                bookmarkDeck,
+                randomDeck,
+                pastYesterdayDeck,
+                pastWeekDeck,
+                pastTwoWeeksDeck,
+                pastThreeWeeksDeck,
+                pastMonthDeck,
+            ),
+        )
 
         val decks = dao.getDecksBySubject("sub-virtual").first()
         assertEquals(1, decks.size)
@@ -482,7 +495,13 @@ class AidomariDaoTest {
 
         val pastDayDecks = dao.getPastDayDecksBySubject("sub-virtual").first()
         assertEquals(
-            setOf("past_yesterday_sub-virtual", "past_week_sub-virtual", "past_month_sub-virtual"),
+            setOf(
+                "past_yesterday_sub-virtual",
+                "past_week_sub-virtual",
+                "past_two_weeks_sub-virtual",
+                "past_three_weeks_sub-virtual",
+                "past_month_sub-virtual",
+            ),
             pastDayDecks.map { it.id }.toSet(),
         )
     }
@@ -542,6 +561,9 @@ class AidomariDaoTest {
         assertEquals(2000L, beforeResults[0].maxStudiedAt)
         assertEquals("c1", beforeResults[1].card.id)
         assertEquals(1000L, beforeResults[1].maxStudiedAt)
+
+        val logsBefore = dao.getStudyLogsBeforeBySubjectSync("sub-p1", 2500L)
+        assertEquals(listOf("log-1", "log-3"), logsBefore.map { it.id })
     }
 
     @Test

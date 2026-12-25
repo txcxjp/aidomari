@@ -3,6 +3,7 @@ package com.aidomari.app.core.database
 import android.content.Context
 import com.aidomari.app.core.database.entity.CardEntity
 import com.aidomari.app.core.database.entity.CardStudyLogEntity
+import com.aidomari.app.core.database.entity.CardWithLatestStudiedAt
 import com.aidomari.app.core.database.entity.DeckEntity
 import com.aidomari.app.core.database.entity.SourceArticleEntity
 import com.aidomari.app.core.database.entity.StudySessionEntity
@@ -101,9 +102,12 @@ class WordsRepositoryImpl(
 
     override suspend fun getOrCreatePastDayDeck(subjectId: String, type: PastDayDeckType): Deck {
         val id = "${type.idPrefix}$subjectId"
-        val existing = dao.getDeckById(id)
+        val existing = dao.getDeckById(id)?.toDomain()
         if (existing != null) {
-            return existing.toDomain()
+            if (existing.name == type.title) return existing
+            val renamed = existing.copy(name = type.title)
+            dao.insertDeck(renamed.toEntity())
+            return renamed
         }
         val newDeck = Deck(
             id = id,
@@ -212,8 +216,7 @@ class WordsRepositoryImpl(
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
         return dao.getCardsWithLatestStudyTimeBeforeBySubject(subjectId, beforeTimestamp).map { list ->
-            val pairs = list.map { it.card.toDomain() to it.maxStudiedAt }
-            PastDayDecksCalculator.calculate(pairs, today = today)
+            calculatePastDayGroups(list, subjectId, beforeTimestamp, today)
         }
     }
 
@@ -221,9 +224,23 @@ class WordsRepositoryImpl(
         val today = LocalDate.now()
         val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
         val list = dao.getCardsWithLatestStudyTimeBeforeBySubjectSync(subjectId, beforeTimestamp)
-        val pairs = list.map { it.card.toDomain() to it.maxStudiedAt }
-        val result = PastDayDecksCalculator.calculate(pairs, today = today)
-        return result[type]?.cards ?: emptyList()
+        return calculatePastDayGroups(list, subjectId, beforeTimestamp, today)[type]?.cards ?: emptyList()
+    }
+
+    private suspend fun calculatePastDayGroups(
+        cardsWithLatest: List<CardWithLatestStudiedAt>,
+        subjectId: String,
+        beforeTimestamp: Long,
+        today: LocalDate,
+    ): Map<PastDayDeckType, PastDayGroup> {
+        if (cardsWithLatest.isEmpty()) return emptyMap()
+        val pairs = cardsWithLatest.map { it.card.toDomain() to it.maxStudiedAt }
+        val logs = dao.getStudyLogsBeforeBySubjectSync(subjectId, beforeTimestamp).map { it.toDomain() }
+        return PastDayDecksCalculator.calculate(
+            cardsWithLatestStudy = pairs,
+            today = today,
+            studyLogsBeforeToday = logs,
+        )
     }
 
     override suspend fun getRandomCard(bookmarkOnly: Boolean): Card? {

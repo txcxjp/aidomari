@@ -57,13 +57,12 @@ class PastDayDecksCardTest {
                 DeckPartWithSession(part = partYesterday1, session = null),
             ),
             totalCount = 70,
-            targetDateDescription = "1日前",
         )
 
         val deckWeek = Deck(
             id = "past_week_sub1",
             subjectId = "sub1",
-            name = "先週のカード",
+            name = "7日前のカード",
             autoContinue = false,
             studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
         )
@@ -75,7 +74,22 @@ class PastDayDecksCardTest {
             parts = listOf(DeckPartWithSession(part = partWeek, session = sessionWeek)),
             totalCount = 5,
             learnedCardCount = 5,
-            targetDateDescription = "8日前",
+        )
+
+        val deckTwoWeeks = Deck(id = "past_two_weeks_sub1", subjectId = "sub1", name = "14日前のカード")
+        val modelTwoWeeks = PastDayDeckUiModel(
+            type = PastDayDeckType.TWO_WEEKS,
+            deck = deckTwoWeeks,
+            parts = listOf(DeckPartWithSession(part = partWeek, session = null)),
+            totalCount = 5,
+        )
+
+        val deckThreeWeeks = Deck(id = "past_three_weeks_sub1", subjectId = "sub1", name = "21日前のカード")
+        val modelThreeWeeks = PastDayDeckUiModel(
+            type = PastDayDeckType.THREE_WEEKS,
+            deck = deckThreeWeeks,
+            parts = listOf(DeckPartWithSession(part = partWeek, session = null)),
+            totalCount = 5,
         )
 
         var clickedDeckId: String? = null
@@ -84,7 +98,7 @@ class PastDayDecksCardTest {
 
         composeTestRule.setContent {
             PastDayDecksCard(
-                decks = listOf(modelYesterday, modelWeek),
+                decks = listOf(modelYesterday, modelWeek, modelTwoWeeks, modelThreeWeeks),
                 onPartClick = { dId, pIdx ->
                     clickedDeckId = dId
                     clickedPartIndex = pIdx
@@ -93,17 +107,19 @@ class PastDayDecksCardTest {
             )
         }
 
-        // Section header & card metadata
+        // Section header & card metadata (no parenthetical day badges)
         composeTestRule.onNodeWithText("あの日のカード").assertExists()
         composeTestRule.onNodeWithText("昨日のカード").assertExists()
-        composeTestRule.onNodeWithText("1日前").assertExists()
         composeTestRule.onAllNodesWithText("70 枚")[0].assertExists()
-        composeTestRule.onNodeWithText("先週のカード").assertExists()
-        composeTestRule.onNodeWithText("8日前").assertExists()
+        composeTestRule.onNodeWithText("7日前のカード").assertExists()
+        composeTestRule.onNodeWithText("14日前のカード").assertExists()
+        composeTestRule.onNodeWithText("21日前のカード").assertExists()
         composeTestRule.onAllNodesWithText("5 枚")[0].assertExists()
         composeTestRule.onNodeWithText("自動継続").assertExists()
         composeTestRule.onNodeWithText("シャッフル").assertExists()
         composeTestRule.onNodeWithText(StudyDirection.DESCRIPTION_TO_TERM.label).assertExists()
+        composeTestRule.onNodeWithText("1日前").assertDoesNotExist()
+        composeTestRule.onNodeWithText("8日前").assertDoesNotExist()
 
         // No part list, progress percentage, denominator, or completion badges
         composeTestRule.onNodeWithText("Part 1 (1〜50)").assertDoesNotExist()

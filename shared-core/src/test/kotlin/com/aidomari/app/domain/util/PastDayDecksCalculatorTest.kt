@@ -1,6 +1,7 @@
 package com.aidomari.app.domain.util
 
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.PastDayDeckType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +44,8 @@ class PastDayDecksCalculatorTest {
             createCard("card-2days") to epochMillisFor(today.minusDays(2)),
             createCard("card-5days") to epochMillisFor(today.minusDays(5)),
             createCard("card-6days") to epochMillisFor(today.minusDays(6)),
+            createCard("card-28days") to epochMillisFor(today.minusDays(28)),
+            createCard("card-29days") to epochMillisFor(today.minusDays(29)),
         )
 
         val result = PastDayDecksCalculator.calculate(
@@ -98,13 +101,17 @@ class PastDayDecksCalculatorTest {
     }
 
     @Test
-    fun calculate_weekCard_fallbackToEarlierDayWithinRange() {
-        // 7日前がなく、9日前に学習があるケース
+    fun calculate_weekCard_aggregatesAllDaysWithin7To13Range() {
+        // 7〜13日前は代表1日ではなく範囲全体を集約する
+        val card7 = createCard("card-week-7")
         val card9 = createCard("card-week-9")
-        val card15 = createCard("card-week-15")
+        val card13 = createCard("card-week-13")
+        val card14 = createCard("card-two-weeks-14")
         val input = listOf(
+            card7 to epochMillisFor(today.minusDays(7)),
             card9 to epochMillisFor(today.minusDays(9)),
-            card15 to epochMillisFor(today.minusDays(15)),
+            card13 to epochMillisFor(today.minusDays(13)),
+            card14 to epochMillisFor(today.minusDays(14)),
         )
 
         val result = PastDayDecksCalculator.calculate(
@@ -115,16 +122,26 @@ class PastDayDecksCalculatorTest {
 
         val weekGroup = result[PastDayDeckType.WEEK]
         assertNotNull(weekGroup)
-        assertEquals(today.minusDays(9), weekGroup?.targetDate)
-        assertEquals(9L, weekGroup?.daysAgo)
-        assertEquals(listOf(card9), weekGroup?.cards)
+        assertEquals(today.minusDays(7), weekGroup?.targetDate)
+        assertEquals(7L, weekGroup?.daysAgo)
+        assertEquals(listOf(card7, card9, card13), weekGroup?.cards)
+
+        val twoWeeksGroup = result[PastDayDeckType.TWO_WEEKS]
+        assertNotNull(twoWeeksGroup)
+        assertEquals(listOf(card14), twoWeeksGroup?.cards)
     }
 
     @Test
-    fun calculate_weekCard_boundaryAt29Days() {
-        val card29 = createCard("card-week-29")
+    fun calculate_twoWeeksAndThreeWeeks_aggregateRespectiveRanges() {
+        val card14 = createCard("card-14")
+        val card20 = createCard("card-20")
+        val card21 = createCard("card-21")
+        val card27 = createCard("card-27")
         val input = listOf(
-            card29 to epochMillisFor(today.minusDays(29)),
+            card14 to epochMillisFor(today.minusDays(14)),
+            card20 to epochMillisFor(today.minusDays(20)),
+            card21 to epochMillisFor(today.minusDays(21)),
+            card27 to epochMillisFor(today.minusDays(27)),
         )
 
         val result = PastDayDecksCalculator.calculate(
@@ -133,11 +150,10 @@ class PastDayDecksCalculatorTest {
             zoneId = zoneId,
         )
 
-        val weekGroup = result[PastDayDeckType.WEEK]
-        assertNotNull(weekGroup)
-        assertEquals(today.minusDays(29), weekGroup?.targetDate)
-        assertEquals(29L, weekGroup?.daysAgo)
-        assertEquals(listOf(card29), weekGroup?.cards)
+        assertEquals(listOf(card14, card20), result[PastDayDeckType.TWO_WEEKS]?.cards)
+        assertEquals(listOf(card21, card27), result[PastDayDeckType.THREE_WEEKS]?.cards)
+        assertNull(result[PastDayDeckType.WEEK])
+        assertNull(result[PastDayDeckType.MONTH])
     }
 
     @Test
@@ -185,14 +201,18 @@ class PastDayDecksCalculatorTest {
     }
 
     @Test
-    fun calculate_allThreePastDayDecksPresent() {
+    fun calculate_allFivePastDayDecksPresent() {
         val cardYesterday = createCard("card-y")
         val cardWeek = createCard("card-w")
+        val cardTwoWeeks = createCard("card-2w")
+        val cardThreeWeeks = createCard("card-3w")
         val cardMonth = createCard("card-m")
 
         val input = listOf(
             cardYesterday to epochMillisFor(today.minusDays(1)),
             cardWeek to epochMillisFor(today.minusDays(8)),
+            cardTwoWeeks to epochMillisFor(today.minusDays(16)),
+            cardThreeWeeks to epochMillisFor(today.minusDays(24)),
             cardMonth to epochMillisFor(today.minusDays(40)),
         )
 
@@ -202,10 +222,99 @@ class PastDayDecksCalculatorTest {
             zoneId = zoneId,
         )
 
-        assertEquals(3, result.size)
+        assertEquals(5, result.size)
         assertEquals(1L, result[PastDayDeckType.YESTERDAY]?.daysAgo)
         assertEquals(8L, result[PastDayDeckType.WEEK]?.daysAgo)
+        assertEquals(16L, result[PastDayDeckType.TWO_WEEKS]?.daysAgo)
+        assertEquals(24L, result[PastDayDeckType.THREE_WEEKS]?.daysAgo)
         assertEquals(40L, result[PastDayDeckType.MONTH]?.daysAgo)
+    }
+
+    @Test
+    fun calculate_sortsByLowestAccuracyOnLatestStudyDate_withDeterministicTieBreaks() {
+        val yesterday = today.minusDays(1)
+        val cZeroTwo = createCard("c-0-2") // 0/2 = 0% (2 attempts)
+        val cZeroOne = createCard("c-0-1") // 0/1 = 0% (1 attempt)
+        val cThird = createCard("c-1-3") // 1/3 = 33%
+        val cHalf = createCard("c-1-2") // 1/2 = 50%
+        val cPerfectOld = createCard("c-100-old") // 1/1 = 100%, 10:00
+        val cPerfectNew = createCard("c-100-new") // 1/1 = 100%, 20:00
+
+        val logs = listOf(
+            // cZeroTwo: 2 misses yesterday
+            CardStudyLog("l1", cZeroTwo.id, false, epochMillisFor(yesterday, 9)),
+            CardStudyLog("l2", cZeroTwo.id, false, epochMillisFor(yesterday, 10)),
+            // cZeroOne: 1 miss yesterday (plus old correct log 10 days ago that must be ignored)
+            CardStudyLog("l3-old", cZeroOne.id, true, epochMillisFor(today.minusDays(10), 12)),
+            CardStudyLog("l3", cZeroOne.id, false, epochMillisFor(yesterday, 11)),
+            // cThird: 2 misses + 1 hit = 1/3
+            CardStudyLog("l4", cThird.id, false, epochMillisFor(yesterday, 12)),
+            CardStudyLog("l5", cThird.id, false, epochMillisFor(yesterday, 13)),
+            CardStudyLog("l6", cThird.id, true, epochMillisFor(yesterday, 14)),
+            // cHalf: 1 miss + 1 hit = 1/2
+            CardStudyLog("l7", cHalf.id, false, epochMillisFor(yesterday, 15)),
+            CardStudyLog("l8", cHalf.id, true, epochMillisFor(yesterday, 16)),
+            // cPerfectOld & cPerfectNew: 1/1 = 100% (newer timestamp wins tie-break)
+            CardStudyLog("l9", cPerfectOld.id, true, epochMillisFor(yesterday, 10)),
+            CardStudyLog("l10", cPerfectNew.id, true, epochMillisFor(yesterday, 20)),
+        )
+
+        val input = listOf(
+            cPerfectNew to epochMillisFor(yesterday, 20),
+            cPerfectOld to epochMillisFor(yesterday, 10),
+            cHalf to epochMillisFor(yesterday, 16),
+            cThird to epochMillisFor(yesterday, 14),
+            cZeroOne to epochMillisFor(yesterday, 11),
+            cZeroTwo to epochMillisFor(yesterday, 10),
+        )
+
+        val result = PastDayDecksCalculator.calculate(
+            cardsWithLatestStudy = input,
+            today = today,
+            zoneId = zoneId,
+            studyLogsBeforeToday = logs,
+        )
+
+        assertEquals(
+            listOf("c-0-2", "c-0-1", "c-1-3", "c-1-2", "c-100-new", "c-100-old"),
+            result[PastDayDeckType.YESTERDAY]?.cards?.map { it.id },
+        )
+    }
+
+    @Test
+    fun calculate_rangeAndMonthGroups_alsoSortByLowestAccuracyOnEachCardsLatestDate() {
+        val day8 = today.minusDays(8)
+        val day12 = today.minusDays(12)
+        val day35 = today.minusDays(35)
+
+        val wHigh = createCard("w-high") // day8: 1/1 = 100%
+        val wLow = createCard("w-low") // day12: 1/3 = 33%
+        val mHigh = createCard("m-high") // day35: 1/1 = 100%
+        val mLow = createCard("m-low") // day35: 0/1 = 0%
+
+        val logs = listOf(
+            CardStudyLog("lw1", wHigh.id, true, epochMillisFor(day8, 12)),
+            CardStudyLog("lw2", wLow.id, false, epochMillisFor(day12, 10)),
+            CardStudyLog("lw3", wLow.id, false, epochMillisFor(day12, 11)),
+            CardStudyLog("lw4", wLow.id, true, epochMillisFor(day12, 12)),
+            CardStudyLog("lm1", mHigh.id, true, epochMillisFor(day35, 12)),
+            CardStudyLog("lm2", mLow.id, false, epochMillisFor(day35, 10)),
+        )
+
+        val result = PastDayDecksCalculator.calculate(
+            cardsWithLatestStudy = listOf(
+                wHigh to epochMillisFor(day8, 12),
+                wLow to epochMillisFor(day12, 12),
+                mHigh to epochMillisFor(day35, 12),
+                mLow to epochMillisFor(day35, 10),
+            ),
+            today = today,
+            zoneId = zoneId,
+            studyLogsBeforeToday = logs,
+        )
+
+        assertEquals(listOf("w-low", "w-high"), result[PastDayDeckType.WEEK]?.cards?.map { it.id })
+        assertEquals(listOf("m-low", "m-high"), result[PastDayDeckType.MONTH]?.cards?.map { it.id })
     }
 
     @Test
