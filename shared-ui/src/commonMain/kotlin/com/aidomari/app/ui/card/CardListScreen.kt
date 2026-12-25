@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.ui.preview.PreviewSampleData
-import com.aidomari.app.ui.study.components.KeywordBottomSheet
+import com.aidomari.app.ui.study.components.KeywordDetailDialog
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.ThemePreviews
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -117,9 +117,9 @@ fun CardListScreen(
         )
     }
 
-    // Keyword Bottom Sheet for hyperlinked reading
+    // Keyword Detail Dialog for hyperlinked reading
     if (selectedKeywordCard != null) {
-        KeywordBottomSheet(
+        KeywordDetailDialog(
             initialCard = selectedKeywordCard!!,
             allSubjectCards = uiState.allSubjectCards,
             onDismissRequest = { selectedKeywordCard = null },

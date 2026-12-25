@@ -1,16 +1,18 @@
 package com.aidomari.app.ui.study
 
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.aidomari.app.domain.model.Card
-import com.aidomari.app.ui.study.components.KeywordBottomSheet
-import com.aidomari.app.ui.study.components.KeywordSheetContent
+import com.aidomari.app.ui.study.components.KeywordDetailContent
+import com.aidomari.app.ui.study.components.KeywordDetailDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,10 +21,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class KeywordBottomSheetTest {
+class KeywordDetailDialogTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -50,11 +53,11 @@ class KeywordBottomSheetTest {
     )
 
     @Test
-    fun keywordBottomSheet_displaysInitialCardContent_withoutPrematureDismissal() {
+    fun keywordDetailDialog_displaysInitialCardContent_withoutPrematureDismissal() {
         var dismissed = false
 
         composeTestRule.setContent {
-            KeywordBottomSheet(
+            KeywordDetailDialog(
                 initialCard = cardApple,
                 allSubjectCards = listOf(cardApple, cardFruit),
                 onDismissRequest = { dismissed = true },
@@ -62,18 +65,90 @@ class KeywordBottomSheetTest {
             )
         }
 
-        // Verify initial card is rendered and onDismissRequest was NOT called
+        // Verify initial card is rendered in dialog format and onDismissRequest was NOT called
         assertFalse(dismissed)
+        composeTestRule.onNodeWithTag("KeywordDetailDialog").assertIsDisplayed()
         composeTestRule.onNodeWithText("Apple").assertIsDisplayed()
         composeTestRule.onNodeWithText("Rich in vitamin C").assertIsDisplayed()
     }
 
     @Test
-    fun keywordBottomSheet_displaysQuestion_whenPresent() {
+    fun keywordDetailDialog_systemBackPopsOneLevelAtATimeAndDismissesAtRoot() {
+        val cardOrchard = Card(
+            id = "c4",
+            deckId = "deck-1",
+            term = "Orchard",
+            description = "Place where cider trees grow",
+        )
+        var dismissed = false
+
+        composeTestRule.setContent {
+            KeywordDetailDialog(
+                initialCard = cardApple,
+                allSubjectCards = listOf(cardApple, cardCider, cardOrchard),
+                onDismissRequest = { dismissed = true },
+                onSpeak = {},
+            )
+        }
+
+        // Navigate Apple -> Cider
+        composeTestRule.onNodeWithText("関連項目 (1)")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNode(hasText("Cider") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("戻る (1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cider").assertIsDisplayed()
+
+        // Navigate Cider -> Orchard
+        composeTestRule.onNodeWithText("関連項目 (1)")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNode(hasText("Orchard") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("戻る (2)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Orchard").assertIsDisplayed()
+
+        // First system Back inside Dialog pops Orchard -> Cider without dismissing dialog
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        composeTestRule.runOnUiThread {
+            dialog.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+
+        assertFalse(dismissed)
+        composeTestRule.onNodeWithText("Cider").assertIsDisplayed()
+        composeTestRule.onNodeWithText("戻る (1)").assertIsDisplayed()
+
+        // Second system Back pops Cider -> Apple without dismissing dialog
+        composeTestRule.runOnUiThread {
+            dialog.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+
+        assertFalse(dismissed)
+        composeTestRule.onNodeWithText("Apple").assertIsDisplayed()
+        composeTestRule.onNodeWithText("関連キーワード詳細").assertIsDisplayed()
+
+        // Third system Back at stack root dismisses the dialog
+        composeTestRule.runOnUiThread {
+            dialog.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun keywordDetailDialog_displaysQuestion_whenPresent() {
         val cardWithQuestion = cardApple.copy(userQuestion = "どんな果物？")
 
         composeTestRule.setContent {
-            KeywordBottomSheet(
+            KeywordDetailDialog(
                 initialCard = cardWithQuestion,
                 allSubjectCards = listOf(cardWithQuestion),
                 onDismissRequest = {},
@@ -86,11 +161,11 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordBottomSheet_displaysSupplement_whenPresent() {
+    fun keywordDetailDialog_displaysSupplement_whenPresent() {
         val cardWithSupplement = cardApple.copy(userSupplement = "ビタミンCが豊富に含まれる")
 
         composeTestRule.setContent {
-            KeywordBottomSheet(
+            KeywordDetailDialog(
                 initialCard = cardWithSupplement,
                 allSubjectCards = listOf(cardWithSupplement),
                 onDismissRequest = {},
@@ -103,9 +178,9 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_moreOptions_hiddenWhenCallbacksNull() {
+    fun keywordDetailContent_moreOptions_hiddenWhenCallbacksNull() {
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple, cardFruit),
@@ -122,11 +197,11 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_editNotesClick_invokesCallbackFromMoreMenu() {
+    fun keywordDetailContent_editNotesClick_invokesCallbackFromMoreMenu() {
         var editClicked = false
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple, cardFruit),
@@ -144,11 +219,11 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_recursiveKeywordClick_invokesCallback() {
+    fun keywordDetailContent_recursiveKeywordClick_invokesCallback() {
         var clickedCard: Card? = null
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple, cardFruit, cardCider),
@@ -176,12 +251,12 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_backButton_and_closeButton_invokeCallbacks() {
+    fun keywordDetailContent_backButton_and_closeButton_invokeCallbacks() {
         var backClicked = false
         var closeClicked = false
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardFruit,
                 cardStackSize = 2,
                 allSubjectCards = listOf(cardApple, cardFruit),
@@ -203,11 +278,11 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_toggleBookmark_invokesCallback() {
+    fun keywordDetailContent_toggleBookmark_invokesCallback() {
         var toggledCard: Card? = null
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple, cardFruit),
@@ -224,12 +299,12 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_showsRelatedItems_andInvokesKeywordClick() {
+    fun keywordDetailContent_showsRelatedItems_andInvokesKeywordClick() {
         val cardPie = Card(id = "c3", deckId = "deck-1", term = "apple pie", description = "Pastry with apples")
         var clickedCard: Card? = null
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple, cardFruit, cardPie),
@@ -254,11 +329,11 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_deleteClick_triggersCallbackFromMoreMenu() {
+    fun keywordDetailContent_deleteClick_triggersCallbackFromMoreMenu() {
         var deleteClicked = false
 
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple),
@@ -276,9 +351,9 @@ class KeywordBottomSheetTest {
     }
 
     @Test
-    fun keywordSheetContent_deleteOptionHidden_whenDeleteCallbackNull() {
+    fun keywordDetailContent_deleteOptionHidden_whenDeleteCallbackNull() {
         composeTestRule.setContent {
-            KeywordSheetContent(
+            KeywordDetailContent(
                 currentCard = cardApple,
                 cardStackSize = 1,
                 allSubjectCards = listOf(cardApple),

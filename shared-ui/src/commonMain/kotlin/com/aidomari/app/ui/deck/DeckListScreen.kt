@@ -61,7 +61,7 @@ import com.aidomari.app.ui.deck.components.RandomQuestionsCard
 import com.aidomari.app.ui.deck.components.RandomQuestionsDialog
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.preview.PreviewSampleData
-import com.aidomari.app.ui.study.components.KeywordBottomSheet
+import com.aidomari.app.ui.study.components.KeywordDetailDialog
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.ThemePreviews
 import kotlinx.coroutines.launch
@@ -172,7 +172,7 @@ fun DeckListScreen(
     )
 
     if (selectedSearchCard != null) {
-        KeywordBottomSheet(
+        KeywordDetailDialog(
             initialCard = selectedSearchCard,
             allSubjectCards = allSubjectCards,
             onDismissRequest = { selectedSearchCard = null },
