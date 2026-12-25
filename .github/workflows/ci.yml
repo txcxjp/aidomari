@@ -65,6 +65,80 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-m2-${{ runner.os }}-
+
+      - name: Warm up Robolectric runtime artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          versions=(
+            "14-robolectric-10818077-i7"
+            "15-robolectric-12650502-i7"
+          )
+          mirrors=(
+            "https://repo1.maven.org/maven2"
+            "https://repo.maven.apache.org/maven2"
+          )
+
+          fetch_with_mirrors() {
+            local rel_path="$1"
+            local out_file="$2"
+            for mirror in "${mirrors[@]}"; do
+              if curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+                --connect-timeout 20 --max-time 300 \
+                "${mirror}/${rel_path}" -o "${out_file}.tmp"; then
+                mv "${out_file}.tmp" "${out_file}"
+                return 0
+              fi
+              rm -f "${out_file}.tmp"
+            done
+            return 1
+          }
+
+          for ver in "${versions[@]}"; do
+            dest_dir="${base_dir}/${ver}"
+            mkdir -p "${dest_dir}"
+            prefix="org/robolectric/android-all-instrumented/${ver}/android-all-instrumented-${ver}"
+            jar_file="${dest_dir}/android-all-instrumented-${ver}.jar"
+            jar_sha_file="${jar_file}.sha512"
+            pom_file="${dest_dir}/android-all-instrumented-${ver}.pom"
+            pom_sha_file="${pom_file}.sha512"
+
+            if [[ -s "${jar_file}" && -s "${jar_sha_file}" && -s "${pom_file}" && -s "${pom_sha_file}" ]]; then
+              echo "Robolectric ${ver} already present in local cache."
+              continue
+            fi
+
+            echo "Warming up Robolectric ${ver} into ${dest_dir}..."
+            if ! fetch_with_mirrors "${prefix}.pom.sha512" "${pom_sha_file}" ||
+               ! fetch_with_mirrors "${prefix}.jar.sha512" "${jar_sha_file}" ||
+               ! fetch_with_mirrors "${prefix}.pom" "${pom_file}" ||
+               ! fetch_with_mirrors "${prefix}.jar" "${jar_file}"; then
+              echo "::warning::Failed to warm up Robolectric ${ver}; falling back to Robolectric resolver."
+              rm -f "${jar_file}" "${jar_sha_file}" "${pom_file}" "${pom_sha_file}"
+              continue
+            fi
+
+            expected_pom_sha="$(tr -d '[:space:]' < "${pom_sha_file}")"
+            actual_pom_sha="$(sha512sum "${pom_file}" | awk '{print $1}')"
+            expected_jar_sha="$(tr -d '[:space:]' < "${jar_sha_file}")"
+            actual_jar_sha="$(sha512sum "${jar_file}" | awk '{print $1}')"
+
+            if [[ "${expected_pom_sha,,}" != "${actual_pom_sha,,}" || "${expected_jar_sha,,}" != "${actual_jar_sha,,}" ]]; then
+              echo "::warning::Checksum mismatch while warming up Robolectric ${ver}; removing partial artifacts."
+              rm -f "${jar_file}" "${jar_sha_file}" "${pom_file}" "${pom_sha_file}"
+            else
+              echo "Robolectric ${ver} verified and cached."
+            fi
+          done
+
       - name: Run Unit Tests
         run: gradle :shared-core:test :desktopApp:test testDebugUnitTest --stacktrace
 
