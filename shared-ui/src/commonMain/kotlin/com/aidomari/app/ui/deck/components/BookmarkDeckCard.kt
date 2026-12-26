@@ -5,14 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -20,9 +19,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aidomari.app.ui.deck.BookmarkDeckUiModel
@@ -35,7 +40,19 @@ fun BookmarkDeckCard(
     model: BookmarkDeckUiModel,
     onPartClick: (deckId: String, partIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
+    isExpanded: Boolean = false,
+    onToggleExpand: (() -> Unit)? = null,
 ) {
+    var localExpanded by remember(isExpanded) { mutableStateOf(isExpanded) }
+    val resolvedExpanded = if (onToggleExpand != null) isExpanded else localExpanded
+    val toggleExpand: () -> Unit = {
+        if (onToggleExpand != null) {
+            onToggleExpand()
+        } else {
+            localExpanded = !localExpanded
+        }
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -50,86 +67,47 @@ fun BookmarkDeckCard(
                 .padding(16.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = toggleExpand)
+                    .testTag("DeckExpandToggle_${model.deck.id}")
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = "Bookmark Study",
-                        tint = Color(0xFFFFB300),
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Text(
-                        text = "ブックマーク",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = "Bookmark Study",
+                    tint = Color(0xFFFFB300),
+                    modifier = Modifier.size(24.dp),
+                )
+                Text(
+                    text = "ブックマーク",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                Icon(
+                    imageVector = if (resolvedExpanded) {
+                        Icons.Default.KeyboardArrowUp
+                    } else {
+                        Icons.Default.KeyboardArrowDown
+                    },
+                    contentDescription = if (resolvedExpanded) "パートを閉じる" else "パートを開く",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
             }
 
-            val visibleParts = model.parts.filter { it.part.count == 0 || it.activeCount > 0 }
-            if (visibleParts.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    visibleParts.forEach { partWithSession ->
-                        val part = partWithSession.part
-                        val session = partWithSession.session
-
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPartClick(model.deck.id, part.partIndex) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text(
-                                        text = if (visibleParts.size > 1) part.displayName else "集中学習をはじめる",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = "${partWithSession.activeCount} 枚",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (session != null && !session.isCompleted) {
-                                        val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
-                                        DeckResumeBadge(
-                                            completedCount = displayCompleted,
-                                            totalCount = partWithSession.activeCount,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.outline,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            DeckPartsSection(
+                deckId = model.deck.id,
+                parts = model.parts,
+                isExpanded = resolvedExpanded,
+                showCompletionBadge = false,
+                singlePartLabel = "集中学習をはじめる",
+                onPartClick = onPartClick,
+            )
         }
     }
 }
@@ -142,6 +120,7 @@ private fun BookmarkDeckCardPreview() {
             model = PreviewSampleData.sampleBookmarkDeck,
             onPartClick = { _, _ -> },
             modifier = Modifier.padding(16.dp),
+            isExpanded = true,
         )
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.aidomari.app.domain.model.Deck
@@ -53,7 +54,12 @@ class BookmarkDeckCardTest {
         composeTestRule.onNodeWithText("苦手単語（ブックマーク）").assertDoesNotExist()
         composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("0 / 5 単語").assertDoesNotExist()
-        // Only the part row displays "5 枚" (top-right card count chip was removed)
+        // Initially collapsed: non-resumable single part is hidden
+        composeTestRule.onNodeWithText("集中学習をはじめる").assertDoesNotExist()
+
+        // Tap header to expand
+        composeTestRule.onNodeWithTag("DeckExpandToggle_bookmark-deck").performClick()
+
         composeTestRule.onAllNodesWithText("5 枚").assertCountEquals(1)
         composeTestRule.onAllNodesWithText("5 枚")[0].assertIsDisplayed()
         composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed()
@@ -80,6 +86,7 @@ class BookmarkDeckCardTest {
             BookmarkDeckCard(
                 model = model,
                 onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+                isExpanded = true,
             )
         }
 
@@ -159,6 +166,7 @@ class BookmarkDeckCardTest {
             BookmarkDeckCard(
                 model = model,
                 onPartClick = { _, idx -> clickedPartIndex = idx },
+                isExpanded = true,
             )
         }
 

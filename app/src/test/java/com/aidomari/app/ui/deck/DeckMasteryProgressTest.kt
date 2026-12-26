@@ -2,7 +2,9 @@ package com.aidomari.app.ui.deck
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.Deck
@@ -67,11 +69,12 @@ class DeckMasteryProgressTest {
 
         composeTestRule.waitForIdle()
 
-        // Verify mastery rate 50% and card count are displayed
+        // Verify mastery rate 50% and card count are displayed even while collapsed
         composeTestRule.onNodeWithText("進捗率: 50%").assertIsDisplayed()
         composeTestRule.onNodeWithText("2 / 4 単語").assertIsDisplayed()
 
-        // Verify Part 1 (partIndex 0) has "完了" badge
+        // Expand deck to verify Part 1 (partIndex 0) has "完了" badge
+        composeTestRule.onNodeWithTag("DeckExpandToggle_d1").performClick()
         composeTestRule.onNodeWithText("完了").assertIsDisplayed()
     }
 
@@ -109,6 +112,7 @@ class DeckMasteryProgressTest {
         // Verify mastery rate 100% and card count are displayed
         composeTestRule.onNodeWithText("進捗率: 100%").assertIsDisplayed()
         composeTestRule.onNodeWithText("2 / 2 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("DeckExpandToggle_d1").performClick()
         composeTestRule.onNodeWithText("完了").assertIsDisplayed()
     }
 
