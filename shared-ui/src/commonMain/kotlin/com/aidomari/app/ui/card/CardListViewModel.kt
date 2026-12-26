@@ -3,6 +3,7 @@ package com.aidomari.app.ui.card
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
@@ -20,7 +21,8 @@ class CardListViewModel(
     private val repository: WordsRepository,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CardListUiState())
+    private val isBookmarkDeck: Boolean = Deck.isBookmarkDeck(deckId)
+    private val _uiState = MutableStateFlow(CardListUiState(isBookmarkDeck = isBookmarkDeck))
     val uiState: StateFlow<CardListUiState> = _uiState.asStateFlow()
     private var loadDataJob: Job? = null
 
@@ -31,12 +33,22 @@ class CardListViewModel(
     fun loadData() {
         loadDataJob?.cancel()
         loadDataJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val initialDeck = repository.getDeckById(deckId)
+            _uiState.update { it.copy(isLoading = true, isBookmarkDeck = isBookmarkDeck) }
+            val initialDeck = if (isBookmarkDeck) {
+                val subjectId = deckId.removePrefix("bookmark_")
+                if (subjectId.isNotEmpty()) {
+                    repository.getDeckById(deckId) ?: repository.getOrCreateBookmarkDeck(subjectId)
+                } else {
+                    null
+                }
+            } else {
+                repository.getDeckById(deckId)
+            }
             if (initialDeck == null) {
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        isBookmarkDeck = isBookmarkDeck,
                         deck = null,
                         subject = null,
                         cards = emptyList(),
@@ -47,8 +59,13 @@ class CardListViewModel(
                 return@launch
             }
             val initialSubject = repository.getSubjectById(initialDeck.subjectId)
+            val cardsFlow = if (isBookmarkDeck) {
+                repository.getBookmarkedCardsBySubject(initialDeck.subjectId)
+            } else {
+                repository.getCardsByDeck(deckId)
+            }
             combine(
-                repository.getCardsByDeck(deckId),
+                cardsFlow,
                 repository.getAllCardsInSubjectFlow(initialDeck.subjectId),
                 repository.getAllSubjects(),
             ) { cards, allSubjectCards, subjects ->
@@ -61,6 +78,7 @@ class CardListViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        isBookmarkDeck = isBookmarkDeck,
                         deck = resolvedDeck,
                         subject = resolvedSubject,
                         cards = cards,
@@ -124,6 +142,7 @@ class CardListViewModel(
         if (trimmedTerm.isEmpty() || trimmedDescription.isEmpty()) return
 
         val existingCard = _uiState.value.cards.find { it.id == cardId }
+        if (existingCard == null && isBookmarkDeck) return
         val cardToSave = if (existingCard != null) {
             existingCard.copy(
                 term = trimmedTerm,
@@ -216,8 +235,13 @@ class CardListViewModel(
 
     private fun updateCardInState(updatedCard: Card) {
         _uiState.update { state ->
-            val updatedCards = state.cards.map {
-                if (it.id == updatedCard.id) updatedCard else it
+            val updatedCards = when {
+                isBookmarkDeck && !updatedCard.isBookmarked ->
+                    state.cards.filterNot { it.id == updatedCard.id }
+                isBookmarkDeck && updatedCard.isBookmarked && state.cards.none { it.id == updatedCard.id } ->
+                    state.cards + updatedCard
+                else ->
+                    state.cards.map { if (it.id == updatedCard.id) updatedCard else it }
             }
             val updatedAllSubject = state.allSubjectCards.map {
                 if (it.id == updatedCard.id) updatedCard else it

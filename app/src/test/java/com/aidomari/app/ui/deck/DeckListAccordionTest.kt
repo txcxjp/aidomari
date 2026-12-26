@@ -133,4 +133,54 @@ class DeckListAccordionTest {
         composeTestRule.onNodeWithText("Part 1 (1〜4)").assertDoesNotExist()
         composeTestRule.onNodeWithText("昨日のカード").assertIsDisplayed()
     }
+
+    @Test
+    fun deckListContent_bookmarkManageCardsButton_invokesCallbackWithBookmarkDeckId() {
+        val bookmarkModel = BookmarkDeckUiModel(
+            deck = Deck(id = "bookmark_sub-1", subjectId = "sub-1", name = "ブックマーク"),
+            parts = listOf(
+                DeckPartWithSession(
+                    part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 2, count = 2),
+                    session = null,
+                ),
+            ),
+            totalCount = 2,
+        )
+        var managedDeckId: String? = null
+
+        composeTestRule.setContent {
+            DeckListContent(
+                subjectName = "英単語",
+                decksWithParts = emptyList(),
+                bookmarkModel = bookmarkModel,
+                pastDayDecks = emptyList(),
+                randomQuestionCount = 10,
+                totalCards = 2,
+                isSubjectArchived = false,
+                isSearchActive = false,
+                searchQuery = "",
+                searchResults = emptyList(),
+                isSearching = false,
+                onBack = {},
+                onSearchQueryChanged = {},
+                onSearchActiveChanged = {},
+                onClearSearch = {},
+                onSearchCardClick = {},
+                onToggleBookmark = {},
+                onPartClick = { _, _ -> },
+                onEditDeck = {},
+                onDeleteDeck = {},
+                onManageCardsClick = { managedDeckId = it },
+                onAddDeckClick = {},
+                onRandomQuestionsClick = {},
+                onUnarchiveSubject = {},
+                onSpeakText = {},
+            )
+        }
+
+        composeTestRule.onNodeWithTag("ManageCardsButton_bookmark_sub-1")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals("bookmark_sub-1", managedDeckId)
+    }
 }

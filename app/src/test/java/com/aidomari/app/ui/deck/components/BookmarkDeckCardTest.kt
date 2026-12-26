@@ -227,4 +227,29 @@ class BookmarkDeckCardTest {
         composeTestRule.onNodeWithText("デッキ全体からランダム出題").performClick()
         assertTrue(randomClicked)
     }
+
+    @Test
+    fun bookmarkDeckCard_showsManageCardsButton_whenCallbackProvided() {
+        val deck = Deck(id = "bookmark_sub1", subjectId = "sub1", name = "ブックマーク")
+        val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 2, count = 2)
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(DeckPartWithSession(part = part, session = null)),
+            totalCount = 2,
+        )
+        var manageCardsClicked = false
+
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, _ -> },
+                onManageCardsClick = { manageCardsClicked = true },
+            )
+        }
+
+        composeTestRule.onNodeWithTag("ManageCardsButton_bookmark_sub1")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(manageCardsClicked)
+    }
 }

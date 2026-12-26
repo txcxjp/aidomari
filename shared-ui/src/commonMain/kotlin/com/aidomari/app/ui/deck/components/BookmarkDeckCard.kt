@@ -44,6 +44,7 @@ fun BookmarkDeckCard(
     modifier: Modifier = Modifier,
     isExpanded: Boolean = false,
     onToggleExpand: (() -> Unit)? = null,
+    onManageCardsClick: (() -> Unit)? = null,
     onEditDeck: ((Deck) -> Unit)? = null,
     onRandomStudyClick: (() -> Unit)? = null,
 ) {
@@ -125,15 +126,28 @@ fun BookmarkDeckCard(
                     }
                 }
 
-                if (onEditDeck != null || onRandomStudyClick != null) {
-                    DeckOverflowMenu(
-                        deckId = deck.id,
-                        showRandomStudyItem = model.activeCount > 0,
-                        onRandomStudyClick = onRandomStudyClick,
-                        onEditDeck = { onEditDeck?.invoke(deck) },
-                        onDeleteDeck = null,
-                        contentDescription = "Bookmark More Options",
-                    )
+                if (onManageCardsClick != null || onEditDeck != null || onRandomStudyClick != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (onManageCardsClick != null) {
+                            DeckManageCardsButton(
+                                deckId = deck.id,
+                                onClick = onManageCardsClick,
+                            )
+                        }
+                        if (onEditDeck != null || onRandomStudyClick != null) {
+                            DeckOverflowMenu(
+                                deckId = deck.id,
+                                showRandomStudyItem = model.activeCount > 0,
+                                onRandomStudyClick = onRandomStudyClick,
+                                onEditDeck = { onEditDeck?.invoke(deck) },
+                                onDeleteDeck = null,
+                                contentDescription = "Bookmark More Options",
+                            )
+                        }
+                    }
                 }
             }
 
@@ -157,6 +171,7 @@ private fun BookmarkDeckCardPreview() {
             onPartClick = { _, _ -> },
             modifier = Modifier.padding(16.dp),
             isExpanded = true,
+            onManageCardsClick = {},
             onEditDeck = {},
             onRandomStudyClick = {},
         )
