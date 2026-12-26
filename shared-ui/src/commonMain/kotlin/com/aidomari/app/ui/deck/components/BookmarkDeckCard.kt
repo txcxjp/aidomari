@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Star
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.ui.deck.BookmarkDeckUiModel
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -42,7 +44,10 @@ fun BookmarkDeckCard(
     modifier: Modifier = Modifier,
     isExpanded: Boolean = false,
     onToggleExpand: (() -> Unit)? = null,
+    onEditDeck: ((Deck) -> Unit)? = null,
+    onRandomStudyClick: (() -> Unit)? = null,
 ) {
+    val deck = model.deck
     var localExpanded by remember(isExpanded) { mutableStateOf(isExpanded) }
     val resolvedExpanded = if (onToggleExpand != null) isExpanded else localExpanded
     val toggleExpand: () -> Unit = {
@@ -67,45 +72,76 @@ fun BookmarkDeckCard(
                 .padding(16.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = toggleExpand)
-                    .testTag("DeckExpandToggle_${model.deck.id}")
-                    .padding(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = "Bookmark Study",
-                    tint = Color(0xFFFFB300),
-                    modifier = Modifier.size(24.dp),
-                )
-                Text(
-                    text = "ブックマーク",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Icon(
-                    imageVector = if (resolvedExpanded) {
-                        Icons.Default.KeyboardArrowUp
-                    } else {
-                        Icons.Default.KeyboardArrowDown
-                    },
-                    contentDescription = if (resolvedExpanded) "パートを閉じる" else "パートを開く",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (deck.autoSpeak) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Auto-Speak ON",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = toggleExpand)
+                            .testTag("DeckExpandToggle_${deck.id}")
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "Bookmark Study",
+                            tint = Color(0xFFFFB300),
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = "ブックマーク",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Icon(
+                            imageVector = if (resolvedExpanded) {
+                                Icons.Default.KeyboardArrowUp
+                            } else {
+                                Icons.Default.KeyboardArrowDown
+                            },
+                            contentDescription = if (resolvedExpanded) "パートを閉じる" else "パートを開く",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                if (onEditDeck != null || onRandomStudyClick != null) {
+                    DeckOverflowMenu(
+                        deckId = deck.id,
+                        showRandomStudyItem = model.activeCount > 0,
+                        onRandomStudyClick = onRandomStudyClick,
+                        onEditDeck = { onEditDeck?.invoke(deck) },
+                        onDeleteDeck = null,
+                        contentDescription = "Bookmark More Options",
+                    )
+                }
             }
 
             DeckPartsSection(
-                deckId = model.deck.id,
+                deckId = deck.id,
                 parts = model.parts,
                 isExpanded = resolvedExpanded,
                 showCompletionBadge = false,
-                singlePartLabel = "集中学習をはじめる",
                 onPartClick = onPartClick,
             )
         }
@@ -121,6 +157,8 @@ private fun BookmarkDeckCardPreview() {
             onPartClick = { _, _ -> },
             modifier = Modifier.padding(16.dp),
             isExpanded = true,
+            onEditDeck = {},
+            onRandomStudyClick = {},
         )
     }
 }

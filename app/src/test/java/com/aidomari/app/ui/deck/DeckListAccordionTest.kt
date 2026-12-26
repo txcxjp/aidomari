@@ -105,7 +105,7 @@ class DeckListAccordionTest {
         composeTestRule.onNodeWithText("再開 (2/5)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Part 2 (6〜10)").assertDoesNotExist()
         composeTestRule.onNodeWithText("Part 1 (1〜3)").assertDoesNotExist()
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Part 1 (1〜4)").assertDoesNotExist()
         composeTestRule.onNodeWithText("昨日のカード").assertIsDisplayed()
 
         // Resumable part on Deck A is clickable while collapsed
@@ -124,13 +124,13 @@ class DeckListAccordionTest {
 
         // Open Bookmark -> Deck A closes automatically (resumable Part 1 remains, Part 2 hides)
         composeTestRule.onNodeWithTag("DeckExpandToggle_bookmark_sub-1").performClick()
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 1 (1〜4)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Part 2 (6〜10)").assertDoesNotExist()
         composeTestRule.onNodeWithText("Part 1 (1〜5)").assertIsDisplayed()
 
         // Tapping Bookmark again closes Bookmark
         composeTestRule.onNodeWithTag("DeckExpandToggle_bookmark_sub-1").performClick()
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Part 1 (1〜4)").assertDoesNotExist()
         composeTestRule.onNodeWithText("昨日のカード").assertIsDisplayed()
     }
 }

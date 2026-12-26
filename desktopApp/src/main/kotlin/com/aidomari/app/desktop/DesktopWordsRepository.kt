@@ -144,6 +144,10 @@ class DesktopWordsRepository(
         queryDeckById(conn, deckId)
     }
 
+    override fun getDeckFlow(deckId: String): Flow<Deck?> = reactiveQuery { conn ->
+        queryDeckById(conn, deckId)
+    }
+
     override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck =
         getOrCreateVirtualDeck(
             id = "bookmark_$subjectId",

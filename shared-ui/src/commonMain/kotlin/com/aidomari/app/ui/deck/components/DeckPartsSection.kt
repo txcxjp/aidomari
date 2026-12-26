@@ -58,10 +58,8 @@ fun DeckPartsSection(
     showCompletionBadge: Boolean,
     onPartClick: (deckId: String, partIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
-    singlePartLabel: String? = null,
     topSpacing: Dp = 10.dp,
 ) {
-    val activeParts = parts.filter { it.part.count == 0 || it.activeCount > 0 }
     val visibleParts = selectVisibleDeckParts(parts = parts, isExpanded = isExpanded)
     if (visibleParts.isEmpty()) return
 
@@ -73,11 +71,6 @@ fun DeckPartsSection(
             visibleParts.forEach { partWithSession ->
                 val part = partWithSession.part
                 val session = partWithSession.session
-                val title = if (singlePartLabel != null && activeParts.size <= 1) {
-                    singlePartLabel
-                } else {
-                    part.displayName
-                }
 
                 Card(
                     modifier = Modifier
@@ -97,7 +90,7 @@ fun DeckPartsSection(
                     ) {
                         Column {
                             Text(
-                                text = title,
+                                text = part.displayName,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )

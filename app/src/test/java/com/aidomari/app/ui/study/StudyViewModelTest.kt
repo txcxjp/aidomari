@@ -1314,8 +1314,14 @@ class StudyViewModelTest {
         val recordedLogs = mutableListOf<Pair<String, Boolean>>()
         val recordedDirections = mutableListOf<Triple<String, Boolean, com.aidomari.app.domain.model.StudyDirection>>()
         val sessionsByKey = mutableMapOf<Pair<String, com.aidomari.app.domain.model.StudyDirection>, StudySession>()
+        val latestLogsByKey = mutableMapOf<Pair<String, com.aidomari.app.domain.model.StudyDirection>, CardStudyLog>()
         var lastSavedSession: StudySession? = null
         var saveSessionGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun getLatestLogForCard(
+            cardId: String,
+            studyDirection: com.aidomari.app.domain.model.StudyDirection,
+        ): CardStudyLog? = latestLogsByKey[cardId to studyDirection]
 
         override suspend fun recordStudyLog(
             cardId: String,
@@ -1902,5 +1908,59 @@ class StudyViewModelTest {
         assertEquals(6, part2Vm.uiState.value.totalInPart)
         assertEquals(1, part2Vm.uiState.value.carriedOverCount)
         assertEquals(com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM, part2Vm.uiState.value.currentStudyDirection)
+    }
+
+    @Test
+    fun loadDeckAndPart_randomDeckOnBookmark_filtersLearnedAndPreservesDirections() = runTest {
+        val c1 = Card(
+            id = "bm1",
+            deckId = "d1",
+            term = "Alpha",
+            description = "アルファ",
+            isBookmarked = true,
+            bookmarkedDirection = com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        )
+        val c2 = Card(
+            id = "bm2",
+            deckId = "d1",
+            term = "Beta",
+            description = "ベータ",
+            isBookmarked = true,
+            bookmarkedDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+        )
+        val cSnoozed = Card(
+            id = "bm3",
+            deckId = "d1",
+            term = "Gamma",
+            description = "ガンマ",
+            isBookmarked = true,
+            snoozedUntil = System.currentTimeMillis() + 86_400_000L,
+        )
+        fakeRepository.cards.addAll(listOf(c1, c2, cSnoozed))
+        fakeRepository.latestLogsByKey[
+            "bm1" to com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+        ] = CardStudyLog("log-1", "bm1", isCorrect = true, studiedAt = 1000L)
+
+        // All active bookmarked cards random study (2 cards, snoozed excluded)
+        viewModel.loadDeckAndPart("random_deck_10_bookmark_sub-1", 0)
+        advanceUntilIdle()
+
+        val allRandomState = viewModel.uiState.value
+        assertEquals("ブックマーク (ランダム 10問)", allRandomState.deck?.name)
+        assertEquals(2, allRandomState.totalInPart)
+        assertTrue(allRandomState.isRandomMode)
+
+        // Only learned bookmarked cards random study (only bm1 has correct log in its bookmarked direction)
+        val learnedOnlyVm = StudyViewModel(fakeRepository)
+        learnedOnlyVm.loadDeckAndPart("random_deck_learned_10_bookmark_sub-1", 0)
+        advanceUntilIdle()
+
+        val learnedState = learnedOnlyVm.uiState.value
+        assertEquals(1, learnedState.totalInPart)
+        assertEquals("bm1", learnedState.currentCard?.id)
+        assertEquals(
+            com.aidomari.app.domain.model.StudyDirection.DESCRIPTION_TO_TERM,
+            learnedState.currentStudyDirection,
+        )
     }
 }
