@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.DeckPart
 import com.aidomari.app.domain.model.StudyDirection
+import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.ui.deck.DeckPartWithSession
 import com.aidomari.app.ui.deck.DeckWithPartsUiModel
 import org.junit.Assert.assertEquals
@@ -91,10 +92,70 @@ class DeckItemCardTest {
         composeTestRule.onNodeWithText("デッキを削除").performClick()
         assertTrue(deleteDeckClicked)
 
-        // Click part
-        composeTestRule.onNodeWithText(part.displayName).performClick()
+        // Initially collapsed: non-resumable part is hidden until expanded
+        composeTestRule.onNodeWithText(part.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-1").performClick()
+        composeTestRule.onNodeWithText(part.displayName).assertIsDisplayed().performClick()
         assertEquals("deck-1", clickedDeckId)
         assertEquals(0, clickedPartIndex)
+    }
+
+    @Test
+    fun deckItemCard_whenCollapsed_keepsOnlyMostRecentResumablePartSelectable() {
+        val deck = Deck(id = "deck-resume", subjectId = "sub-1", name = "再開テスト")
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 10, count = 10)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 10, endIndex = 20, count = 10)
+        val part2 = DeckPart(partIndex = 2, partNumber = 3, startIndex = 20, endIndex = 30, count = 10)
+        val olderInProgress = StudySession(
+            deckId = "deck-resume",
+            partIndex = 0,
+            currentCardIndex = 2,
+            isCompleted = false,
+            lastStudiedAt = 1_000L,
+        )
+        val newerInProgress = StudySession(
+            deckId = "deck-resume",
+            partIndex = 1,
+            currentCardIndex = 4,
+            isCompleted = false,
+            lastStudiedAt = 2_000L,
+        )
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = olderInProgress),
+                DeckPartWithSession(part = part1, session = newerInProgress),
+                DeckPartWithSession(part = part2, session = null),
+            ),
+            totalCardCount = 30,
+        )
+
+        var clickedPartIndex: Int? = null
+        composeTestRule.setContent {
+            DeckItemCard(
+                item = item,
+                onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+                onManageCardsClick = {},
+                onEditDeck = {},
+                onDeleteDeck = {},
+                isExpanded = false,
+            )
+        }
+
+        // Only the most recent resumable part is shown when collapsed
+        composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part2.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開 (4/10)").assertIsDisplayed()
+
+        // Tap visible resumable part directly while collapsed
+        composeTestRule.onNodeWithText(part1.displayName).performClick()
+        assertEquals(1, clickedPartIndex)
+
+        // Expand shows all 3 parts
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-resume").performClick()
+        composeTestRule.onNodeWithText(part0.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithText(part2.displayName).assertIsDisplayed()
     }
 
     @Test
@@ -125,6 +186,7 @@ class DeckItemCardTest {
                 onManageCardsClick = { },
                 onEditDeck = { },
                 onDeleteDeck = { },
+                isExpanded = true,
             )
         }
 
@@ -227,6 +289,7 @@ class DeckItemCardTest {
                 onManageCardsClick = {},
                 onEditDeck = {},
                 onDeleteDeck = {},
+                isExpanded = true,
             )
         }
 

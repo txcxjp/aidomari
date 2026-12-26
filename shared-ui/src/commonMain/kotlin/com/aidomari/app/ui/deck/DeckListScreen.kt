@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -421,6 +422,10 @@ fun DeckListContent(
                     )
                 }
             } else {
+                var expandedDeckId by rememberSaveable { mutableStateOf<String?>(null) }
+                val toggleDeckExpanded: (String) -> Unit = { targetDeckId ->
+                    expandedDeckId = if (expandedDeckId == targetDeckId) null else targetDeckId
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -476,6 +481,8 @@ fun DeckListContent(
                             BookmarkDeckCard(
                                 model = bookmarkModel,
                                 onPartClick = onPartClick,
+                                isExpanded = expandedDeckId == bookmarkModel.deck.id,
+                                onToggleExpand = { toggleDeckExpanded(bookmarkModel.deck.id) },
                             )
                         }
                     }
@@ -502,6 +509,8 @@ fun DeckListContent(
                             } else {
                                 null
                             },
+                            isExpanded = expandedDeckId == item.deck.id,
+                            onToggleExpand = { toggleDeckExpanded(item.deck.id) },
                         )
                     }
 
