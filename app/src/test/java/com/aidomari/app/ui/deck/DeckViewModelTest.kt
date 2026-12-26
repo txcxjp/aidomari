@@ -1170,6 +1170,43 @@ class DeckViewModelTest {
         assertEquals(0f, bm.masteryRate, 0.001f)
     }
 
+    @Test
+    fun updateDeck_onBookmarkDeck_resplitsPartsUpdatesAutoSpeakAndResetsSession() = runTest {
+        val bmCards = (1..7).map { i ->
+            Card(id = "bm-$i", deckId = "d-1", term = "Term$i", description = "Desc$i", isBookmarked = true)
+        }
+        fakeRepository.saveDeck(Deck(id = "d-1", subjectId = "sub-1", name = "基礎"))
+        fakeRepository.cardsList.addAll(bmCards)
+        fakeRepository.bookmarkedFlow.value = bmCards
+        fakeRepository.saveSession(
+            StudySession(deckId = "bookmark_sub-1", partIndex = 0, currentCardIndex = 2),
+        )
+        advanceUntilIdle()
+
+        val initialBm = viewModel.bookmarkDeckUiModel.value!!
+        assertEquals(1, initialBm.parts.size)
+        assertEquals(50, initialBm.deck.splitSize)
+
+        viewModel.updateDeck(
+            initialBm.deck.copy(
+                splitSize = 3,
+                autoSpeak = true,
+                shuffleMode = true,
+                autoContinue = false,
+            ),
+        )
+        advanceUntilIdle()
+
+        val updatedBm = viewModel.bookmarkDeckUiModel.value!!
+        assertEquals(3, updatedBm.deck.splitSize)
+        assertTrue(updatedBm.deck.autoSpeak)
+        assertTrue(updatedBm.deck.shuffleMode)
+        assertFalse(updatedBm.deck.autoContinue)
+        assertEquals(3, updatedBm.parts.size)
+        assertEquals(listOf(3, 3, 1), updatedBm.parts.map { it.activeCount })
+        assertNull(fakeRepository.getSession("bookmark_sub-1", StudyDirection.TERM_TO_DESCRIPTION))
+    }
+
     private class FakeDeckRepository : WordsRepository {
         val subjectsList = mutableListOf<Subject>()
         val decksList = mutableListOf<Deck>()

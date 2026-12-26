@@ -1,9 +1,11 @@
 package com.aidomari.app.ui.deck.components
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +15,7 @@ import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.ui.deck.BookmarkDeckUiModel
 import com.aidomari.app.ui.deck.DeckPartWithSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,16 +58,16 @@ class BookmarkDeckCardTest {
         composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("0 / 5 単語").assertDoesNotExist()
         // Initially collapsed: non-resumable single part is hidden
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertDoesNotExist()
+        composeTestRule.onNodeWithText(part.displayName).assertDoesNotExist()
 
         // Tap header to expand
         composeTestRule.onNodeWithTag("DeckExpandToggle_bookmark-deck").performClick()
 
         composeTestRule.onAllNodesWithText("5 枚").assertCountEquals(1)
         composeTestRule.onAllNodesWithText("5 枚")[0].assertIsDisplayed()
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed()
+        composeTestRule.onNodeWithText(part.displayName).assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("集中学習をはじめる").performClick()
+        composeTestRule.onNodeWithText(part.displayName).performClick()
         assertEquals("bookmark-deck", clickedDeckId)
         assertEquals(0, clickedPartIndex)
     }
@@ -94,7 +97,7 @@ class BookmarkDeckCardTest {
         composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("3 / 3 単語").assertDoesNotExist()
         composeTestRule.onNodeWithText("3 枚").assertIsDisplayed()
-        composeTestRule.onNodeWithText("集中学習をはじめる").performClick()
+        composeTestRule.onNodeWithText(part.displayName).performClick()
         assertEquals(0, clickedPartIndex)
     }
 
@@ -171,7 +174,57 @@ class BookmarkDeckCardTest {
         }
 
         composeTestRule.onNodeWithText("スヌーズ中").assertDoesNotExist()
-        composeTestRule.onNodeWithText("集中学習をはじめる").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed().performClick()
         assertEquals(1, clickedPartIndex)
+    }
+
+    @Test
+    fun bookmarkDeckCard_showsAutoSpeakAndOverflowMenuWithoutDelete() {
+        val deck = Deck(
+            id = "bookmark_sub1",
+            subjectId = "sub1",
+            name = "ブックマーク",
+            splitSize = 5,
+            autoSpeak = true,
+        )
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 5, count = 5)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 5, endIndex = 8, count = 3)
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = null),
+                DeckPartWithSession(part = part1, session = null),
+            ),
+            totalCount = 8,
+            activeCount = 8,
+        )
+
+        var editedDeck: Deck? = null
+        var randomClicked = false
+
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, _ -> },
+                isExpanded = true,
+                onEditDeck = { editedDeck = it },
+                onRandomStudyClick = { randomClicked = true },
+            )
+        }
+
+        composeTestRule.onNodeWithContentDescription("Auto-Speak ON")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        composeTestRule.onNodeWithText("Part 1 (1〜5)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 2 (6〜8)").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("DeckMoreOptionsButton_bookmark_sub1").performClick()
+        composeTestRule.onNodeWithText("デッキを削除").assertDoesNotExist()
+        composeTestRule.onNodeWithText("デッキを編集").performClick()
+        assertEquals("bookmark_sub1", editedDeck?.id)
+
+        composeTestRule.onNodeWithTag("DeckMoreOptionsButton_bookmark_sub1").performClick()
+        composeTestRule.onNodeWithText("デッキ全体からランダム出題").performClick()
+        assertTrue(randomClicked)
     }
 }

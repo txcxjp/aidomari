@@ -2,7 +2,6 @@ package com.aidomari.app.ui.deck.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,16 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,75 +141,13 @@ fun DeckItemCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    var showDeckMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = { showDeckMenu = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("DeckMoreOptionsButton_${deck.id}")
-                                .semantics { contentDescription = "Deck More Options" },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Deck More Options",
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showDeckMenu,
-                            onDismissRequest = { showDeckMenu = false },
-                        ) {
-                            if (onRandomStudyClick != null && item.activeCardCount > 0) {
-                                DropdownMenuItem(
-                                    text = { Text("デッキ全体からランダム出題") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Shuffle,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showDeckMenu = false
-                                        onRandomStudyClick()
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("デッキを編集") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    showDeckMenu = false
-                                    onEditDeck()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "デッキを削除",
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                onClick = {
-                                    showDeckMenu = false
-                                    onDeleteDeck()
-                                },
-                            )
-                        }
-                    }
+                    DeckOverflowMenu(
+                        deckId = deck.id,
+                        showRandomStudyItem = item.activeCardCount > 0,
+                        onRandomStudyClick = onRandomStudyClick,
+                        onEditDeck = onEditDeck,
+                        onDeleteDeck = onDeleteDeck,
+                    )
                 }
             }
 

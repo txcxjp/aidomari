@@ -60,6 +60,7 @@ class DeckViewModel(
     val isSubjectArchived: StateFlow<Boolean> = _isSubjectArchived.asStateFlow()
 
     private val pastDayRefreshTrigger = MutableStateFlow(0L)
+    private val bookmarkRefreshTrigger = MutableStateFlow(0L)
 
     private val _subject = MutableStateFlow<Subject?>(null)
     val subject: StateFlow<Subject?> = _subject.asStateFlow()
@@ -265,10 +266,16 @@ class DeckViewModel(
     private fun observeBookmarks() {
         bookmarksJob?.cancel()
         bookmarksJob = viewModelScope.launch {
+            val deckChanges = combine(
+                repository.getDecksBySubject(subjectId).onStart { emit(emptyList()) },
+                repository.getDeckFlow("bookmark_$subjectId").onStart { emit(null) },
+                bookmarkRefreshTrigger,
+            ) { decks, _, _ -> decks }
+
             combine(
                 repository.getBookmarkedCardsBySubject(subjectId),
                 repository.getSessionFlow("bookmark_$subjectId", StudyDirection.TERM_TO_DESCRIPTION),
-                repository.getDecksBySubject(subjectId).onStart { emit(emptyList()) },
+                deckChanges,
                 repository.getAllStudyLogsFlow().onStart { emit(emptyList()) },
             ) { bookmarkedCards, session, decks, _ ->
                 Triple(bookmarkedCards, session, decks)
@@ -486,6 +493,9 @@ class DeckViewModel(
             }
             if (PastDayDeckType.fromDeckId(deck.id) != null) {
                 pastDayRefreshTrigger.value += 1
+            }
+            if (Deck.isBookmarkDeck(deck.id)) {
+                bookmarkRefreshTrigger.value += 1
             }
         }
     }

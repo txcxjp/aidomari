@@ -64,6 +64,9 @@ class WordsRepositoryImpl(
     override suspend fun getDeckById(deckId: String): Deck? =
         dao.getDeckById(deckId)?.toDomain()
 
+    override fun getDeckFlow(deckId: String): Flow<Deck?> =
+        dao.getDeckFlow(deckId).map { it?.toDomain() }
+
     override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck {
         val id = "bookmark_$subjectId"
         val existing = dao.getDeckById(id)?.toDomain()

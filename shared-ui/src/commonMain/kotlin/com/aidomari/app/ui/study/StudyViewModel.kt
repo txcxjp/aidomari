@@ -86,7 +86,11 @@ class StudyViewModel(
                     val countPart = rest.substringBefore("_")
                     val actualDeckId = rest.substringAfter("_")
                     val questionCount = countPart.toIntOrNull() ?: 10
-                    val baseDeck = repository.getDeckById(actualDeckId)
+                    val baseDeck = if (Deck.isBookmarkDeck(actualDeckId)) {
+                        repository.getOrCreateBookmarkDeck(actualDeckId.removePrefix("bookmark_"))
+                    } else {
+                        repository.getDeckById(actualDeckId)
+                    }
                     if (baseDeck == null) {
                         currentDeck = null
                         settingsTargetDeck = null
@@ -183,19 +187,33 @@ class StudyViewModel(
                     val countPart = rest.substringBefore("_")
                     val actualDeckId = rest.substringAfter("_")
                     val questionCount = countPart.toIntOrNull() ?: 10
-                    val rawDeckCards = if (isOnlyLearned) {
-                        repository.getLearnedCardsByDeckSync(actualDeckId)
+                    val rawEntries: List<Pair<Card, StudyDirection>> = if (Deck.isBookmarkDeck(actualDeckId)) {
+                        val targetSubjectId = actualDeckId.removePrefix("bookmark_")
+                        repository.getBookmarkedCardsBySubject(targetSubjectId).first().mapNotNull { card ->
+                            val fallbackDir = decksById[card.deckId]?.studyDirection
+                                ?: StudyDirection.TERM_TO_DESCRIPTION
+                            val targetDir = card.effectiveBookmarkedDirection(fallbackDir)
+                            if (isOnlyLearned) {
+                                val isLearned = repository.getLatestLogForCard(card.id, targetDir)?.isCorrect == true
+                                if (!isLearned) return@mapNotNull null
+                            }
+                            card to targetDir
+                        }
                     } else {
-                        repository.getCardsByDeckSync(actualDeckId)
+                        val rawDeckCards = if (isOnlyLearned) {
+                            repository.getLearnedCardsByDeckSync(actualDeckId)
+                        } else {
+                            repository.getCardsByDeckSync(actualDeckId)
+                        }
+                        rawDeckCards.map { it to deck.studyDirection }
                     }
-                    val deckCards = rawDeckCards.filterNot { it.isSnoozed }
-                    val shuffled = deckCards.shuffled()
-                    val selected = if (questionCount > 0 && questionCount < shuffled.size) {
+                    val activeEntries = rawEntries.filterNot { (card, _) -> card.isSnoozed }
+                    val shuffled = activeEntries.shuffled()
+                    if (questionCount > 0 && questionCount < shuffled.size) {
                         shuffled.take(questionCount)
                     } else {
                         shuffled
                     }
-                    selected.map { it to deck.studyDirection }
                 }
                 isRandomMode -> {
                     val rest = if (isOnlyLearned) {

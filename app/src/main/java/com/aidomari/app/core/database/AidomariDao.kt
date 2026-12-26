@@ -74,6 +74,9 @@ interface AidomariDao {
     @Query("SELECT * FROM decks WHERE id = :id")
     suspend fun getDeckById(id: String): DeckEntity?
 
+    @Query("SELECT * FROM decks WHERE id = :id")
+    fun getDeckFlow(id: String): Flow<DeckEntity?>
+
     @Transaction
     @Query("SELECT * FROM decks WHERE id = :deckId")
     fun getDeckWithCards(deckId: String): Flow<DeckWithCards?>

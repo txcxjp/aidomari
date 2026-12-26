@@ -98,7 +98,7 @@ fun DeckListScreen(
     var selectedSearchCard by remember { mutableStateOf<Card?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showRandomQuestionsDialog by remember { mutableStateOf(false) }
-    var deckForRandomStudy by remember { mutableStateOf<DeckWithPartsUiModel?>(null) }
+    var deckForRandomStudy by remember { mutableStateOf<DeckRandomStudyTarget?>(null) }
     var deckToEdit by remember { mutableStateOf<Deck?>(null) }
     var deckToDelete by remember { mutableStateOf<Deck?>(null) }
 
@@ -157,7 +157,24 @@ fun DeckListScreen(
                     snackbarHostState.showSnackbar("アーカイブされた教科は演習できません。演習を行うには元に戻してください。")
                 }
             } else if (targetDeck.activeCardCount > 0) {
-                deckForRandomStudy = targetDeck
+                deckForRandomStudy = DeckRandomStudyTarget(
+                    deck = targetDeck.deck,
+                    activeCardCount = targetDeck.activeCardCount,
+                    learnedCardCount = targetDeck.activeStudiedCardCount,
+                )
+            }
+        },
+        onBookmarkRandomStudyClick = { targetBookmark ->
+            if (isSubjectArchived) {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("アーカイブされた教科は演習できません。演習を行うには元に戻してください。")
+                }
+            } else if (targetBookmark.activeCount > 0) {
+                deckForRandomStudy = DeckRandomStudyTarget(
+                    deck = targetBookmark.deck,
+                    activeCardCount = targetBookmark.activeCount,
+                    learnedCardCount = targetBookmark.activeLearnedCardCount,
+                )
             }
         },
         onUnarchiveSubject = {
@@ -219,10 +236,11 @@ fun DeckListScreen(
 
     if (deckToEdit != null) {
         val editingDeck = deckToEdit!!
-        val isPastDayDeck = PastDayDeckType.fromDeckId(editingDeck.id) != null
+        val allowRename = PastDayDeckType.fromDeckId(editingDeck.id) == null &&
+            !Deck.isBookmarkDeck(editingDeck.id)
         EditDeckDialog(
             deck = editingDeck,
-            allowRename = !isPastDayDeck,
+            allowRename = allowRename,
             onDismissRequest = { deckToEdit = null },
             onConfirm = { updated ->
                 viewModel.updateDeck(updated)
@@ -262,7 +280,7 @@ fun DeckListScreen(
         val targetDeckUi = deckForRandomStudy!!
         RandomQuestionsDialog(
             totalCards = targetDeckUi.activeCardCount,
-            learnedCardsCount = targetDeckUi.activeStudiedCardCount,
+            learnedCardsCount = targetDeckUi.learnedCardCount,
             initialCount = randomQuestionCount,
             title = "「${targetDeckUi.deck.name}」全体からランダム出題",
             description = "この単語帳全体（${targetDeckUi.activeCardCount}枚）からランダムに出題します。出題する問題数を選択してください。",
@@ -278,6 +296,12 @@ fun DeckListScreen(
         )
     }
 }
+
+private data class DeckRandomStudyTarget(
+    val deck: Deck,
+    val activeCardCount: Int,
+    val learnedCardCount: Int,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -311,6 +335,7 @@ fun DeckListContent(
     activeTotalCards: Int = totalCards,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onDeckRandomStudyClick: ((DeckWithPartsUiModel) -> Unit)? = null,
+    onBookmarkRandomStudyClick: ((BookmarkDeckUiModel) -> Unit)? = null,
     onUnsnoozeCard: ((Card) -> Unit)? = null,
 ) {
     Scaffold(
@@ -483,6 +508,12 @@ fun DeckListContent(
                                 onPartClick = onPartClick,
                                 isExpanded = expandedDeckId == bookmarkModel.deck.id,
                                 onToggleExpand = { toggleDeckExpanded(bookmarkModel.deck.id) },
+                                onEditDeck = onEditDeck,
+                                onRandomStudyClick = if (onBookmarkRandomStudyClick != null) {
+                                    { onBookmarkRandomStudyClick(bookmarkModel) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }

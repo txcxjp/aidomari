@@ -29,6 +29,7 @@ interface WordsRepository {
     // Deck
     fun getDecksBySubject(subjectId: String): Flow<List<Deck>>
     suspend fun getDeckById(deckId: String): Deck?
+    fun getDeckFlow(deckId: String): Flow<Deck?> = flowOf(null)
     suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck {
         val id = "bookmark_$subjectId"
         val existing = getDeckById(id)
