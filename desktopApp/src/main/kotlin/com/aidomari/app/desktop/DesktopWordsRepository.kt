@@ -13,6 +13,7 @@ import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.model.SugorokuProgress
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import com.aidomari.app.domain.util.escapeSqlLikePattern
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,8 @@ import kotlinx.coroutines.flow.map
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.Types
-import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 
 /**
@@ -29,6 +31,8 @@ import java.util.UUID
  */
 class DesktopWordsRepository(
     private val db: DesktopDatabase,
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now(zoneId) },
 ) : WordsRepository {
 
     override fun getAllSubjects(): Flow<List<Subject>> = reactiveQuery { conn ->
@@ -417,8 +421,11 @@ class DesktopWordsRepository(
         conn: Connection,
         subjectId: String,
     ): Map<PastDayDeckType, PastDayGroup> {
-        val today = LocalDate.now()
-        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(today = today)
+        val today = LogicalDayBoundary.logicalToday(zoneId = zoneId, now = nowProvider())
+        val beforeTimestamp = PastDayDecksCalculator.startOfTodayEpochMillis(
+            today = today,
+            zoneId = zoneId,
+        )
         val cards = queryAllCardsInSubject(conn, subjectId)
         if (cards.isEmpty()) return emptyMap()
         val logs = queryStudyLogsBeforeBySubject(conn, subjectId, beforeTimestamp)
@@ -426,6 +433,7 @@ class DesktopWordsRepository(
             cards = cards,
             studyLogsBeforeToday = logs,
             today = today,
+            zoneId = zoneId,
         )
     }
 

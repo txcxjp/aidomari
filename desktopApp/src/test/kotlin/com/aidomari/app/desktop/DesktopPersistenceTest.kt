@@ -34,6 +34,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.ServerSocket
 import java.net.URL
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.prefs.Preferences
 
@@ -807,5 +809,45 @@ class DesktopPersistenceTest {
         wordsRepo.snoozeCard(cYestActive.id)
         val afterSnooze = wordsRepo.getPastDayCardsBySubject(subject.id).first()
         assertNull(afterSnooze[PastDayDeckType.YESTERDAY])
+    }
+
+    @Test
+    fun pastDayCards_betweenMidnightAnd4Am_followLogicalDayBoundary() = runTest {
+        val tokyoZone = ZoneId.of("Asia/Tokyo")
+        val nowBefore4Am = ZonedDateTime.of(2026, 12, 26, 1, 30, 0, 0, tokyoZone)
+        val preDawnRepo = DesktopWordsRepository(
+            db = db,
+            zoneId = tokyoZone,
+            nowProvider = { nowBefore4Am },
+        )
+        val subject = Subject(id = "sub-pd-4am", name = "深夜境界")
+        val deck = Deck(id = "deck-pd-4am", subjectId = subject.id, name = "基本")
+        val cSameLogicalDay = Card(id = "pd-today-noon", deckId = deck.id, term = "Today", description = "今日")
+        val cYesterdayPreDawn = Card(id = "pd-yest-3am", deckId = deck.id, term = "Yesterday", description = "昨日")
+
+        preDawnRepo.saveSubject(subject)
+        preDawnRepo.saveDeck(deck)
+        preDawnRepo.saveCards(listOf(cSameLogicalDay, cYesterdayPreDawn))
+        db.write { conn ->
+            conn.prepareStatement(
+                "INSERT INTO card_study_logs (id, card_id, is_correct, studied_at) VALUES (?, ?, ?, ?)",
+            ).use { ps ->
+                fun addLog(id: String, cid: String, at: ZonedDateTime) {
+                    ps.setString(1, id)
+                    ps.setString(2, cid)
+                    ps.setInt(3, 1)
+                    ps.setLong(4, at.toInstant().toEpochMilli())
+                    ps.executeUpdate()
+                }
+                // Dec 25 12:00 is still logical today at Dec 26 01:30 AM (since cutoff is 04:00)
+                addLog("l-today", cSameLogicalDay.id, ZonedDateTime.of(2026, 12, 25, 12, 0, 0, 0, tokyoZone))
+                // Dec 25 03:00 belongs to logical Dec 24 -> YESTERDAY relative to Dec 25
+                addLog("l-yest", cYesterdayPreDawn.id, ZonedDateTime.of(2026, 12, 25, 3, 0, 0, 0, tokyoZone))
+            }
+        }
+
+        val groups = preDawnRepo.getPastDayCardsBySubject(subject.id).first()
+        assertEquals(listOf(cYesterdayPreDawn.id), groups[PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
+        assertNull(groups[PastDayDeckType.WEEK])
     }
 }
