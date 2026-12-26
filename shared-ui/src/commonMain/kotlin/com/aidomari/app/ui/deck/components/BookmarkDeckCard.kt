@@ -10,27 +10,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.aidomari.app.ui.components.AidomariLinearProgressIndicator
 import com.aidomari.app.ui.deck.BookmarkDeckUiModel
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -78,43 +72,6 @@ fun BookmarkDeckCard(
                 }
             }
 
-            if (model.activeCount > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "進捗率: ${(model.masteryRate * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (model.isAllCompleted) Color(0xFF2E7D32) else Color(0xFFE65100),
-                        )
-                        Text(
-                            text = "${model.activeLearnedCardCount} / ${model.activeCount} 単語",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AidomariLinearProgressIndicator(
-                        progress = { model.masteryRate },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (model.isAllCompleted) Color(0xFF2E7D32) else Color(0xFFFFB300),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                }
-            }
-
             val visibleParts = model.parts.filter { it.part.count == 0 || it.activeCount > 0 }
             if (visibleParts.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -154,65 +111,18 @@ fun BookmarkDeckCard(
                                 }
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    when {
-                                        session?.isCompleted == true -> {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = Color(0xFF2E7D32).copy(alpha = 0.15f),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.CheckCircle,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFF2E7D32),
-                                                        modifier = Modifier.height(14.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = "完了",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = Color(0xFF2E7D32),
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        session != null && !session.isCompleted -> {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.PlayArrow,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.height(14.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
-                                                    Text(
-                                                        text = "再開 ($displayCompleted/${partWithSession.activeCount})",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        else -> {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.outline,
-                                            )
-                                        }
+                                    if (session != null && !session.isCompleted) {
+                                        val displayCompleted = session.currentCardIndex.coerceAtMost(partWithSession.activeCount)
+                                        DeckResumeBadge(
+                                            completedCount = displayCompleted,
+                                            totalCount = partWithSession.activeCount,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.outline,
+                                        )
                                     }
                                 }
                             }
