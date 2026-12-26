@@ -109,4 +109,19 @@ data class PastDayDeckUiModel(
 
     val hasResumableSession: Boolean
         get() = parts.any { it.isInProgress } || (parts.any { it.isCompleted } && !isAllCompleted)
+
+    val resumeProgress: Pair<Int, Int>?
+        get() {
+            if (!hasResumableSession) return null
+            val activeTotal = parts.sumOf { it.activeCount }.takeIf { it > 0 } ?: totalCount
+            if (activeTotal <= 0) return null
+            val completed = parts.sumOf { partModel ->
+                when {
+                    partModel.isCompleted -> partModel.activeCount
+                    partModel.isInProgress -> partModel.session!!.currentCardIndex.coerceIn(0, partModel.activeCount)
+                    else -> 0
+                }
+            }.coerceIn(0, activeTotal)
+            return completed to activeTotal
+        }
 }

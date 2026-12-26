@@ -135,8 +135,12 @@ class PastDayDecksCardTest {
         composeTestRule.onNodeWithText("5 / 5 単語").assertDoesNotExist()
         composeTestRule.onNodeWithText("完了").assertDoesNotExist()
 
-        // Click single start button and edit button
-        composeTestRule.onNodeWithTag("PastDayStart_YESTERDAY").performClick()
+        // Deprecated start/continue row labels must not appear
+        composeTestRule.onNodeWithText("演習をはじめる").assertDoesNotExist()
+        composeTestRule.onNodeWithText("つづきから").assertDoesNotExist()
+
+        // Tap the card row itself and edit button separately
+        composeTestRule.onNodeWithTag("PastDayDeckCard_YESTERDAY").performClick()
         assertEquals("past_yesterday_sub1", clickedDeckId)
         assertEquals(0, clickedPartIndex)
 
@@ -145,7 +149,7 @@ class PastDayDecksCardTest {
     }
 
     @Test
-    fun pastDayDecksCard_multiPartWithPartialProgress_showsContinueWithoutDenominator_andStartsNextUncompletedPart() {
+    fun pastDayDecksCard_multiPartWithPartialProgress_showsPartStyleResumeBadge_andStartsNextUncompletedPart() {
         val deckYesterday = Deck(
             id = "past_yesterday_sub1",
             subjectId = "sub1",
@@ -181,9 +185,44 @@ class PastDayDecksCardTest {
             )
         }
 
-        composeTestRule.onNodeWithText("つづきから").assertExists()
-        composeTestRule.onNodeWithText("再開", substring = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("PastDayStart_YESTERDAY").performClick()
+        composeTestRule.onNodeWithText("つづきから").assertDoesNotExist()
+        composeTestRule.onNodeWithText("演習をはじめる").assertDoesNotExist()
+        composeTestRule.onNodeWithText("再開 (20/35)").assertExists()
+        composeTestRule.onNodeWithTag("PastDayDeckCard_YESTERDAY").performClick()
         assertEquals(1, clickedPartIndex)
+    }
+
+    @Test
+    fun pastDayDecksCard_singlePartInProgress_showsResumeBadgeWithProgress() {
+        val deckYesterday = Deck(
+            id = "past_yesterday_sub1",
+            subjectId = "sub1",
+            name = "昨日のカード",
+        )
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 12, count = 12)
+        val activeSession = StudySession(
+            deckId = deckYesterday.id,
+            partIndex = 0,
+            currentCardIndex = 4,
+            isCompleted = false,
+        )
+        val model = PastDayDeckUiModel(
+            type = PastDayDeckType.YESTERDAY,
+            deck = deckYesterday,
+            parts = listOf(DeckPartWithSession(part = part0, session = activeSession)),
+            totalCount = 12,
+        )
+
+        var clickedPartIndex: Int? = null
+        composeTestRule.setContent {
+            PastDayDecksCard(
+                decks = listOf(model),
+                onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+            )
+        }
+
+        composeTestRule.onNodeWithText("再開 (4/12)").assertExists()
+        composeTestRule.onNodeWithText("昨日のカード").performClick()
+        assertEquals(0, clickedPartIndex)
     }
 }
