@@ -51,7 +51,8 @@ class BookmarkDeckCardTest {
 
         composeTestRule.onNodeWithText("ブックマーク").assertIsDisplayed()
         composeTestRule.onNodeWithText("苦手単語（ブックマーク）").assertDoesNotExist()
-        composeTestRule.onNodeWithText("0 / 5 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("0 / 5 単語").assertDoesNotExist()
         // Only the part row displays "5 枚" (top-right card count chip was removed)
         composeTestRule.onAllNodesWithText("5 枚").assertCountEquals(1)
         composeTestRule.onAllNodesWithText("5 枚")[0].assertIsDisplayed()
@@ -63,8 +64,8 @@ class BookmarkDeckCardTest {
     }
 
     @Test
-    fun bookmarkDeckCard_displaysCompletionBadge_whenCompleted() {
-        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "苦手単語")
+    fun bookmarkDeckCard_completedSession_hidesCompletionBadgeAndProgressBar() {
+        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "ブックマーク")
         val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 3, count = 3)
         val session = StudySession(deckId = "bookmark-deck", partIndex = 0, isCompleted = true, completedPartIndices = setOf(0))
         val partWithSession = DeckPartWithSession(part = part, session = session)
@@ -74,6 +75,34 @@ class BookmarkDeckCardTest {
             totalCount = 3,
         )
 
+        var clickedPartIndex: Int? = null
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+            )
+        }
+
+        composeTestRule.onNodeWithText("完了").assertDoesNotExist()
+        composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("3 / 3 単語").assertDoesNotExist()
+        composeTestRule.onNodeWithText("3 枚").assertIsDisplayed()
+        composeTestRule.onNodeWithText("集中学習をはじめる").performClick()
+        assertEquals(0, clickedPartIndex)
+    }
+
+    @Test
+    fun bookmarkDeckCard_inProgressSession_displaysResumeBadge() {
+        val deck = Deck(id = "bookmark-deck", subjectId = "sub1", name = "ブックマーク")
+        val part = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 5, count = 5)
+        val session = StudySession(deckId = "bookmark-deck", partIndex = 0, currentCardIndex = 2, isCompleted = false)
+        val partWithSession = DeckPartWithSession(part = part, session = session)
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(partWithSession),
+            totalCount = 5,
+        )
+
         composeTestRule.setContent {
             BookmarkDeckCard(
                 model = model,
@@ -81,8 +110,9 @@ class BookmarkDeckCardTest {
             )
         }
 
-        composeTestRule.onNodeWithText("完了").assertIsDisplayed()
-        composeTestRule.onNodeWithText("進捗率: 100%").assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開 (2/5)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("完了").assertDoesNotExist()
+        composeTestRule.onNodeWithText("進捗率", substring = true).assertDoesNotExist()
     }
 
     @Test
