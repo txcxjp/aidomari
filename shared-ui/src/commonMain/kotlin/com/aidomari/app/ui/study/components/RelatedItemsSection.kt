@@ -38,7 +38,7 @@ fun RelatedItemsSection(
     relatedCards: List<Card>,
     onCardClick: (Card) -> Unit,
     modifier: Modifier = Modifier,
-    initiallyExpanded: Boolean = false,
+    initiallyExpanded: Boolean = true,
 ) {
     if (relatedCards.isEmpty()) return
 

@@ -91,10 +91,10 @@ class KeywordDetailDialogTest {
             )
         }
 
-        // Navigate Apple -> Cider
+        // Navigate Apple -> Cider (related items expanded by default)
         composeTestRule.onNodeWithText("関連項目 (1)")
             .performScrollTo()
-            .performClick()
+            .assertIsDisplayed()
         composeTestRule.onNode(hasText("Cider") and hasClickAction())
             .performScrollTo()
             .performClick()
@@ -102,10 +102,10 @@ class KeywordDetailDialogTest {
         composeTestRule.onNodeWithText("戻る (1)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Cider").assertIsDisplayed()
 
-        // Navigate Cider -> Orchard
+        // Navigate Cider -> Orchard (related items remain expanded by default on navigated card)
         composeTestRule.onNodeWithText("関連項目 (1)")
             .performScrollTo()
-            .performClick()
+            .assertIsDisplayed()
         composeTestRule.onNode(hasText("Orchard") and hasClickAction())
             .performScrollTo()
             .performClick()
@@ -237,10 +237,10 @@ class KeywordDetailDialogTest {
         // Verify redundant "関連キーワード" label is not rendered
         composeTestRule.onNodeWithText("関連キーワード").assertDoesNotExist()
 
-        // Expand "関連項目 (1)" (which references Apple from Cider) and tap "Cider" to navigate
+        // Verify "関連項目 (1)" is expanded by default and tap "Cider" to navigate
         composeTestRule.onNodeWithText("関連項目 (1)")
             .performScrollTo()
-            .performClick()
+            .assertIsDisplayed()
 
         composeTestRule.onNode(hasText("Cider") and hasClickAction())
             .performScrollTo()
@@ -318,7 +318,6 @@ class KeywordDetailDialogTest {
         composeTestRule.onNodeWithText("関連項目 (1)")
             .performScrollTo()
             .assertIsDisplayed()
-            .performClick()
 
         composeTestRule.onNodeWithText("apple pie")
             .performScrollTo()
