@@ -508,6 +508,7 @@ fun DeckListContent(
                                 onPartClick = onPartClick,
                                 isExpanded = expandedDeckId == bookmarkModel.deck.id,
                                 onToggleExpand = { toggleDeckExpanded(bookmarkModel.deck.id) },
+                                onManageCardsClick = { onManageCardsClick(bookmarkModel.deck.id) },
                                 onEditDeck = onEditDeck,
                                 onRandomStudyClick = if (onBookmarkRandomStudyClick != null) {
                                     { onBookmarkRandomStudyClick(bookmarkModel) }

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.study.components.KeywordDetailDialog
@@ -154,6 +155,7 @@ fun CardListContent(
     onUnsnoozeCard: (DomainCard) -> Unit = {},
 ) {
     val deckName = uiState.deck?.name ?: "単語帳"
+    val isBookmarkDeck = uiState.isBookmarkDeck || Deck.isBookmarkDeck(uiState.deck?.id.orEmpty())
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -242,16 +244,18 @@ fun CardListContent(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddCardClick,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("AddCardFab"),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "新規カード追加",
-                )
+            if (!isBookmarkDeck) {
+                FloatingActionButton(
+                    onClick = onAddCardClick,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("AddCardFab"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "新規カード追加",
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -271,17 +275,27 @@ fun CardListContent(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        text = if (uiState.searchQuery.isNotEmpty()) {
-                            "「${uiState.searchQuery}」に一致する単語はありません"
-                        } else {
-                            "カードがまだ登録されていません"
+                        text = when {
+                            uiState.searchQuery.isNotEmpty() ->
+                                "「${uiState.searchQuery}」に一致する単語はありません"
+                            isBookmarkDeck ->
+                                "ブックマークされたカードはありません"
+                            else ->
+                                "カードがまだ登録されていません"
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "右下の「＋」ボタンから新しい単語を追加できます",
+                        text = when {
+                            uiState.searchQuery.isNotEmpty() && isBookmarkDeck ->
+                                "検索条件を変えてお試しください"
+                            isBookmarkDeck ->
+                                "単語詳細や演習画面の★からブックマークできます"
+                            else ->
+                                "右下の「＋」ボタンから新しい単語を追加できます"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )

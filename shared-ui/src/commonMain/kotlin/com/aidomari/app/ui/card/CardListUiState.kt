@@ -6,6 +6,7 @@ import com.aidomari.app.domain.model.Subject
 
 data class CardListUiState(
     val isLoading: Boolean = true,
+    val isBookmarkDeck: Boolean = false,
     val deck: Deck? = null,
     val subject: Subject? = null,
     val cards: List<Card> = emptyList(),

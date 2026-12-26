@@ -336,6 +336,90 @@ class CardListViewModelTest {
         assertTrue(viewModel.uiState.value.allSubjectCards.any { it.id == "c-bg" })
     }
 
+    @Test
+    fun bookmarkDeck_loadData_loadsBookmarkedCardsAcrossDecksAndResolvesBookmarkDeck() = runTest {
+        val repo = FakeCardRepository(
+            deck = Deck(id = "deck-1", subjectId = "sub-1", name = "基礎単語"),
+            initialCards = listOf(
+                card1.copy(isBookmarked = true),
+                card2.copy(isBookmarked = false),
+                Card(
+                    id = "c-deck2",
+                    deckId = "deck-2",
+                    term = "ephemeral",
+                    description = "つかの間の",
+                    isBookmarked = true,
+                ),
+            ),
+        )
+        val bookmarkVm = CardListViewModel(deckId = "bookmark_sub-1", repository = repo)
+        advanceUntilIdle()
+
+        val state = bookmarkVm.uiState.value
+        assertTrue(state.isBookmarkDeck)
+        assertEquals("bookmark_sub-1", state.deck?.id)
+        assertEquals("ブックマーク", state.deck?.name)
+        assertEquals(listOf("c1", "c-deck2"), state.cards.map { it.id })
+        assertEquals(3, state.allSubjectCards.size)
+    }
+
+    @Test
+    fun bookmarkDeck_toggleBookmarkOff_removesCardImmediatelyAndPersists() = runTest {
+        val bookmarked1 = card1.copy(isBookmarked = true)
+        val bookmarked2 = card2.copy(deckId = "deck-2", isBookmarked = true)
+        val repo = FakeCardRepository(
+            deck = Deck(id = "bookmark_sub-1", subjectId = "sub-1", name = "ブックマーク"),
+            initialCards = listOf(bookmarked1, bookmarked2),
+        )
+        val bookmarkVm = CardListViewModel(deckId = "bookmark_sub-1", repository = repo)
+        advanceUntilIdle()
+
+        bookmarkVm.toggleBookmark(bookmarked1)
+        advanceUntilIdle()
+
+        assertEquals(listOf("c2"), bookmarkVm.uiState.value.cards.map { it.id })
+        assertEquals(listOf("c2"), bookmarkVm.uiState.value.filteredCards.map { it.id })
+        assertFalse(bookmarkVm.uiState.value.allSubjectCards.first { it.id == "c1" }.isBookmarked)
+        assertFalse(repo.cards.first { it.id == "c1" }.isBookmarked)
+    }
+
+    @Test
+    fun bookmarkDeck_saveCard_preservesOriginalDeckIdOnEdit_andIgnoresNewCardCreation() = runTest {
+        val otherDeckCard = Card(
+            id = "c-deck2",
+            deckId = "deck-2",
+            term = "serendipity",
+            description = "偶然の発見",
+            isBookmarked = true,
+        )
+        val repo = FakeCardRepository(
+            deck = Deck(id = "bookmark_sub-1", subjectId = "sub-1", name = "ブックマーク"),
+            initialCards = listOf(otherDeckCard),
+        )
+        val bookmarkVm = CardListViewModel(deckId = "bookmark_sub-1", repository = repo)
+        advanceUntilIdle()
+
+        bookmarkVm.saveCard(
+            cardId = "c-deck2",
+            term = "serendipity (edited)",
+            description = "幸運な偶然",
+            userQuestion = "由来は？",
+            userSupplement = "セレンディブ",
+        )
+        bookmarkVm.saveCard(
+            cardId = null,
+            term = "orphan",
+            description = "作成されないはず",
+        )
+        advanceUntilIdle()
+
+        assertEquals(1, bookmarkVm.uiState.value.cards.size)
+        val updated = repo.cards.single()
+        assertEquals("deck-2", updated.deckId)
+        assertEquals("serendipity (edited)", updated.term)
+        assertEquals("幸運な偶然", updated.description)
+    }
+
     private class FakeCardRepository(
         private val deck: Deck,
         initialCards: List<Card> = emptyList(),
@@ -435,7 +519,8 @@ class CardListViewModelTest {
             studyDirection: com.aidomari.app.domain.model.StudyDirection?,
         ) {
         }
-        override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck = deck
+        override suspend fun getOrCreateBookmarkDeck(subjectId: String): Deck =
+            Deck(id = "bookmark_$subjectId", subjectId = subjectId, name = "ブックマーク")
         override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? =
             cards.find { it.term.equals(frontWord, ignoreCase = true) }
         override fun getSessionFlow(

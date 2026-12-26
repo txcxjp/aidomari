@@ -188,6 +188,64 @@ class CardListScreenTest {
         assertEquals("Abundant", spokenText)
     }
 
+    @Test
+    fun bookmarkDeck_hidesAddCardFab_andShowsBookmarkedCardsAcrossDecks() {
+        val bookmarkDeck = Deck(id = "bookmark_sub-1", subjectId = "sub-1", name = "ブックマーク")
+        val bookmarkRepo = FakeTestCardRepository(
+            deck = bookmarkDeck,
+            cards = mutableListOf(
+                Card(
+                    id = "bm-1",
+                    deckId = "deck-other",
+                    term = "Serendipity",
+                    description = "幸運な偶然",
+                    isBookmarked = true,
+                ),
+                Card(
+                    id = "reg-1",
+                    deckId = "deck-1",
+                    term = "Abundant",
+                    description = "豊富な",
+                    isBookmarked = false,
+                ),
+            ),
+        )
+        val bookmarkViewModel = CardListViewModel(deckId = "bookmark_sub-1", repository = bookmarkRepo)
+
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = bookmarkViewModel,
+                onBack = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("ブックマーク (1枚)").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("AddCardFab").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Serendipity").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Abundant").assertDoesNotExist()
+    }
+
+    @Test
+    fun bookmarkDeck_whenEmpty_hidesAddCardFab_andShowsBookmarkEmptyMessage() {
+        val bookmarkDeck = Deck(id = "bookmark_sub-1", subjectId = "sub-1", name = "ブックマーク")
+        val bookmarkRepo = FakeTestCardRepository(deck = bookmarkDeck, cards = mutableListOf())
+        val bookmarkViewModel = CardListViewModel(deckId = "bookmark_sub-1", repository = bookmarkRepo)
+
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = bookmarkViewModel,
+                onBack = {},
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("AddCardFab").assertDoesNotExist()
+        composeTestRule.onNodeWithText("ブックマークされたカードはありません").assertIsDisplayed()
+        composeTestRule.onNodeWithText("単語詳細や演習画面の★からブックマークできます").assertIsDisplayed()
+        composeTestRule.onNodeWithText("右下の「＋」ボタンから新しい単語を追加できます").assertDoesNotExist()
+    }
+
     private class FakeTestCardRepository(
         private val deck: Deck,
         val cards: MutableList<Card> = mutableListOf(),
