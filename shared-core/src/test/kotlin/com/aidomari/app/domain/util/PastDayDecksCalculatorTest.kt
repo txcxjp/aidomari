@@ -320,11 +320,38 @@ class PastDayDecksCalculatorTest {
     @Test
     fun isSameLocalDay_and_startOfTodayEpochMillis_respectDayBoundaries() {
         val startOfToday = PastDayDecksCalculator.startOfTodayEpochMillis(today = today, zoneId = zoneId)
-        assertEquals(epochMillisFor(today, 0), startOfToday)
+        assertEquals(epochMillisFor(today, 4), startOfToday)
         assertTrue(PastDayDecksCalculator.isSameLocalDay(startOfToday, today = today, zoneId = zoneId))
         assertTrue(PastDayDecksCalculator.isSameLocalDay(epochMillisFor(today, 23), today = today, zoneId = zoneId))
+        assertTrue(
+            PastDayDecksCalculator.isSameLocalDay(
+                today.plusDays(1).atTime(3, 59).atZone(zoneId).toInstant().toEpochMilli(),
+                today = today,
+                zoneId = zoneId,
+            ),
+        )
         assertFalse(PastDayDecksCalculator.isSameLocalDay(startOfToday - 1L, today = today, zoneId = zoneId))
         assertFalse(PastDayDecksCalculator.isSameLocalDay(0L, today = today, zoneId = zoneId))
+    }
+
+    @Test
+    fun calculateFromLogs_treatsEarlyMorningBefore4AmAsPreviousLogicalDay() {
+        val lateNightYesterday = today.atTime(3, 30).atZone(zoneId).toInstant().toEpochMilli()
+        val earlyMorningToday = today.atTime(4, 0).atZone(zoneId).toInstant().toEpochMilli()
+        val cLate = createCard("c-late")
+        val cMorning = createCard("c-morning")
+
+        val result = PastDayDecksCalculator.calculateFromLogs(
+            cards = listOf(cLate, cMorning),
+            studyLogsBeforeToday = listOf(
+                com.aidomari.app.domain.model.CardStudyLog("l-late", cLate.id, true, lateNightYesterday),
+                com.aidomari.app.domain.model.CardStudyLog("l-morning", cMorning.id, true, earlyMorningToday),
+            ),
+            today = today,
+            zoneId = zoneId,
+        )
+
+        assertEquals(listOf("c-late"), result[PastDayDeckType.YESTERDAY]?.cards?.map { it.id })
     }
 
     @Test

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.DailyStudyStats
 import com.aidomari.app.domain.repository.WordsRepository
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.StudyStatsCalculator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,17 +13,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class CalendarViewModel(
     private val repository: WordsRepository,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
+    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now(zoneId) },
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CalendarUiState())
+    private val _uiState = MutableStateFlow(
+        LogicalDayBoundary.logicalToday(zoneId, nowProvider()).let { initialToday ->
+            CalendarUiState(
+                today = initialToday,
+                currentMonth = YearMonth.from(initialToday),
+                selectedDate = initialToday,
+            )
+        },
+    )
     val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
 
     private var latestLogs: List<CardStudyLog> = emptyList()
@@ -38,11 +48,13 @@ class CalendarViewModel(
             repository.getAllStudyLogsFlow().collect { logs ->
                 latestLogs = logs
                 val dailyStats = StudyStatsCalculator.calculateDailyStats(logs, zoneId)
+                val today = LogicalDayBoundary.logicalToday(zoneId, nowProvider())
                 _uiState.update { current ->
                     val monthDailyStats = filterMonthStats(dailyStats, current.currentMonth)
                     val summary = StudyStatsCalculator.calculateSummaryStats(monthDailyStats.values)
                     val selectedStats = dailyStats[current.selectedDate]
                     current.copy(
+                        today = today,
                         dailyStatsMap = dailyStats,
                         monthSummary = summary,
                         selectedDayStats = selectedStats,
@@ -76,7 +88,7 @@ class CalendarViewModel(
         val selectedDate = current.selectedDate
         val logsOnDateByCardId = latestLogs
             .filter { log ->
-                Instant.ofEpochMilli(log.studiedAt).atZone(zoneId).toLocalDate() == selectedDate
+                LogicalDayBoundary.logicalDateOf(log.studiedAt, zoneId) == selectedDate
             }
             .groupBy { it.cardId }
 

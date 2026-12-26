@@ -6,7 +6,6 @@ import com.aidomari.app.domain.model.PastDayCardEntry
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
 import com.aidomari.app.domain.model.StudyDirection
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -49,23 +48,23 @@ object PastDayDecksCalculator {
     }
 
     fun startOfTodayEpochMillis(
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-    ): Long = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+    ): Long = LogicalDayBoundary.startOfLogicalDayEpochMillis(today, zoneId)
 
     fun isSameLocalDay(
         timestampMillis: Long,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
         if (timestampMillis <= 0L) return false
-        return Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate() == today
+        return LogicalDayBoundary.logicalDateOf(timestampMillis, zoneId) == today
     }
 
     fun calculateFromLogs(
         cards: List<Card>,
         studyLogsBeforeToday: List<CardStudyLog>,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Map<PastDayDeckType, PastDayGroup> {
         if (cards.isEmpty() || studyLogsBeforeToday.isEmpty()) return emptyMap()
@@ -91,7 +90,7 @@ object PastDayDecksCalculator {
 
     fun calculate(
         cardsWithLatestStudy: List<Pair<Card, Long>>,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
         studyLogsBeforeToday: List<CardStudyLog> = emptyList(),
     ): Map<PastDayDeckType, PastDayGroup> {
@@ -109,7 +108,7 @@ object PastDayDecksCalculator {
 
     fun calculateByDirection(
         entriesWithLatestStudy: List<Pair<PastDayCardEntry, Long>>,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
         studyLogsBeforeToday: List<CardStudyLog> = emptyList(),
     ): Map<PastDayDeckType, PastDayGroup> {
@@ -119,15 +118,15 @@ object PastDayDecksCalculator {
             .groupBy { StudyHistoryKey(it.cardId, it.studyDirection) }
             .mapValues { (_, logs) ->
                 logs.groupBy { log ->
-                    Instant.ofEpochMilli(log.studiedAt).atZone(zoneId).toLocalDate()
+                    LogicalDayBoundary.logicalDateOf(log.studiedAt, zoneId)
                 }
             }
 
-        // (カード, 出題向き) ごとの最新学習日時（当日0時より前）を端末タイムゾーンの日付に変換し、その日の正答率を集計する
+        // (カード, 出題向き) ごとの最新学習日時（当日の午前4時区切りより前）を論理日付に変換し、その日の正答率を集計する
         val candidatesByDate: Map<LocalDate, List<CardPastDayCandidate>> = entriesWithLatestStudy
             .filterNot { (entry, _) -> entry.card.isSnoozed }
             .map { (entry, maxStudiedAt) ->
-                val latestDate = Instant.ofEpochMilli(maxStudiedAt).atZone(zoneId).toLocalDate()
+                val latestDate = LogicalDayBoundary.logicalDateOf(maxStudiedAt, zoneId)
                 val logsOnDay = logsByKeyAndDate[StudyHistoryKey(entry.card.id, entry.studyDirection)]
                     ?.get(latestDate)
                     .orEmpty()

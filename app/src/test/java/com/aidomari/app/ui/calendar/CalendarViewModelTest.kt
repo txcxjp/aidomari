@@ -186,6 +186,40 @@ class CalendarViewModelTest {
 
         assertNull(viewModel.uiState.value.wordListDialogState)
     }
+
+    @Test
+    fun earlyMorningBefore4Am_defaultsToPreviousLogicalDayAndIncludesLateNightWordList() = runTest(testDispatcher) {
+        val nov1At2Am = ZonedDateTime.of(2026, 11, 1, 2, 0, 0, 0, zoneId)
+        val nov1At330Am = ZonedDateTime.of(2026, 11, 1, 3, 30, 0, 0, zoneId).toInstant().toEpochMilli()
+        val nov1At400Am = ZonedDateTime.of(2026, 11, 1, 4, 0, 0, 0, zoneId).toInstant().toEpochMilli()
+        fakeRepository.setCards(
+            listOf(
+                Card(id = "c-late", deckId = "d1", term = "nocturnal", description = "夜行性"),
+                Card(id = "c-dawn", deckId = "d1", term = "dawn", description = "夜明け"),
+            ),
+        )
+        fakeRepository.setLogs(
+            listOf(
+                CardStudyLog(id = "l-late", cardId = "c-late", isCorrect = true, studiedAt = nov1At330Am),
+                CardStudyLog(id = "l-dawn", cardId = "c-dawn", isCorrect = true, studiedAt = nov1At400Am),
+            ),
+        )
+
+        viewModel = CalendarViewModel(fakeRepository, zoneId, nowProvider = { nov1At2Am })
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(LocalDate.of(2026, 10, 31), state.today)
+        assertEquals(LocalDate.of(2026, 10, 31), state.selectedDate)
+        assertEquals(YearMonth.of(2026, 10), state.currentMonth)
+        assertEquals(1, state.selectedDayStats?.learnedCount)
+
+        viewModel.openWordList(DailyWordListCategory.LEARNED)
+        advanceUntilIdle()
+
+        val words = viewModel.uiState.value.wordListDialogState?.words.orEmpty()
+        assertEquals(listOf("nocturnal"), words.map { it.term })
+    }
 }
 
 private class FakeCalendarRepository : WordsRepository {
