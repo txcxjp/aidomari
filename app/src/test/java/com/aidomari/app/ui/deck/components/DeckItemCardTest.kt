@@ -1,5 +1,10 @@
 package com.aidomari.app.ui.deck.components
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -296,5 +301,65 @@ class DeckItemCardTest {
         composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
         composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed().performClick()
         assertEquals(1, clickedPartIndex)
+    }
+
+    @Test
+    fun deckItemCard_expandAnimation_animatesHeight_andDefersOffscreenPartsInLargeDeck() {
+        val deck = Deck(id = "deck-large", subjectId = "sub-1", name = "大規模デッキ", splitSize = 7)
+        val parts = (0 until 40).map { idx ->
+            DeckPartWithSession(
+                part = DeckPart(
+                    partIndex = idx,
+                    partNumber = idx + 1,
+                    startIndex = idx * 7,
+                    endIndex = (idx + 1) * 7,
+                    count = 7,
+                ),
+                session = null,
+            )
+        }
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = parts,
+            totalCardCount = 280,
+            activeCardCount = 280,
+        )
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                DeckItemCard(
+                    item = item,
+                    onPartClick = { _, _ -> },
+                    onManageCardsClick = {},
+                    onEditDeck = {},
+                    onDeleteDeck = {},
+                    modifier = Modifier.testTag("LargeDeckCard"),
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        val collapsedHeight = composeTestRule.onNodeWithTag("LargeDeckCard").fetchSemanticsNode().size.height
+        composeTestRule.onNodeWithText("Part 1 (1〜7)").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-large").performClick()
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        // Initial batch composes immediately while offscreen tail stays deferred
+        composeTestRule.onNodeWithText("Part 1 (1〜7)").assertExists()
+        composeTestRule.onNodeWithText("Part 40 (274〜280)").assertDoesNotExist()
+
+        // Mid-animation height increases progressively
+        composeTestRule.mainClock.advanceTimeBy(100)
+        val midHeight = composeTestRule.onNodeWithTag("LargeDeckCard").fetchSemanticsNode().size.height
+        assertTrue("Expected card height to grow mid-animation ($collapsedHeight -> $midHeight)", midHeight > collapsedHeight)
+
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
+
+        val settledHeight = composeTestRule.onNodeWithTag("LargeDeckCard").fetchSemanticsNode().size.height
+        assertTrue("Expected settled height > mid-animation ($midHeight -> $settledHeight)", settledHeight > midHeight)
+        composeTestRule.onNodeWithText("Part 40 (274〜280)").assertExists()
     }
 }

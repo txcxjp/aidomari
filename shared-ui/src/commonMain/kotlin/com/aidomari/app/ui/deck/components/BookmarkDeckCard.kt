@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -20,10 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,15 +43,10 @@ fun BookmarkDeckCard(
     onRandomStudyClick: (() -> Unit)? = null,
 ) {
     val deck = model.deck
-    var localExpanded by remember(isExpanded) { mutableStateOf(isExpanded) }
-    val resolvedExpanded = if (onToggleExpand != null) isExpanded else localExpanded
-    val toggleExpand: () -> Unit = {
-        if (onToggleExpand != null) {
-            onToggleExpand()
-        } else {
-            localExpanded = !localExpanded
-        }
-    }
+    val (resolvedExpanded, toggleExpand) = rememberDeckExpandState(
+        isExpanded = isExpanded,
+        onToggleExpand = onToggleExpand,
+    )
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -113,16 +102,7 @@ fun BookmarkDeckCard(
                             ),
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        Icon(
-                            imageVector = if (resolvedExpanded) {
-                                Icons.Default.KeyboardArrowUp
-                            } else {
-                                Icons.Default.KeyboardArrowDown
-                            },
-                            contentDescription = if (resolvedExpanded) "パートを閉じる" else "パートを開く",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
+                        DeckExpandChevron(isExpanded = resolvedExpanded)
                     }
                 }
 
