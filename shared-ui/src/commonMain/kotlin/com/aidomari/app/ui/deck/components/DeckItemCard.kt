@@ -28,7 +28,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aidomari.app.ui.components.AidomariLinearProgressIndicator
 import com.aidomari.app.ui.deck.DeckWithPartsUiModel
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -216,7 +216,7 @@ fun DeckItemCard(
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
+                    AidomariLinearProgressIndicator(
                         progress = { item.masteryRate },
                         modifier = Modifier
                             .fillMaxWidth()

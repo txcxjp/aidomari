@@ -95,6 +95,7 @@ import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.ai.CardExtractionMode
 import com.aidomari.app.domain.model.article.SourceArticle
+import com.aidomari.app.ui.components.AidomariLinearProgressIndicator
 import com.aidomari.app.ui.components.StudyDirectionSelector
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.platform.RequestDigestNotificationPermissionEffect
@@ -648,7 +649,7 @@ fun ArticleItemCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (progressFraction != null) {
-                            LinearProgressIndicator(
+                            AidomariLinearProgressIndicator(
                                 progress = { progressFraction.coerceIn(0f, 1f) },
                                 modifier = Modifier
                                     .weight(1f)
