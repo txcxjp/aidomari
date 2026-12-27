@@ -1,10 +1,12 @@
 package com.aidomari.app.ui.deck
 
+import androidx.compose.runtime.Immutable
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.DeckPart
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.StudySession
 
+@Immutable
 data class DeckPartWithSession(
     val part: DeckPart,
     val session: StudySession?,
@@ -17,6 +19,7 @@ data class DeckPartWithSession(
         get() = session != null && !session.isCompleted
 }
 
+@Immutable
 data class DeckWithPartsUiModel(
     val deck: Deck,
     val parts: List<DeckPartWithSession>,
@@ -47,6 +50,7 @@ data class DeckWithPartsUiModel(
         }
 }
 
+@Immutable
 data class BookmarkDeckUiModel(
     val deck: Deck,
     val parts: List<DeckPartWithSession>,
@@ -75,6 +79,7 @@ data class BookmarkDeckUiModel(
         }
 }
 
+@Immutable
 data class PastDayDeckUiModel(
     val type: PastDayDeckType,
     val deck: Deck,

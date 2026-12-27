@@ -448,8 +448,10 @@ fun DeckListContent(
                 }
             } else {
                 var expandedDeckId by rememberSaveable { mutableStateOf<String?>(null) }
-                val toggleDeckExpanded: (String) -> Unit = { targetDeckId ->
-                    expandedDeckId = if (expandedDeckId == targetDeckId) null else targetDeckId
+                val toggleDeckExpanded = remember {
+                    { targetDeckId: String ->
+                        expandedDeckId = if (expandedDeckId == targetDeckId) null else targetDeckId
+                    }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -503,18 +505,28 @@ fun DeckListContent(
 
                     if (!isSubjectArchived && bookmarkModel != null && bookmarkModel.totalCount > 0) {
                         item(key = "bookmark_study_section") {
-                            BookmarkDeckCard(
-                                model = bookmarkModel,
-                                onPartClick = onPartClick,
-                                isExpanded = expandedDeckId == bookmarkModel.deck.id,
-                                onToggleExpand = { toggleDeckExpanded(bookmarkModel.deck.id) },
-                                onManageCardsClick = { onManageCardsClick(bookmarkModel.deck.id) },
-                                onEditDeck = onEditDeck,
-                                onRandomStudyClick = if (onBookmarkRandomStudyClick != null) {
+                            val bookmarkDeckId = bookmarkModel.deck.id
+                            val onBookmarkToggle = remember(bookmarkDeckId) {
+                                { toggleDeckExpanded(bookmarkDeckId) }
+                            }
+                            val onBookmarkManage = remember(bookmarkDeckId, onManageCardsClick) {
+                                { onManageCardsClick(bookmarkDeckId) }
+                            }
+                            val onBookmarkRandom = remember(bookmarkModel, onBookmarkRandomStudyClick) {
+                                if (onBookmarkRandomStudyClick != null) {
                                     { onBookmarkRandomStudyClick(bookmarkModel) }
                                 } else {
                                     null
-                                },
+                                }
+                            }
+                            BookmarkDeckCard(
+                                model = bookmarkModel,
+                                onPartClick = onPartClick,
+                                isExpanded = expandedDeckId == bookmarkDeckId,
+                                onToggleExpand = onBookmarkToggle,
+                                onManageCardsClick = onBookmarkManage,
+                                onEditDeck = onEditDeck,
+                                onRandomStudyClick = onBookmarkRandom,
                             )
                         }
                     }
@@ -530,19 +542,35 @@ fun DeckListContent(
                     }
 
                     items(decksWithParts, key = { it.deck.id }) { item ->
-                        DeckItemCard(
-                            item = item,
-                            onPartClick = onPartClick,
-                            onManageCardsClick = { onManageCardsClick(item.deck.id) },
-                            onEditDeck = { onEditDeck(item.deck) },
-                            onDeleteDeck = { onDeleteDeck(item.deck) },
-                            onRandomStudyClick = if (!isSubjectArchived && onDeckRandomStudyClick != null) {
+                        val deck = item.deck
+                        val onDeckManage = remember(deck.id, onManageCardsClick) {
+                            { onManageCardsClick(deck.id) }
+                        }
+                        val onDeckEdit = remember(deck, onEditDeck) {
+                            { onEditDeck(deck) }
+                        }
+                        val onDeckDelete = remember(deck, onDeleteDeck) {
+                            { onDeleteDeck(deck) }
+                        }
+                        val onDeckRandom = remember(item, isSubjectArchived, onDeckRandomStudyClick) {
+                            if (!isSubjectArchived && onDeckRandomStudyClick != null) {
                                 { onDeckRandomStudyClick(item) }
                             } else {
                                 null
-                            },
-                            isExpanded = expandedDeckId == item.deck.id,
-                            onToggleExpand = { toggleDeckExpanded(item.deck.id) },
+                            }
+                        }
+                        val onDeckToggle = remember(deck.id) {
+                            { toggleDeckExpanded(deck.id) }
+                        }
+                        DeckItemCard(
+                            item = item,
+                            onPartClick = onPartClick,
+                            onManageCardsClick = onDeckManage,
+                            onEditDeck = onDeckEdit,
+                            onDeleteDeck = onDeckDelete,
+                            onRandomStudyClick = onDeckRandom,
+                            isExpanded = expandedDeckId == deck.id,
+                            onToggleExpand = onDeckToggle,
                         )
                     }
 
