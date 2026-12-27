@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.PastDayDeckType
+import com.aidomari.app.ui.components.rememberAutoFocusRequester
 import com.aidomari.app.ui.deck.components.AddDeckDialog
 import com.aidomari.app.ui.deck.components.BookmarkDeckCard
 import com.aidomari.app.ui.deck.components.DeckItemCard
@@ -343,6 +345,7 @@ fun DeckListContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (isSearchActive) {
+                val searchFocusRequester = rememberAutoFocusRequester()
                 TopAppBar(
                     title = {
                         TextField(
@@ -357,7 +360,10 @@ fun DeckListContent(
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                                .testTag("DeckSearchTextField"),
                         )
                     },
                     navigationIcon = {

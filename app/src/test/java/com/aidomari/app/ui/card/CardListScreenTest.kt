@@ -1,6 +1,10 @@
 package com.aidomari.app.ui.card
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -244,6 +248,34 @@ class CardListScreenTest {
         composeTestRule.onNodeWithText("ブックマークされたカードはありません").assertIsDisplayed()
         composeTestRule.onNodeWithText("単語詳細や演習画面の★からブックマークできます").assertIsDisplayed()
         composeTestRule.onNodeWithText("右下の「＋」ボタンから新しい単語を追加できます").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchIconClick_focusesSearchField_andShowsSoftwareKeyboard() {
+        var keyboardShowCount = 0
+        val spyKeyboardController = object : SoftwareKeyboardController {
+            override fun show() {
+                keyboardShowCount++
+            }
+
+            override fun hide() {
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides spyKeyboardController) {
+                CardListScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("SearchCardsButton").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("CardSearchTextField").assertIsFocused()
+        assertTrue("Expected software keyboard show() to be called", keyboardShowCount > 0)
     }
 
     private class FakeTestCardRepository(
