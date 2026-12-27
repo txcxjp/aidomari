@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.ui.components.rememberAutoFocusRequester
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.study.components.KeywordDetailDialog
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -161,6 +163,7 @@ fun CardListContent(
         modifier = modifier.fillMaxSize(),
         topBar = {
             if (isSearchActive) {
+                val searchFocusRequester = rememberAutoFocusRequester()
                 TopAppBar(
                     title = {
                         TextField(
@@ -177,6 +180,7 @@ fun CardListContent(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
                                 .testTag("CardSearchTextField"),
                         )
                     },

@@ -1,6 +1,10 @@
 package com.aidomari.app.ui.deck
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -151,6 +155,36 @@ class DeckSearchScreenTest {
         composeTestRule.onNodeWithText("学習開始").performClick()
         assertEquals("random_10_sub-1", clickedDeckId)
         assertEquals(0, clickedPart)
+    }
+
+    @Test
+    fun searchIconClick_focusesSearchField_andShowsSoftwareKeyboard() {
+        var keyboardShowCount = 0
+        val spyKeyboardController = object : SoftwareKeyboardController {
+            override fun show() {
+                keyboardShowCount++
+            }
+
+            override fun hide() {
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides spyKeyboardController) {
+                DeckListScreen(
+                    subjectName = "英単語",
+                    viewModel = viewModel,
+                    onBack = {},
+                    onPartClick = { _, _ -> },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription("単語検索").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("DeckSearchTextField").assertIsFocused()
+        assertTrue("Expected software keyboard show() to be called", keyboardShowCount > 0)
     }
 
     private class FakeTestRepository : WordsRepository {

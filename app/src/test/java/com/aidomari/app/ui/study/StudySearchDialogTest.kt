@@ -1,12 +1,18 @@
 package com.aidomari.app.ui.study
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.ui.study.components.StudySearchContent
+import com.aidomari.app.ui.study.components.StudySearchDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -126,5 +132,50 @@ class StudySearchDialogTest {
 
         composeTestRule.onNodeWithContentDescription("Close Search").performClick()
         assertTrue(closed)
+    }
+
+    @Test
+    fun searchContent_onOpen_focusesSearchField_andShowsSoftwareKeyboard() {
+        var keyboardShowCount = 0
+        val spyKeyboardController = object : SoftwareKeyboardController {
+            override fun show() {
+                keyboardShowCount++
+            }
+
+            override fun hide() {
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides spyKeyboardController) {
+                StudySearchContent(
+                    searchQuery = "",
+                    searchResults = emptyList(),
+                    onQueryChange = {},
+                    onCardClick = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("StudySearchTextField").assertIsFocused()
+        assertTrue("Expected software keyboard show() to be called", keyboardShowCount > 0)
+    }
+
+    @Test
+    fun searchDialog_onOpen_focusesSearchField() {
+        composeTestRule.setContent {
+            StudySearchDialog(
+                searchQuery = "",
+                searchResults = emptyList(),
+                onQueryChange = {},
+                onCardClick = {},
+                onDismissRequest = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("StudySearchTextField").assertIsFocused()
     }
 }
