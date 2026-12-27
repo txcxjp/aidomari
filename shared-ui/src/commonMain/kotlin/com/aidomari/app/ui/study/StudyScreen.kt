@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -427,22 +426,6 @@ fun StudyContent(
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
-                        if (uiState.carriedOverCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
-                            ) {
-                                Text(
-                                    text = "前のパートから持ち越した復習 ${uiState.carriedOverCount}枚を含む",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
                         StudyProgressBar(
                             completedCount = uiState.completedCount,
                             totalInPart = uiState.totalInPart,

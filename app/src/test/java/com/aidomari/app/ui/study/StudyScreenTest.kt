@@ -618,7 +618,7 @@ class StudyScreenTest {
     }
 
     @Test
-    fun studyScreen_withCarriedOverCards_displaysCarryOverBadge() {
+    fun studyScreen_withCarriedOverCards_hidesCarryOverBanner_andDisplaysCards() {
         val carryDeck = Deck(
             id = "deck-screen-badge",
             subjectId = "sub-1",
@@ -652,7 +652,8 @@ class StudyScreenTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("前のパートから持ち越した復習 2枚を含む").assertIsDisplayed()
+        composeTestRule.onNodeWithText("前のパートから持ち越した復習", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("Term 6").assertIsDisplayed()
     }
 
     @Test
