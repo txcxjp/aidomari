@@ -37,4 +37,13 @@ object LogicalDayBoundary {
         today: LocalDate = logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Long = today.atTime(DAY_RESET_HOUR, 0).atZone(zoneId).toInstant().toEpochMilli()
+
+    /**
+     * Last millisecond of the logical day (03:59:59.999 the following calendar morning),
+     * so comparisons such as `snoozedUntil > now` expire cleanly at 04:00 AM.
+     */
+    fun endOfLogicalDayEpochMillis(
+        day: LocalDate = logicalToday(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long = startOfLogicalDayEpochMillis(day.plusDays(1), zoneId) - 1L
 }
