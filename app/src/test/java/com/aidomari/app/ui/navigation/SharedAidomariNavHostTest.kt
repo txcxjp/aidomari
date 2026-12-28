@@ -332,4 +332,66 @@ class SharedAidomariNavHostTest {
             spokenCalls.any { it.first == "bonjour" && it.second == "fr-FR" },
         )
     }
+
+    @Test
+    fun navHost_subjectResumeButton_opensStudyDirectly_andBackReturnsToSubjectDeckList() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-res", name = "古文"))
+        dao.insertDeck(DeckEntity(id = "deck-res", subjectId = "sub-res", name = "重要古語", splitSize = 1))
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "cr1", deckId = "deck-res", term = "あはれなり", description = "しみじみと趣深い"),
+                CardEntity(id = "cr2", deckId = "deck-res", term = "をかし", description = "趣がある"),
+            ),
+        )
+        repository.saveSession(
+            com.aidomari.app.domain.model.StudySession(
+                deckId = "deck-res",
+                partIndex = 1,
+                currentCardIndex = 0,
+                queueCardIds = listOf("cr2"),
+                retryCardIds = emptyList(),
+                isCompleted = false,
+                lastStudiedAt = 5_000L,
+                completedPartIndices = setOf(0),
+                studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+        )
+
+        lateinit var navController: NavHostController
+        composeTestRule.setContent {
+            navController = rememberNavController()
+            SharedAidomariNavHost(
+                repository = repository,
+                ttsSpeaker = ttsManager,
+                themeConfigStore = themePreferences,
+                geminiConfigStore = geminiPreferences,
+                navController = navController,
+            )
+        }
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("続きからはじめる").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-res").performClick()
+
+        // Opens directly into StudyScreen at the resumable Part 2 ("をかし")
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("をかし").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Back from Study returns to the Subject's DeckList ("重要古語"), not Subjects directly
+        composeTestRule.runOnUiThread { navController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("重要古語").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.DECKS_PATTERN, navController.currentDestination?.route)
+
+        // Back once more returns to Subjects
+        composeTestRule.runOnUiThread { navController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("古文").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.SUBJECTS, navController.currentDestination?.route)
+    }
 }

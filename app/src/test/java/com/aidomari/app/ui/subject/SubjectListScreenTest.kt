@@ -15,6 +15,7 @@ import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -346,16 +347,83 @@ class SubjectListScreenTest {
         composeTestRule.onNodeWithTag("MenuBrowsingDigestItem").performClick()
         org.junit.Assert.assertTrue(digestClicked)
     }
+
+    @Test
+    fun subjectResumeButton_displaysOnlyForResumableSubjects_andTriggersResumeCallback() {
+        fakeRepository.seedSubjects(
+            listOf(
+                Subject(id = "sub-active", name = "英単語"),
+                Subject(id = "sub-empty", name = "空の教科"),
+            ),
+        )
+        fakeRepository.seedDecks(
+            listOf(
+                Deck(id = "deck-1", subjectId = "sub-active", name = "基礎", splitSize = 10),
+            ),
+        )
+        fakeRepository.seedCards(
+            listOf(
+                Card(id = "c1", deckId = "deck-1", term = "apple", description = "りんご"),
+            ),
+        )
+
+        var subjectClicks = 0
+        var resumedTriple: Triple<String, String, SubjectResumeTarget>? = null
+
+        composeTestRule.setContent {
+            SubjectListScreen(
+                viewModel = viewModel,
+                onSubjectClick = { _, _ -> subjectClicks++ },
+                onSubjectResumeClick = { subjectId, subjectName, target ->
+                    resumedTriple = Triple(subjectId, subjectName, target)
+                },
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Active subject with unstudied cards shows collapsed-deck-style "続きからはじめる" row; empty hides it
+        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-active").assertIsDisplayed()
+        composeTestRule.onNodeWithText("続きからはじめる").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-empty").assertDoesNotExist()
+
+        // Tapping "続きからはじめる" triggers resume callback without firing the outer card click
+        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-active").performClick()
+        org.junit.Assert.assertEquals(
+            Triple("sub-active", "英単語", SubjectResumeTarget(deckId = "deck-1", partIndex = 0)),
+            resumedTriple,
+        )
+        org.junit.Assert.assertEquals(0, subjectClicks)
+
+        // Tapping the subject title still triggers the subject deck list callback
+        composeTestRule.onNodeWithText("英単語").performClick()
+        org.junit.Assert.assertEquals(1, subjectClicks)
+    }
 }
 
 private class FakeSubjectScreenRepository : WordsRepository {
     private val subjectsList = mutableListOf<Subject>()
+    private val decksList = mutableListOf<Deck>()
+    private val cardsList = mutableListOf<Card>()
     private val subjectsFlow = MutableStateFlow<List<Subject>>(emptyList())
+    private val decksFlow = MutableStateFlow<List<Deck>>(emptyList())
+    private val cardsFlow = MutableStateFlow<List<Card>>(emptyList())
 
     fun seedSubjects(subjects: List<Subject>) {
         subjectsList.clear()
         subjectsList.addAll(subjects)
         subjectsFlow.value = subjectsList.toList()
+    }
+
+    fun seedDecks(decks: List<Deck>) {
+        decksList.clear()
+        decksList.addAll(decks)
+        decksFlow.value = decksList.toList()
+    }
+
+    fun seedCards(cards: List<Card>) {
+        cardsList.clear()
+        cardsList.addAll(cards)
+        cardsFlow.value = cardsList.toList()
     }
 
     override fun getAllSubjects(): Flow<List<Subject>> = subjectsFlow
@@ -370,14 +438,17 @@ private class FakeSubjectScreenRepository : WordsRepository {
         subjectsFlow.value = subjectsList.toList()
     }
 
-    override fun getDecksBySubject(subjectId: String): Flow<List<Deck>> = MutableStateFlow(emptyList())
-    override suspend fun getDeckById(deckId: String): Deck? = null
+    override fun getDecksBySubject(subjectId: String): Flow<List<Deck>> =
+        decksFlow.map { list -> list.filter { it.subjectId == subjectId } }
+    override suspend fun getDeckById(deckId: String): Deck? = decksList.find { it.id == deckId }
     override suspend fun saveDeck(deck: Deck) {}
     override suspend fun deleteDeck(deckId: String) {}
 
-    override fun getCardsByDeck(deckId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
-    override suspend fun getCardsByDeckSync(deckId: String): List<Card> = emptyList()
-    override suspend fun getCardById(cardId: String): Card? = null
+    override fun getCardsByDeck(deckId: String): Flow<List<Card>> =
+        cardsFlow.map { list -> list.filter { it.deckId == deckId } }
+    override suspend fun getCardsByDeckSync(deckId: String): List<Card> =
+        cardsList.filter { it.deckId == deckId }
+    override suspend fun getCardById(cardId: String): Card? = cardsList.find { it.id == cardId }
     override suspend fun saveCard(card: Card) {}
     override suspend fun saveCards(cards: List<Card>) {}
     override suspend fun deleteCard(cardId: String) {}
@@ -389,7 +460,15 @@ private class FakeSubjectScreenRepository : WordsRepository {
     override fun getBookmarkedCardsBySubject(subjectId: String): Flow<List<Card>> = MutableStateFlow(emptyList())
     override suspend fun searchCardsInSubject(subjectId: String, query: String): List<Card> = emptyList()
     override suspend fun findCardByFrontInSubject(subjectId: String, frontWord: String): Card? = null
-    override suspend fun getAllCardsInSubject(subjectId: String): List<Card> = emptyList()
+    override suspend fun getAllCardsInSubject(subjectId: String): List<Card> {
+        val deckIds = decksList.filter { it.subjectId == subjectId }.map { it.id }.toSet()
+        return cardsList.filter { deckIds.contains(it.deckId) }
+    }
+    override fun getAllCardsInSubjectFlow(subjectId: String): Flow<List<Card>> =
+        cardsFlow.map { list ->
+            val deckIds = decksList.filter { it.subjectId == subjectId }.map { it.id }.toSet()
+            list.filter { deckIds.contains(it.deckId) }
+        }
 
     override suspend fun getSession(
         deckId: String,
