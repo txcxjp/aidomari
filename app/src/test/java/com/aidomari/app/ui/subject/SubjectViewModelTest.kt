@@ -243,7 +243,13 @@ class SubjectViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SubjectResumeTarget(deckId = "deck-b", partIndex = 1),
+            SubjectResumeTarget(
+                deckId = "deck-b",
+                partIndex = 1,
+                deckName = "Deck B",
+                completedCount = 0,
+                totalCount = 1,
+            ),
             viewModel.resumeTargets.value["sub-1"],
         )
 
@@ -260,7 +266,13 @@ class SubjectViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SubjectResumeTarget(deckId = "bookmark_sub-1", partIndex = 0),
+            SubjectResumeTarget(
+                deckId = "bookmark_sub-1",
+                partIndex = 0,
+                deckName = "ブックマーク",
+                completedCount = 0,
+                totalCount = 1,
+            ),
             viewModel.resumeTargets.value["sub-1"],
         )
     }
@@ -280,7 +292,7 @@ class SubjectViewModelTest {
 
         // Unstudied deck -> starts at Part 1 (partIndex = 0)
         assertEquals(
-            SubjectResumeTarget(deckId = "deck-hist", partIndex = 0),
+            SubjectResumeTarget(deckId = "deck-hist", partIndex = 0, deckName = "古代"),
             viewModel.resumeTargets.value["sub-2"],
         )
 
@@ -297,7 +309,7 @@ class SubjectViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SubjectResumeTarget(deckId = "deck-hist", partIndex = 1),
+            SubjectResumeTarget(deckId = "deck-hist", partIndex = 1, deckName = "古代"),
             viewModel.resumeTargets.value["sub-2"],
         )
 
@@ -382,7 +394,13 @@ class SubjectViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SubjectResumeTarget(deckId = "past_week_sub-p", partIndex = 0),
+            SubjectResumeTarget(
+                deckId = "past_week_sub-p",
+                partIndex = 0,
+                deckName = "7日前のカード",
+                completedCount = 0,
+                totalCount = 1,
+            ),
             vmWithFixedDay.resumeTargets.value["sub-p"],
         )
 
@@ -402,9 +420,93 @@ class SubjectViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SubjectResumeTarget(deckId = "deck-p2", partIndex = 0),
+            SubjectResumeTarget(deckId = "deck-p2", partIndex = 0, deckName = "近代"),
             vmWithFixedDay.resumeTargets.value["sub-p"],
         )
+    }
+
+    @Test
+    fun subjectProgresses_tracksActiveLearnedCountAcrossDecksDirectionsAndSnoozedCards() = runTest {
+        fakeRepository.saveSubject(Subject(id = "sub-prog", name = "英語"))
+        fakeRepository.saveDeck(
+            Deck(
+                id = "d-fwd",
+                subjectId = "sub-prog",
+                name = "基本",
+                studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+        )
+        fakeRepository.saveDeck(
+            Deck(
+                id = "d-rev",
+                subjectId = "sub-prog",
+                name = "逆引き",
+                studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
+            ),
+        )
+        val futureSnooze = System.currentTimeMillis() + 86_400_000L
+        fakeRepository.saveCards(
+            listOf(
+                Card(id = "c1", deckId = "d-fwd", term = "t1", description = "d1"),
+                Card(id = "c2", deckId = "d-fwd", term = "t2", description = "d2"),
+                Card(id = "c3", deckId = "d-rev", term = "t3", description = "d3"),
+                Card(
+                    id = "c4-snoozed",
+                    deckId = "d-rev",
+                    term = "t4",
+                    description = "d4",
+                    snoozedUntil = futureSnooze,
+                    snoozeLevel = 1,
+                ),
+            ),
+        )
+        // c1 correct in TERM_TO_DESCRIPTION, c2 answered in wrong direction only, c3 correct in DESCRIPTION_TO_TERM
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l1", cardId = "c1", isCorrect = true, studiedAt = 1_000L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+        )
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l2", cardId = "c2", isCorrect = true, studiedAt = 1_500L, studyDirection = StudyDirection.DESCRIPTION_TO_TERM),
+        )
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l3", cardId = "c3", isCorrect = true, studiedAt = 2_000L, studyDirection = StudyDirection.DESCRIPTION_TO_TERM),
+        )
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l4", cardId = "c4-snoozed", isCorrect = true, studiedAt = 2_500L, studyDirection = StudyDirection.DESCRIPTION_TO_TERM),
+        )
+        advanceUntilIdle()
+
+        // 3 active cards (c1, c2, c3); 2 learned (c1, c3) -> 66%
+        assertEquals(
+            SubjectProgressUiModel(activeCardCount = 3, activeLearnedCardCount = 2, totalCardCount = 4),
+            viewModel.subjectProgresses.value["sub-prog"],
+        )
+
+        // Newer incorrect log on c1 reduces learned count to 1 / 3
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l5", cardId = "c1", isCorrect = false, studiedAt = 3_000L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            SubjectProgressUiModel(activeCardCount = 3, activeLearnedCardCount = 1, totalCardCount = 4),
+            viewModel.subjectProgresses.value["sub-prog"],
+        )
+
+        // Completing remaining cards reaches 100%
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l6", cardId = "c1", isCorrect = true, studiedAt = 4_000L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+        )
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "l7", cardId = "c2", isCorrect = true, studiedAt = 4_500L, studyDirection = StudyDirection.TERM_TO_DESCRIPTION),
+        )
+        advanceUntilIdle()
+
+        val completed = viewModel.subjectProgresses.value["sub-prog"]
+        assertEquals(
+            SubjectProgressUiModel(activeCardCount = 3, activeLearnedCardCount = 3, totalCardCount = 4),
+            completed,
+        )
+        assertTrue(completed?.isAllCompleted == true)
     }
 
     private class FakeSubjectRepository : WordsRepository {
@@ -417,7 +519,13 @@ class SubjectViewModelTest {
         private val decksFlow = MutableStateFlow<List<Deck>>(emptyList())
         private val cardsFlow = MutableStateFlow<List<Card>>(emptyList())
         private val sessionsFlow = MutableStateFlow<List<StudySession>>(emptyList())
+        private val studyLogsList = mutableListOf<CardStudyLog>()
         private val studyLogsFlow = MutableStateFlow<List<CardStudyLog>>(emptyList())
+
+        fun addStudyLog(log: CardStudyLog) {
+            studyLogsList.add(log)
+            studyLogsFlow.value = studyLogsList.toList()
+        }
 
         override fun getAllSubjects(): Flow<List<Subject>> = subjectsFlow
         override suspend fun getSubjectById(id: String): Subject? = subjectsList.find { it.id == id }

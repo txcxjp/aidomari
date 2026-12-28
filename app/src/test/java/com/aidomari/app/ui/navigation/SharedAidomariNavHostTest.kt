@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -371,8 +372,11 @@ class SharedAidomariNavHostTest {
         }
 
         composeTestRule.waitUntil(5000) {
-            composeTestRule.onAllNodesWithText("続きからはじめる").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("SubjectResumeButton_sub-res").fetchSemanticsNodes().isNotEmpty()
         }
+        composeTestRule.onNodeWithText("重要古語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開 (0/1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("進捗率: 0%").assertIsDisplayed()
         composeTestRule.onNodeWithTag("SubjectResumeButton_sub-res").performClick()
 
         // Opens directly into StudyScreen at the resumable Part 2 ("をかし")

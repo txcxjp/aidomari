@@ -1,15 +1,21 @@
 package com.aidomari.app.ui.subject
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.Deck
+import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.model.Subject
 import com.aidomari.app.domain.repository.WordsRepository
@@ -349,21 +355,42 @@ class SubjectListScreenTest {
     }
 
     @Test
-    fun subjectResumeButton_displaysOnlyForResumableSubjects_andTriggersResumeCallback() {
+    fun subjectResumeButton_andProgress_displayDeckNameResumeChipAndMasteryRate() {
         fakeRepository.seedSubjects(
             listOf(
                 Subject(id = "sub-active", name = "英単語"),
+                Subject(id = "sub-inprogress", name = "日本史"),
                 Subject(id = "sub-empty", name = "空の教科"),
             ),
         )
         fakeRepository.seedDecks(
             listOf(
                 Deck(id = "deck-1", subjectId = "sub-active", name = "基礎", splitSize = 10),
+                Deck(id = "deck-2", subjectId = "sub-inprogress", name = "近現代", splitSize = 10),
             ),
         )
         fakeRepository.seedCards(
             listOf(
                 Card(id = "c1", deckId = "deck-1", term = "apple", description = "りんご"),
+                Card(id = "h1", deckId = "deck-2", term = "明治維新", description = "1868年"),
+                Card(id = "h2", deckId = "deck-2", term = "廃藩置県", description = "1871年"),
+            ),
+        )
+        fakeRepository.seedStudyLogs(
+            listOf(
+                CardStudyLog(id = "log-1", cardId = "h1", isCorrect = true, studiedAt = 1_000L),
+            ),
+        )
+        fakeRepository.seedSessions(
+            listOf(
+                StudySession(
+                    deckId = "deck-2",
+                    partIndex = 0,
+                    currentCardIndex = 1,
+                    queueCardIds = listOf("h2"),
+                    isCompleted = false,
+                    lastStudiedAt = 2_000L,
+                ),
             ),
         )
 
@@ -381,21 +408,48 @@ class SubjectListScreenTest {
         }
         composeTestRule.waitForIdle()
 
-        // Active subject with unstudied cards shows collapsed-deck-style "続きからはじめる" row; empty hides it
+        // Active unstarted subject shows deck name, Part 1, "再開" chip, and 0% progress; empty subject hides both
+        composeTestRule.onNodeWithTag("SubjectProgress_sub-active", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("進捗率: 0%").assertIsDisplayed()
+        composeTestRule.onNodeWithText("0 / 1 単語").assertIsDisplayed()
         composeTestRule.onNodeWithTag("SubjectResumeButton_sub-active").assertIsDisplayed()
-        composeTestRule.onNodeWithText("続きからはじめる").assertIsDisplayed()
+        composeTestRule.onNodeWithText("基礎").assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開").assertIsDisplayed()
+
+        // In-progress subject shows 50% mastery, deck name, and "再開 (1/2)" chip matching part rows
+        composeTestRule
+            .onNodeWithTag("SubjectResumeButton_sub-inprogress")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SubjectProgress_sub-inprogress", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("進捗率: 50%").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1 / 2 単語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("近現代").assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開 (1/2)").assertIsDisplayed()
+
+        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("空の教科"))
+        composeTestRule.onNodeWithText("空の教科").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SubjectProgress_sub-empty", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("SubjectResumeButton_sub-empty").assertDoesNotExist()
 
-        // Tapping "続きからはじめる" triggers resume callback without firing the outer card click
-        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-active").performClick()
+        // Tapping the resume row triggers resume callback without firing the outer card click
+        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("英単語"))
+        composeTestRule
+            .onNodeWithTag("SubjectResumeButton_sub-active")
+            .performScrollTo()
+            .performClick()
         org.junit.Assert.assertEquals(
-            Triple("sub-active", "英単語", SubjectResumeTarget(deckId = "deck-1", partIndex = 0)),
+            Triple(
+                "sub-active",
+                "英単語",
+                SubjectResumeTarget(deckId = "deck-1", partIndex = 0, deckName = "基礎"),
+            ),
             resumedTriple,
         )
         org.junit.Assert.assertEquals(0, subjectClicks)
 
         // Tapping the subject title still triggers the subject deck list callback
-        composeTestRule.onNodeWithText("英単語").performClick()
+        composeTestRule.onNodeWithText("英単語").performScrollTo().performClick()
         org.junit.Assert.assertEquals(1, subjectClicks)
     }
 }
@@ -404,9 +458,13 @@ private class FakeSubjectScreenRepository : WordsRepository {
     private val subjectsList = mutableListOf<Subject>()
     private val decksList = mutableListOf<Deck>()
     private val cardsList = mutableListOf<Card>()
+    private val sessionsList = mutableListOf<StudySession>()
+    private val studyLogsList = mutableListOf<CardStudyLog>()
     private val subjectsFlow = MutableStateFlow<List<Subject>>(emptyList())
     private val decksFlow = MutableStateFlow<List<Deck>>(emptyList())
     private val cardsFlow = MutableStateFlow<List<Card>>(emptyList())
+    private val sessionsFlow = MutableStateFlow<List<StudySession>>(emptyList())
+    private val studyLogsFlow = MutableStateFlow<List<CardStudyLog>>(emptyList())
 
     fun seedSubjects(subjects: List<Subject>) {
         subjectsList.clear()
@@ -424,6 +482,18 @@ private class FakeSubjectScreenRepository : WordsRepository {
         cardsList.clear()
         cardsList.addAll(cards)
         cardsFlow.value = cardsList.toList()
+    }
+
+    fun seedSessions(sessions: List<StudySession>) {
+        sessionsList.clear()
+        sessionsList.addAll(sessions)
+        sessionsFlow.value = sessionsList.toList()
+    }
+
+    fun seedStudyLogs(logs: List<CardStudyLog>) {
+        studyLogsList.clear()
+        studyLogsList.addAll(logs)
+        studyLogsFlow.value = studyLogsList.toList()
     }
 
     override fun getAllSubjects(): Flow<List<Subject>> = subjectsFlow
@@ -473,11 +543,18 @@ private class FakeSubjectScreenRepository : WordsRepository {
     override suspend fun getSession(
         deckId: String,
         studyDirection: com.aidomari.app.domain.model.StudyDirection,
-    ): StudySession? = null
+    ): StudySession? = sessionsList.find { it.deckId == deckId && it.studyDirection == studyDirection }
     override fun getSessionFlow(
         deckId: String,
         studyDirection: com.aidomari.app.domain.model.StudyDirection,
-    ): Flow<StudySession?> = MutableStateFlow(null)
+    ): Flow<StudySession?> =
+        sessionsFlow.map { list -> list.find { it.deckId == deckId && it.studyDirection == studyDirection } }
+    override fun getSessionsBySubjectFlow(subjectId: String): Flow<List<StudySession>> =
+        sessionsFlow.map { list ->
+            val deckIds = decksList.filter { it.subjectId == subjectId }.map { it.id }.toSet()
+            list.filter { deckIds.contains(it.deckId) || it.deckId == "bookmark_$subjectId" }
+        }
+    override fun getAllStudyLogsFlow(): Flow<List<CardStudyLog>> = studyLogsFlow
     override suspend fun saveSession(session: StudySession) {}
     override suspend fun deleteSession(
         deckId: String,

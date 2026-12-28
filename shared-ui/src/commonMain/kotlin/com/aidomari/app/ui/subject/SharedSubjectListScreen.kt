@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.AidomariVersion
@@ -82,6 +83,8 @@ import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.importer.ImportSummary
 import com.aidomari.app.core.importer.WordsDataImporter
 import com.aidomari.app.domain.model.Subject
+import com.aidomari.app.ui.components.MasteryProgressSection
+import com.aidomari.app.ui.deck.components.DeckResumeBadge
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.platform.rememberPlatformJsonFileHandler
 import com.aidomari.app.ui.preview.PreviewSampleData
@@ -116,6 +119,7 @@ fun SharedSubjectListScreen(
     val archivedSubjects by viewModel.archivedSubjects.collectAsState()
     val pendingArticlesCount by viewModel.pendingArticlesCount.collectAsState()
     val resumeTargets by viewModel.resumeTargets.collectAsState()
+    val subjectProgresses by viewModel.subjectProgresses.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -184,6 +188,7 @@ fun SharedSubjectListScreen(
         isArchivedView = isArchivedView,
         onSubjectClick = onSubjectClick,
         resumeTargets = resumeTargets,
+        subjectProgresses = subjectProgresses,
         onSubjectResumeClick = onSubjectResumeClick,
         onBackFromArchived = { isArchivedView = false },
         onSwitchToArchived = { isArchivedView = true },
@@ -619,6 +624,7 @@ fun SubjectListContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onFilePickerClick: (() -> Unit)? = null,
     resumeTargets: Map<String, SubjectResumeTarget> = emptyMap(),
+    subjectProgresses: Map<String, SubjectProgressUiModel> = emptyMap(),
     onSubjectResumeClick: (subjectId: String, subjectName: String, target: SubjectResumeTarget) -> Unit = { _, _, _ -> },
     onEditSubject: (Subject) -> Unit = {},
     onLockScreenClick: (() -> Unit)? = null,
@@ -1208,6 +1214,7 @@ fun SubjectListContent(
                             }
                             val accentColor = subjectTheme?.previewColor ?: MaterialTheme.colorScheme.primary
                             val resumeTarget = resumeTargets[subject.id]
+                            val subjectProgress = subjectProgresses[subject.id]
 
                             Card(
                                 modifier = Modifier
@@ -1314,6 +1321,18 @@ fun SubjectListContent(
                                         }
                                     }
 
+                                    if (subjectProgress != null && subjectProgress.activeCardCount > 0) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        MasteryProgressSection(
+                                            masteryRate = subjectProgress.masteryRate,
+                                            learnedCount = subjectProgress.activeLearnedCardCount,
+                                            totalCount = subjectProgress.activeCardCount,
+                                            isAllCompleted = subjectProgress.isAllCompleted,
+                                            trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f),
+                                            modifier = Modifier.testTag("SubjectProgress_${subject.id}"),
+                                        )
+                                    }
+
                                     if (resumeTarget != null) {
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Row(
@@ -1327,16 +1346,29 @@ fun SubjectListContent(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = "続きからはじめる",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.outline,
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 12.dp),
+                                            ) {
+                                                Text(
+                                                    text = resumeTarget.deckName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "Part ${resumeTarget.partIndex + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            DeckResumeBadge(
+                                                completedCount = resumeTarget.completedCount,
+                                                totalCount = resumeTarget.totalCount,
                                             )
                                         }
                                     }
@@ -1354,11 +1386,32 @@ fun SubjectListContent(
 @Composable
 private fun SubjectListContentPreview() {
     AidomariTheme {
+        val sampleSubjects = PreviewSampleData.sampleSubjects
         SubjectListContent(
-            subjects = PreviewSampleData.sampleSubjects,
+            subjects = sampleSubjects,
             archivedSubjects = emptyList(),
             isArchivedView = false,
             onSubjectClick = { _, _ -> },
+            resumeTargets = sampleSubjects.firstOrNull()?.let { first ->
+                mapOf(
+                    first.id to SubjectResumeTarget(
+                        deckId = "deck-preview",
+                        partIndex = 1,
+                        deckName = "基礎単語",
+                        completedCount = 3,
+                        totalCount = 10,
+                    ),
+                )
+            }.orEmpty(),
+            subjectProgresses = sampleSubjects.firstOrNull()?.let { first ->
+                mapOf(
+                    first.id to SubjectProgressUiModel(
+                        activeCardCount = 100,
+                        activeLearnedCardCount = 42,
+                        totalCardCount = 100,
+                    ),
+                )
+            }.orEmpty(),
             onBackFromArchived = {},
             onSwitchToArchived = {},
             onAddSubjectClick = {},

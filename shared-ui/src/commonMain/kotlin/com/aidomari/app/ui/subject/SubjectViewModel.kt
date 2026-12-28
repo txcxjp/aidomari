@@ -8,6 +8,7 @@ import com.aidomari.app.core.importer.ImportSummary
 import com.aidomari.app.core.importer.WordsDataExporter
 import com.aidomari.app.core.importer.WordsDataImporter
 import com.aidomari.app.domain.model.Card
+import com.aidomari.app.domain.model.CardStudyLog
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.PastDayDeckType
 import com.aidomari.app.domain.model.PastDayGroup
@@ -39,6 +40,31 @@ import java.util.UUID
 data class SubjectResumeTarget(
     val deckId: String,
     val partIndex: Int,
+    val deckName: String = "",
+    val completedCount: Int? = null,
+    val totalCount: Int? = null,
+)
+
+@Immutable
+data class SubjectProgressUiModel(
+    val activeCardCount: Int,
+    val activeLearnedCardCount: Int,
+    val totalCardCount: Int,
+) {
+    val isAllCompleted: Boolean
+        get() = activeCardCount > 0 && activeLearnedCardCount >= activeCardCount
+
+    val masteryRate: Float
+        get() = if (activeCardCount > 0) {
+            (activeLearnedCardCount.toFloat() / activeCardCount).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
+
+private data class SubjectCardOverview(
+    val progress: SubjectProgressUiModel,
+    val resumeTarget: SubjectResumeTarget?,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -82,28 +108,22 @@ class SubjectViewModel(
             initialValue = emptyList(),
         )
 
-    val resumeTargets: StateFlow<Map<String, SubjectResumeTarget>> =
+    private val subjectOverviews: StateFlow<Map<String, SubjectCardOverview>> =
         combine(
             subjects,
             repository.getAllStudyLogsFlow().onStart { emit(emptyList()) },
             resumeRefreshTrigger,
-        ) { activeSubjects, _, _ ->
-            activeSubjects
-        }.flatMapLatest { activeSubjects ->
+        ) { activeSubjects, allLogs, _ ->
+            activeSubjects to allLogs
+        }.flatMapLatest { (activeSubjects, allLogs) ->
             if (activeSubjects.isEmpty()) {
                 flowOf(emptyMap())
             } else {
                 val perSubjectFlows = activeSubjects.map { subject ->
-                    observeSubjectResumeTarget(subject.id)
+                    observeSubjectOverview(subject.id, allLogs)
                 }
                 combine(perSubjectFlows) { pairs ->
-                    buildMap {
-                        pairs.forEach { (subjectId, target) ->
-                            if (target != null) {
-                                put(subjectId, target)
-                            }
-                        }
-                    }
+                    pairs.toMap()
                 }
             }
         }.stateIn(
@@ -112,11 +132,40 @@ class SubjectViewModel(
             initialValue = emptyMap(),
         )
 
+    val resumeTargets: StateFlow<Map<String, SubjectResumeTarget>> =
+        subjectOverviews
+            .map { overviews ->
+                buildMap {
+                    overviews.forEach { (subjectId, overview) ->
+                        overview.resumeTarget?.let { put(subjectId, it) }
+                    }
+                }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyMap(),
+            )
+
+    val subjectProgresses: StateFlow<Map<String, SubjectProgressUiModel>> =
+        subjectOverviews
+            .map { overviews ->
+                overviews.mapValues { (_, overview) -> overview.progress }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyMap(),
+            )
+
     fun refreshResumeTargets() {
         resumeRefreshTrigger.value += 1
     }
 
-    private fun observeSubjectResumeTarget(subjectId: String) = combine(
+    private fun observeSubjectOverview(
+        subjectId: String,
+        allLogs: List<CardStudyLog>,
+    ) = combine(
         combine(
             repository.getDecksBySubject(subjectId).onStart { emit(emptyList()) },
             repository.getDeckFlow("bookmark_$subjectId").onStart { emit(null) },
@@ -137,6 +186,16 @@ class SubjectViewModel(
             sessions to pastDayGroups
         },
     ) { (decks, bookmarkDeck, pastDayDecks), (allCards, bookmarkedCards), (sessions, pastDayGroups) ->
+        val regularDecks = decks.filterNot { Deck.isVirtualDeck(it.id) }
+        val latestLogsByCardAndDir = buildLatestLogsMap(
+            allLogs = allLogs,
+            regularDecks = regularDecks,
+        )
+        val progress = resolveSubjectProgress(
+            decks = regularDecks,
+            subjectCards = allCards,
+            latestLogsByCardAndDir = latestLogsByCardAndDir,
+        )
         val target = resolveSubjectResumeTarget(
             subjectId = subjectId,
             decks = decks,
@@ -148,7 +207,30 @@ class SubjectViewModel(
             pastDayGroups = pastDayGroups,
             today = todayProvider(),
         )
-        subjectId to target
+        subjectId to SubjectCardOverview(
+            progress = progress,
+            resumeTarget = target,
+        )
+    }
+
+    private suspend fun buildLatestLogsMap(
+        allLogs: List<CardStudyLog>,
+        regularDecks: List<Deck>,
+    ): Map<Pair<String, StudyDirection>, CardStudyLog> {
+        val sourceLogs = if (allLogs.isNotEmpty()) {
+            allLogs
+        } else {
+            regularDecks.flatMap { deck -> repository.getLatestLogsForDeckSync(deck.id) }
+        }
+        return buildMap {
+            sourceLogs.forEach { log ->
+                val key = log.cardId to log.studyDirection
+                val existing = this[key]
+                if (existing == null || log.studiedAt >= existing.studiedAt) {
+                    this[key] = log
+                }
+            }
+        }
     }
 
     fun createSubject(name: String, ttsLanguage: String = "auto", colorTheme: String? = null) {
@@ -215,9 +297,45 @@ class SubjectViewModel(
 
 private data class ResumeDeckCandidate(
     val deckId: String,
+    val deckName: String,
     val session: StudySession?,
     val partModels: List<DeckPartWithSession>,
 )
+
+/**
+ * Aggregates mastery progress across all regular decks in a subject, matching deck-level semantics
+ * (active non-snoozed cards whose latest study log in the deck's direction is correct).
+ */
+internal fun resolveSubjectProgress(
+    decks: List<Deck>,
+    subjectCards: List<Card>,
+    latestLogsByCardAndDir: Map<Pair<String, StudyDirection>, CardStudyLog>,
+): SubjectProgressUiModel {
+    val regularDecks = decks.filterNot { Deck.isVirtualDeck(it.id) }
+    val cardsByDeckId = subjectCards.groupBy { it.deckId }
+    var totalCardCount = 0
+    var activeCardCount = 0
+    var activeLearnedCardCount = 0
+
+    regularDecks.forEach { deck ->
+        val deckCards = cardsByDeckId[deck.id].orEmpty()
+        totalCardCount += deckCards.size
+        deckCards.forEach { card ->
+            if (!card.isSnoozed) {
+                activeCardCount++
+                if (latestLogsByCardAndDir[card.id to deck.studyDirection]?.isCorrect == true) {
+                    activeLearnedCardCount++
+                }
+            }
+        }
+    }
+
+    return SubjectProgressUiModel(
+        activeCardCount = activeCardCount,
+        activeLearnedCardCount = activeLearnedCardCount,
+        totalCardCount = totalCardCount,
+    )
+}
 
 /**
  * Selects the single best `(deckId, partIndex)` to resume from the Subject list:
@@ -254,7 +372,7 @@ internal fun resolveSubjectResumeTarget(
                 val parts = deck.calculateParts(cards.size)
                 val session = findSession(deck.id, deck.studyDirection)
                 val partModels = buildDeckPartModels(deck.id, parts, cards, session)
-                add(ResumeDeckCandidate(deck.id, session, partModels))
+                add(ResumeDeckCandidate(deck.id, deck.name, session, partModels))
             }
         }
 
@@ -272,7 +390,7 @@ internal fun resolveSubjectResumeTarget(
             val parts = effectiveBookmarkDeck.calculateParts(bookmarkedCards.size)
             val session = findSession(bookmarkDeckId, StudyDirection.TERM_TO_DESCRIPTION)
             val partModels = buildDeckPartModels(bookmarkDeckId, parts, bookmarkedCards, session)
-            add(ResumeDeckCandidate(bookmarkDeckId, session, partModels))
+            add(ResumeDeckCandidate(bookmarkDeckId, "ブックマーク", session, partModels))
         }
 
         // 3. Past-day decks (matching DeckViewModel display order; only same-day sessions can resume)
@@ -313,7 +431,7 @@ internal fun resolveSubjectResumeTarget(
                     session = session,
                     cardTokens = cardTokens,
                 )
-                add(ResumeDeckCandidate(pastDeckId, session, partModels))
+                add(ResumeDeckCandidate(pastDeckId, type.title, session, partModels))
             }
         }
     }
@@ -323,15 +441,18 @@ internal fun resolveSubjectResumeTarget(
         candidate.partModels
             .filter { it.isInProgress && it.activeCount > 0 }
             .map { partModel ->
-                Triple(
-                    candidate.deckId,
-                    partModel.part.partIndex,
-                    partModel.session?.lastStudiedAt ?: 0L,
-                )
+                Triple(candidate, partModel, partModel.session?.lastStudiedAt ?: 0L)
             }
     }.maxWithOrNull(compareBy { it.third })
     if (bestInProgress != null) {
-        return SubjectResumeTarget(deckId = bestInProgress.first, partIndex = bestInProgress.second)
+        val (candidate, partModel, _) = bestInProgress
+        return SubjectResumeTarget(
+            deckId = candidate.deckId,
+            partIndex = partModel.part.partIndex,
+            deckName = candidate.deckName,
+            completedCount = partModel.session?.currentCardIndex?.coerceAtMost(partModel.activeCount),
+            totalCount = partModel.activeCount,
+        )
     }
 
     // Tier 2: Most recently studied deck that still has an uncompleted active part
@@ -344,10 +465,15 @@ internal fun resolveSubjectResumeTarget(
                 .firstOrNull { !it.isCompleted && it.activeCount > 0 }
                 ?.part?.partIndex
             ?: return@mapNotNull null
-        Triple(candidate.deckId, nextPartIndex, session.lastStudiedAt)
+        Triple(candidate, nextPartIndex, session.lastStudiedAt)
     }.maxWithOrNull(compareBy { it.third })
     if (bestCompletedDeckNext != null) {
-        return SubjectResumeTarget(deckId = bestCompletedDeckNext.first, partIndex = bestCompletedDeckNext.second)
+        val (candidate, nextPartIndex, _) = bestCompletedDeckNext
+        return SubjectResumeTarget(
+            deckId = candidate.deckId,
+            partIndex = nextPartIndex,
+            deckName = candidate.deckName,
+        )
     }
 
     // Tier 3: First unstudied deck (regular -> bookmark -> past-day) with an uncompleted active part
@@ -356,7 +482,11 @@ internal fun resolveSubjectResumeTarget(
             .firstOrNull { !it.isCompleted && it.activeCount > 0 }
             ?.part?.partIndex
         if (firstPartIndex != null) {
-            return SubjectResumeTarget(deckId = candidate.deckId, partIndex = firstPartIndex)
+            return SubjectResumeTarget(
+                deckId = candidate.deckId,
+                partIndex = firstPartIndex,
+                deckName = candidate.deckName,
+            )
         }
     }
     return null
