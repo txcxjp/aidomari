@@ -14,6 +14,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.aidomari.app.AidomariVersion
 import com.aidomari.app.core.ai.FileCardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiApiClientImpl
+import com.aidomari.app.core.navigation.FileNavigationStateStore
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
 import com.aidomari.app.core.share.ShareFileContentParser
@@ -43,6 +44,7 @@ fun main(args: Array<String>) {
     val geminiConfigStore = DesktopGeminiConfigStore()
     val noticeStore = FileAppNoticeStore(File(DesktopAppDirs.resolveAppDataDir(), "notices.json"))
     val draftStore = FileCardGenerationDraftStore(File(DesktopAppDirs.resolveAppDataDir(), "generation_draft.json"))
+    val navigationStateStore = FileNavigationStateStore(File(DesktopAppDirs.resolveAppDataDir(), "navigation_state.json"))
     val ttsSpeaker = DesktopTtsSpeaker()
     val geminiApiClient = GeminiApiClientImpl()
     val localIngestServerManager = LocalIngestServerManager(sourceArticleRepository)
@@ -94,6 +96,7 @@ fun main(args: Array<String>) {
                         noticeStore = noticeStore,
                         draftStore = draftStore,
                         geminiApiClient = geminiApiClient,
+                        navigationStateStore = navigationStateStore,
                         initialRoute = if (importedFromArgs) "browsing_digest" else null,
                         appVersion = AidomariVersion.DEFAULT_NAME,
                     )

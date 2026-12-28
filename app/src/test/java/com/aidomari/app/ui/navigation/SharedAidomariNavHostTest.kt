@@ -2,7 +2,10 @@ package com.aidomari.app.ui.navigation
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -20,8 +24,10 @@ import com.aidomari.app.core.database.AidomariDatabase
 import com.aidomari.app.core.database.SourceArticleRepositoryImpl
 import com.aidomari.app.core.database.WordsRepositoryImpl
 import com.aidomari.app.core.database.entity.CardEntity
+import com.aidomari.app.core.database.entity.CardStudyLogEntity
 import com.aidomari.app.core.database.entity.DeckEntity
 import com.aidomari.app.core.database.entity.SubjectEntity
+import com.aidomari.app.core.navigation.FileNavigationStateStore
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.notice.NoticeAction
 import com.aidomari.app.core.notice.NoticeCategory
@@ -41,6 +47,9 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -331,5 +340,168 @@ class SharedAidomariNavHostTest {
             "Expected spokenCalls to contain ('bonjour', 'fr-FR'), actual=$spokenCalls",
             spokenCalls.any { it.first == "bonjour" && it.second == "fr-FR" },
         )
+    }
+
+    @Test
+    fun navHost_coldRestart_restoresBackStackAndExpandedDeck_withBackReturningThroughDecksToSubjects() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-r", name = "英語長文"))
+        dao.insertDeck(DeckEntity(id = "deck-r", subjectId = "sub-r", name = "精選単語", splitSize = 5))
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "c-r-1", deckId = "deck-r", term = "resilient", description = "回復力のある"),
+            ),
+        )
+        val navFile = temporaryFolder.newFile("restore_study_nav.json").apply { delete() }
+        var launchGeneration by mutableIntStateOf(0)
+        lateinit var activeNavController: NavHostController
+
+        composeTestRule.setContent {
+            key(launchGeneration) {
+                val store = remember(launchGeneration) { FileNavigationStateStore(navFile) }
+                activeNavController = rememberNavController()
+                SharedAidomariNavHost(
+                    repository = repository,
+                    ttsSpeaker = ttsManager,
+                    themeConfigStore = themePreferences,
+                    geminiConfigStore = geminiPreferences,
+                    navController = activeNavController,
+                    navigationStateStore = store,
+                )
+            }
+        }
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("英語長文").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("英語長文").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("精選単語").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-r").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("Part 1 (1〜1)").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Part 1 (1〜1)").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("resilient").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitUntil(5000) {
+            FileNavigationStateStore(navFile).loadState().backStackRoutes.lastOrNull()?.startsWith("study/") == true &&
+                FileNavigationStateStore(navFile).getExpandedDeckId("sub-r") == "deck-r"
+        }
+
+        // Simulate app process kill & cold relaunch
+        composeTestRule.runOnUiThread { launchGeneration = 1 }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("resilient").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Back from restored study returns to DeckList with deck-r still expanded
+        composeTestRule.runOnUiThread { activeNavController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("Part 1 (1〜1)").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("精選単語").assertIsDisplayed()
+
+        // Back again returns to Subjects
+        composeTestRule.runOnUiThread { activeNavController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("英語長文").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun navHost_coldRestart_restoresCalendarAndMapRoutes_andFallsBackWhenPastDayCrossed4Am() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-p", name = "日本史"))
+        dao.insertDeck(DeckEntity(id = "deck-p", subjectId = "sub-p", name = "古代", splitSize = 5))
+        val zone = ZoneId.systemDefault()
+        val sevenDaysAgoMillis = ZonedDateTime.of(2026, 12, 20, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val before4AmMillis = ZonedDateTime.of(2026, 12, 28, 3, 55, 0, 0, zone).toInstant().toEpochMilli()
+        dao.insertCards(listOf(CardEntity(id = "cp1", deckId = "deck-p", term = "飛鳥", description = "奈良時代前")))
+        dao.insertStudyLog(CardStudyLogEntity(id = "lp1", cardId = "cp1", isCorrect = true, studiedAt = sevenDaysAgoMillis))
+
+        // 1. Calendar route restores directly
+        val calendarNavFile = temporaryFolder.newFile("restore_calendar.json").apply { delete() }
+        FileNavigationStateStore(calendarNavFile).saveBackStack(listOf(AidomariRoutes.SUBJECTS, AidomariRoutes.CALENDAR))
+
+        // 2. Map route restores when extraRoutes + onSugorokuMapClick are present
+        val mapNavFile = temporaryFolder.newFile("restore_map.json").apply { delete() }
+        FileNavigationStateStore(mapNavFile).saveBackStack(listOf(AidomariRoutes.SUBJECTS, "sugoroku_map"))
+
+        // 3. Past-day study opened before 4:00 AM falls back to subject DeckList after 4:00 AM
+        val pastDayNavFile = temporaryFolder.newFile("restore_past_day.json").apply { delete() }
+        FileNavigationStateStore(pastDayNavFile, clock = { before4AmMillis }).saveBackStack(
+            listOf(
+                AidomariRoutes.SUBJECTS,
+                AidomariRoutes.decks("sub-p", "日本史"),
+                AidomariRoutes.study("past_week_sub-p", 0),
+            ),
+        )
+
+        var scenario by mutableIntStateOf(0)
+        lateinit var navController: NavHostController
+
+        composeTestRule.setContent {
+            key(scenario) {
+                navController = rememberNavController()
+                val scenarioStore = remember(scenario) {
+                    when (scenario) {
+                        0 -> FileNavigationStateStore(calendarNavFile)
+                        1 -> FileNavigationStateStore(mapNavFile)
+                        else -> FileNavigationStateStore(pastDayNavFile)
+                    }
+                }
+                when (scenario) {
+                    0 -> SharedAidomariNavHost(
+                        repository = repository,
+                        ttsSpeaker = ttsManager,
+                        themeConfigStore = themePreferences,
+                        geminiConfigStore = geminiPreferences,
+                        navController = navController,
+                        navigationStateStore = scenarioStore,
+                    )
+                    1 -> SharedAidomariNavHost(
+                        repository = repository,
+                        ttsSpeaker = ttsManager,
+                        themeConfigStore = themePreferences,
+                        geminiConfigStore = geminiPreferences,
+                        navController = navController,
+                        navigationStateStore = scenarioStore,
+                        onSugorokuMapClick = {},
+                        extraRoutes = {
+                            composable("sugoroku_map") {
+                                androidx.compose.material3.Text("SUGOROKU_RESTORED")
+                            }
+                        },
+                    )
+                    else -> SharedAidomariNavHost(
+                        repository = repository,
+                        ttsSpeaker = ttsManager,
+                        themeConfigStore = themePreferences,
+                        geminiConfigStore = geminiPreferences,
+                        navController = navController,
+                        navigationStateStore = scenarioStore,
+                        todayProvider = { LocalDate.of(2026, 12, 28) },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("学習記録・カレンダー").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.runOnUiThread { scenario = 1 }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("SUGOROKU_RESTORED").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.runOnUiThread { scenario = 2 }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("古代").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.DECKS_PATTERN, navController.currentDestination?.route)
     }
 }
