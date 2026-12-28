@@ -76,8 +76,9 @@ private val DeckExpandExitTransition =
     )
 
 /**
- * Selects active parts when expanded, or only the single most recently studied
- * resumable (`isInProgress`) part when collapsed.
+ * Selects active parts when expanded, or only the single anchored part
+ * (most recent in-progress part, or next uncompleted part after a completed one)
+ * when collapsed.
  */
 fun selectVisibleDeckParts(
     parts: List<DeckPartWithSession>,
@@ -110,20 +111,39 @@ internal fun partitionDeckParts(parts: List<DeckPartWithSession>): PartitionedDe
     if (activeParts.isEmpty()) {
         return PartitionedDeckParts(emptyList(), null, emptyList())
     }
-    val mostRecentResumable = activeParts
+    val anchoredPart = findCollapsedAnchoredPart(
+        activeParts = activeParts,
+        hasAnyCompleted = parts.any { it.isCompleted },
+    ) ?: return PartitionedDeckParts(emptyList(), null, activeParts)
+
+    val anchoredIdx = activeParts.indexOfFirst { it.part.partIndex == anchoredPart.part.partIndex }
+    return PartitionedDeckParts(
+        partsBeforeResumable = activeParts.subList(0, anchoredIdx),
+        resumablePart = anchoredPart,
+        partsAfterResumable = activeParts.subList(anchoredIdx + 1, activeParts.size),
+    )
+}
+
+private fun findCollapsedAnchoredPart(
+    activeParts: List<DeckPartWithSession>,
+    hasAnyCompleted: Boolean,
+): DeckPartWithSession? {
+    val mostRecentInProgress = activeParts
         .filter { it.isInProgress }
         .maxWithOrNull(
             compareBy<DeckPartWithSession> { it.session?.lastStudiedAt ?: 0L }
                 .thenBy { it.part.partIndex },
         )
-        ?: return PartitionedDeckParts(emptyList(), null, activeParts)
+    if (mostRecentInProgress != null) return mostRecentInProgress
+    if (!hasAnyCompleted) return null
 
-    val resumableIdx = activeParts.indexOfFirst { it.part.partIndex == mostRecentResumable.part.partIndex }
-    return PartitionedDeckParts(
-        partsBeforeResumable = activeParts.subList(0, resumableIdx),
-        resumablePart = mostRecentResumable,
-        partsAfterResumable = activeParts.subList(resumableIdx + 1, activeParts.size),
-    )
+    val lastCompletedIdx = activeParts.indexOfLast { it.isCompleted }
+    val afterLastCompleted = if (lastCompletedIdx >= 0) {
+        activeParts.drop(lastCompletedIdx + 1).firstOrNull { !it.isCompleted }
+    } else {
+        null
+    }
+    return afterLastCompleted ?: activeParts.firstOrNull { !it.isCompleted }
 }
 
 @Composable
