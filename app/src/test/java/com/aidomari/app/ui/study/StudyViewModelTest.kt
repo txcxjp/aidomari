@@ -1605,7 +1605,7 @@ class StudyViewModelTest {
     }
 
     @Test
-    fun autoContinueCarryOver_withFiveRetries_staysInRetryRoundUntilFourRemain() = runTest {
+    fun autoContinueCarryOver_withFiveRetries_finishesRetryRoundBeforeCarryingOver() = runTest {
         val deck = Deck(id = "deck-co-5", subjectId = "sub-1", name = "持ち越し5枚", splitSize = 6, autoContinue = true)
         val cards = (1..12).map { i ->
             Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
@@ -1620,24 +1620,66 @@ class StudyViewModelTest {
         viewModel.markDone()
         advanceUntilIdle()
 
-        // 5枚残っている間は同じPartの復習ラウンドにとどまる
+        // 5枚ある場合は同じPartの2周目（復習ラウンド）に入る
+        val round2Start = viewModel.uiState.value
+        assertFalse(round2Start.isPartCompleted)
+        assertEquals("c1", round2Start.currentCard?.id)
+        assertEquals(5, round2Start.queueSize)
+        assertEquals(0, round2Start.roundCompletedCount)
+        assertEquals(5, round2Start.roundTotalCount)
+        assertTrue(fakeRepository.lastSavedSession!!.isRetryRound)
+
+        // 1枚覚えた（未消化4枚）になっても周回途中で打ち切らず、同じ復習ラウンドを最後まで続ける
+        viewModel.markDone() // c1 -> done (remaining 4)
+        advanceUntilIdle()
+
         val midState = viewModel.uiState.value
         assertFalse(midState.isPartCompleted)
-        assertEquals("c1", midState.currentCard?.id)
-        assertEquals(5, midState.queueSize)
-        val midSaved = fakeRepository.lastSavedSession!!
-        assertEquals(0, midSaved.partIndex)
-        assertTrue(midSaved.isRetryRound)
+        assertEquals("c2", midState.currentCard?.id)
+        assertEquals(4, midState.queueSize)
+        assertEquals(1, midState.roundCompletedCount)
+        assertEquals(5, midState.roundTotalCount)
 
-        // 1枚覚えた（残り4枚）瞬間に次Partへ持ち越して遷移する
-        viewModel.markDone()
+        // c2, c3 を再度リトライし、c4, c5 を覚えたにして2周目を最後まで終える -> 残り2枚を次Partへ持ち越す
+        viewModel.markRetry() // c2
+        viewModel.markRetry() // c3
+        viewModel.markDone() // c4
+        viewModel.markDone() // c5
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isPartCompleted)
         assertEquals(1, viewModel.uiState.value.nextPartIndex)
         val handoff = fakeRepository.lastSavedSession!!
         assertEquals(1, handoff.partIndex)
-        assertEquals(listOf("c2", "c3", "c4", "c5"), handoff.carriedOverCardIds)
+        assertEquals(listOf("c2", "c3"), handoff.carriedOverCardIds)
+    }
+
+    @Test
+    fun autoContinueCarryOver_withFiveRetries_allCorrectInRound2_completesWithoutCarryOver() = runTest {
+        val deck = Deck(id = "deck-co-5-clean", subjectId = "sub-1", name = "2周目全問正解", splitSize = 6, autoContinue = true)
+        val cards = (1..12).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+
+        viewModel.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        repeat(5) { viewModel.markRetry() }
+        viewModel.markDone()
+        advanceUntilIdle()
+
+        // 2周目5枚をすべて覚えたにして最後までやり切る
+        repeat(5) { viewModel.markDone() }
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isPartCompleted)
+        assertEquals(1, viewModel.uiState.value.nextPartIndex)
+        val completed = fakeRepository.lastSavedSession!!
+        assertEquals(0, completed.partIndex)
+        assertTrue(completed.isCompleted)
+        assertTrue(completed.carriedOverCardIds.isEmpty())
     }
 
     @Test
@@ -1665,7 +1707,7 @@ class StudyViewModelTest {
     }
 
     @Test
-    fun autoContinueCarryOver_whenSuspendedMidRetryRoundAndResumed_restoresRetryRoundAndCarriesOverAtFour() = runTest {
+    fun autoContinueCarryOver_whenSuspendedMidRetryRoundAndResumed_finishesRestoredRoundBeforeCarryOver() = runTest {
         val deck = Deck(id = "deck-resume-r2", subjectId = "sub-1", name = "リトライ再開", splitSize = 6, autoContinue = true)
         val cards = (1..12).map { i ->
             Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
@@ -1691,14 +1733,25 @@ class StudyViewModelTest {
         assertEquals(1, viewModel.uiState.value.completedCount)
         assertEquals("c1", viewModel.uiState.value.currentCard?.id)
 
-        // 再開後に1枚正解して残り4枚になったら持ち越し発生
+        // 再開後に1枚正解して残り4枚になっても周回途中で終了しない
         viewModel.markDone()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isPartCompleted)
+        assertEquals("c2", viewModel.uiState.value.currentCard?.id)
+        assertEquals(4, viewModel.uiState.value.queueSize)
+
+        // 周回の最後まで終えた時点で残った不正解カードのみ次Partへ持ち越す
+        viewModel.markRetry() // c2
+        viewModel.markDone() // c3
+        viewModel.markDone() // c4
+        viewModel.markDone() // c5
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.isPartCompleted)
         val handoff = fakeRepository.lastSavedSession!!
         assertEquals(1, handoff.partIndex)
-        assertEquals(listOf("c2", "c3", "c4", "c5"), handoff.carriedOverCardIds)
+        assertEquals(listOf("c2"), handoff.carriedOverCardIds)
     }
 
     @Test

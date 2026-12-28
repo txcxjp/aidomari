@@ -1083,11 +1083,13 @@ class StudyViewModel(
         }
         val remainingRetryTokens = (queueCardIds + retryCardIds).distinct()
         val crossedDay = hasCrossedPastDayBoundary()
+        // Wait until the current round finishes (rolledOverToRetryRound) before carrying <= 4 retries
+        // over to the next part, instead of cutting off an active retry round mid-way.
         val shouldCarryOver = deck != null &&
             !isRandomDeck &&
             !crossedDay &&
             deck.autoContinue &&
-            isRetryRound &&
+            rolledOverToRetryRound &&
             nextActivePartIndex != null &&
             remainingRetryTokens.size in 1..CARRY_OVER_RETRY_THRESHOLD
 
