@@ -1963,4 +1963,156 @@ class StudyViewModelTest {
             learnedState.currentStudyDirection,
         )
     }
+
+    @Test
+    fun pastDayAutoContinue_whenCrossingFourAmWithCarryOverRetries_studiesOnlyRetriesAndEndsWithoutNextPart() = runTest {
+        val zone = java.time.ZoneId.systemDefault()
+        val beforeFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 3, 55, 0, 0, zone).toInstant().toEpochMilli()
+        val afterFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 4, 5, 0, 0, zone).toInstant().toEpochMilli()
+        var nowMillis = beforeFourAm
+
+        val weekDeck = Deck(
+            id = "past_week_sub-1",
+            subjectId = "sub-1",
+            name = "7日前のカード",
+            splitSize = 5,
+            autoContinue = true,
+        )
+        val weekCards = (1..10).map { i ->
+            Card(id = "w$i", deckId = "deck-1", term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(weekDeck)
+        fakeRepository.cards.addAll(weekCards)
+        fakeRepository.pastDayEntries[PastDayDeckType.WEEK] = weekCards.map { card ->
+            com.aidomari.app.domain.model.PastDayCardEntry(
+                card = card,
+                studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            )
+        }
+
+        val clockVm = StudyViewModel(fakeRepository, clock = { nowMillis })
+        clockVm.loadDeckAndPart(weekDeck.id, 0)
+        advanceUntilIdle()
+        assertTrue(clockVm.uiState.value.hasNextPart)
+
+        // 4:00前に4枚のうち2枚をリトライ、2枚を覚えたにする
+        clockVm.markRetry()
+        clockVm.markRetry()
+        clockVm.markDone()
+        clockVm.markDone()
+        advanceUntilIdle()
+        assertNotNull(fakeRepository.lastSavedSession)
+
+        // 4:00をまたいだ状態で Part 1 最後の1枚(w5)を覚えたにする → 次パートへ進まず復習2枚(w1, w2)のみ演習
+        nowMillis = afterFourAm
+        clockVm.markDone()
+        advanceUntilIdle()
+
+        val retryOnlyState = clockVm.uiState.value
+        assertFalse(retryOnlyState.isPartCompleted)
+        assertFalse(retryOnlyState.hasNextPart)
+        assertEquals("w1", retryOnlyState.currentCard?.id)
+        assertEquals(2, retryOnlyState.queueSize)
+        assertNull(fakeRepository.lastSavedSession)
+
+        // 持ち越し復習2枚をやり切ったら Part 2 へ進まずそのまま完了扱い
+        clockVm.markDone()
+        clockVm.markDone()
+        advanceUntilIdle()
+
+        val finalState = clockVm.uiState.value
+        assertTrue(finalState.isPartCompleted)
+        assertFalse(finalState.hasNextPart)
+        assertNull(fakeRepository.lastSavedSession)
+    }
+
+    @Test
+    fun pastDayAutoContinue_whenCrossingFourAmWithZeroRetries_completesWithoutAdvancingNextPart() = runTest {
+        val zone = java.time.ZoneId.systemDefault()
+        val beforeFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 3, 55, 0, 0, zone).toInstant().toEpochMilli()
+        val afterFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 4, 5, 0, 0, zone).toInstant().toEpochMilli()
+        var nowMillis = beforeFourAm
+
+        val weekDeck = Deck(
+            id = "past_week_sub-1",
+            subjectId = "sub-1",
+            name = "7日前のカード",
+            splitSize = 5,
+            autoContinue = true,
+        )
+        val weekCards = (1..10).map { i ->
+            Card(id = "w$i", deckId = "deck-1", term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(weekDeck)
+        fakeRepository.cards.addAll(weekCards)
+        fakeRepository.pastDayEntries[PastDayDeckType.WEEK] = weekCards.map { card ->
+            com.aidomari.app.domain.model.PastDayCardEntry(
+                card = card,
+                studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            )
+        }
+
+        val clockVm = StudyViewModel(fakeRepository, clock = { nowMillis })
+        clockVm.loadDeckAndPart(weekDeck.id, 0)
+        advanceUntilIdle()
+        assertTrue(clockVm.uiState.value.hasNextPart)
+
+        repeat(4) { clockVm.markDone() }
+        advanceUntilIdle()
+
+        // 4:00またぎ後に最後の1枚を終えて復習残りなし → 次パートへ行かず完了
+        nowMillis = afterFourAm
+        clockVm.markDone()
+        advanceUntilIdle()
+
+        val completedState = clockVm.uiState.value
+        assertTrue(completedState.isPartCompleted)
+        assertFalse(completedState.hasNextPart)
+        assertNull(fakeRepository.lastSavedSession)
+    }
+
+    @Test
+    fun pastDay_whenResumingAfterFourAmFromSavedSession_resetsToFreshPart() = runTest {
+        val zone = java.time.ZoneId.systemDefault()
+        val beforeFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 3, 55, 0, 0, zone).toInstant().toEpochMilli()
+        val afterFourAm = java.time.ZonedDateTime.of(2026, 12, 28, 4, 5, 0, 0, zone).toInstant().toEpochMilli()
+
+        val weekDeck = Deck(
+            id = "past_week_sub-1",
+            subjectId = "sub-1",
+            name = "7日前のカード",
+            splitSize = 5,
+            autoContinue = true,
+        )
+        val weekCards = (1..5).map { i ->
+            Card(id = "w$i", deckId = "deck-1", term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(weekDeck)
+        fakeRepository.cards.addAll(weekCards)
+        fakeRepository.pastDayEntries[PastDayDeckType.WEEK] = weekCards.map { card ->
+            com.aidomari.app.domain.model.PastDayCardEntry(
+                card = card,
+                studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            )
+        }
+        val dir = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION
+        fakeRepository.sessionsByKey[weekDeck.id to dir] = StudySession(
+            deckId = weekDeck.id,
+            partIndex = 0,
+            currentCardIndex = 2,
+            queueCardIds = listOf("w3@TERM_TO_DESCRIPTION", "w4@TERM_TO_DESCRIPTION", "w5@TERM_TO_DESCRIPTION"),
+            retryCardIds = emptyList(),
+            isCompleted = false,
+            lastStudiedAt = beforeFourAm,
+            studyDirection = dir,
+        )
+
+        val clockVm = StudyViewModel(fakeRepository, clock = { afterFourAm })
+        clockVm.loadDeckAndPart(weekDeck.id, 0)
+        advanceUntilIdle()
+
+        assertEquals(0, clockVm.uiState.value.completedCount)
+        assertEquals(5, clockVm.uiState.value.queueSize)
+        assertNull(fakeRepository.sessionsByKey[weekDeck.id to dir])
+    }
 }
