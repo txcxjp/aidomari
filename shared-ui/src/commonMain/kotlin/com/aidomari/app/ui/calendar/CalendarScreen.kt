@@ -453,12 +453,10 @@ private fun SelectedDayDetailsSection(
                             .weight(1f)
                             .testTag("ReviewedMetricItem"),
                     )
-                    val accuracyPercent = (stats.accuracy * 100).toInt()
                     DetailMetricItem(
                         icon = Icons.Default.School,
                         label = "総演習数",
                         value = "${stats.totalAnswers} 問",
-                        subValue = "正答率 $accuracyPercent%",
                         iconColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
@@ -475,7 +473,6 @@ private fun DetailMetricItem(
     value: String,
     iconColor: Color,
     modifier: Modifier = Modifier,
-    subValue: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -528,14 +525,6 @@ private fun DetailMetricItem(
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
-            if (subValue != null) {
-                Text(
-                    text = subValue,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
         }
     }
 }
@@ -643,31 +632,16 @@ private fun DailyWordListDialog(
                                     Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = item.term,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (item.isDeleted) {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (item.answersCount > 0) {
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = "${item.correctCount}/${item.answersCount}問正解",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            text = item.term,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (item.isDeleted) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                        )
                                         if (item.description.isNotBlank()) {
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -743,11 +717,6 @@ private fun MonthSummarySection(
                 SummaryStatCell(
                     label = "総演習数",
                     value = "${summary.totalAnswers}問",
-                )
-                val accuracyPercent = (summary.overallAccuracy * 100).toInt()
-                SummaryStatCell(
-                    label = "平均正答率",
-                    value = "$accuracyPercent%",
                 )
             }
         }
