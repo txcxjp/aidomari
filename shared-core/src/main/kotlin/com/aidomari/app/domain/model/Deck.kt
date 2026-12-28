@@ -4,8 +4,8 @@ data class Deck(
     val id: String,
     val subjectId: String,
     val name: String,
-    val splitSize: Int = 50,
-    val autoContinue: Boolean = false,
+    val splitSize: Int = DEFAULT_SPLIT_SIZE,
+    val autoContinue: Boolean = DEFAULT_AUTO_CONTINUE,
     val shuffleMode: Boolean = false,
     val studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
     val autoSpeak: Boolean = false,
@@ -20,7 +20,7 @@ data class Deck(
         if (totalCards <= 0) {
             return listOf(DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 0, count = 0))
         }
-        val safeSplitSize = if (splitSize > 0) splitSize else 50
+        val safeSplitSize = if (splitSize > 0) splitSize else DEFAULT_SPLIT_SIZE
         val parts = mutableListOf<DeckPart>()
         var start = 0
         var partIndex = 0
@@ -43,6 +43,9 @@ data class Deck(
     }
 
     companion object {
+        const val DEFAULT_SPLIT_SIZE: Int = 10
+        const val DEFAULT_AUTO_CONTINUE: Boolean = true
+
         fun isBookmarkDeck(deckId: String): Boolean = deckId.startsWith("bookmark_")
 
         fun isRandomDeck(deckId: String): Boolean = deckId.startsWith("random_")

@@ -105,8 +105,8 @@ class DesktopDatabase(
                     id TEXT NOT NULL PRIMARY KEY,
                     subject_id TEXT NOT NULL,
                     name TEXT NOT NULL,
-                    split_size INTEGER NOT NULL DEFAULT 50,
-                    auto_continue INTEGER NOT NULL DEFAULT 0,
+                    split_size INTEGER NOT NULL DEFAULT 10,
+                    auto_continue INTEGER NOT NULL DEFAULT 1,
                     shuffle_mode INTEGER NOT NULL DEFAULT 0,
                     reverse_mode INTEGER NOT NULL DEFAULT 0,
                     auto_speak INTEGER NOT NULL DEFAULT 0,
@@ -409,8 +409,8 @@ class DesktopDatabase(
             ps.setString(1, deckId)
             ps.setString(2, subjectId)
             ps.setString(3, DefaultSampleData.SAMPLE_DECK_NAME)
-            ps.setInt(4, 50)
-            ps.setInt(5, 0)
+            ps.setInt(4, 10)
+            ps.setInt(5, 1)
             ps.setInt(6, 0)
             ps.setInt(7, 0)
             ps.setInt(8, 0)

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.aidomari.app.domain.model.Deck
 import java.util.UUID
 
 @Entity(
@@ -28,9 +29,9 @@ data class DeckEntity(
     val subjectId: String,
     val name: String,
     @ColumnInfo(name = "split_size")
-    val splitSize: Int = 50,
+    val splitSize: Int = Deck.DEFAULT_SPLIT_SIZE,
     @ColumnInfo(name = "auto_continue")
-    val autoContinue: Boolean = false,
+    val autoContinue: Boolean = Deck.DEFAULT_AUTO_CONTINUE,
     @ColumnInfo(name = "shuffle_mode")
     val shuffleMode: Boolean = false,
     @ColumnInfo(name = "reverse_mode")

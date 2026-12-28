@@ -23,8 +23,8 @@ data class ExportSubject(
 data class ExportDeck(
     val id: String = "",
     val name: String,
-    val splitSize: Int = 50,
-    val autoContinue: Boolean = false,
+    val splitSize: Int = com.aidomari.app.domain.model.Deck.DEFAULT_SPLIT_SIZE,
+    val autoContinue: Boolean = com.aidomari.app.domain.model.Deck.DEFAULT_AUTO_CONTINUE,
     val shuffleMode: Boolean = false,
     val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
     val reverseMode: Boolean = false,

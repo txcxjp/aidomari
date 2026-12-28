@@ -153,8 +153,8 @@ class DesktopWordsRepository(
             id = "bookmark_$subjectId",
             subjectId = subjectId,
             name = "ブックマーク",
-            splitSize = 50,
-            autoContinue = true,
+            splitSize = Deck.DEFAULT_SPLIT_SIZE,
+            autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
             shuffleMode = false,
         )
 
@@ -173,8 +173,8 @@ class DesktopWordsRepository(
             id = "${type.idPrefix}$subjectId",
             subjectId = subjectId,
             name = type.title,
-            splitSize = 50,
-            autoContinue = true,
+            splitSize = Deck.DEFAULT_SPLIT_SIZE,
+            autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
             shuffleMode = false,
         )
 

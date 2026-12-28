@@ -397,8 +397,8 @@ class DeckViewModel(
 
     fun createDeck(
         name: String,
-        splitSize: Int = 50,
-        autoContinue: Boolean = false,
+        splitSize: Int = Deck.DEFAULT_SPLIT_SIZE,
+        autoContinue: Boolean = Deck.DEFAULT_AUTO_CONTINUE,
         shuffleMode: Boolean = false,
         studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
         autoSpeak: Boolean = false,

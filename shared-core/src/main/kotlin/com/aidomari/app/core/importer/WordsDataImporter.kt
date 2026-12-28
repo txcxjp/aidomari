@@ -120,8 +120,8 @@ class WordsDataImporter(
             id = deckId,
             subjectId = subject.id,
             name = deckName,
-            splitSize = 10,
-            autoContinue = false,
+            splitSize = Deck.DEFAULT_SPLIT_SIZE,
+            autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
             sortOrder = 0,
         )
         repository.saveDeck(deck)
@@ -177,10 +177,10 @@ class WordsDataImporter(
         val prefObj = booksArray.mapNotNull { (it as? JsonObject)?.optObjectOrNull("preference") }.firstOrNull()
         val studyDirection = parseStudyDirection(prefObj)
         val shuffleMode = prefObj.optBooleanOrNull("shuffleMode") ?: false
-        val autoContinue = prefObj.optBooleanOrNull("autoContinue") ?: false
+        val autoContinue = prefObj.optBooleanOrNull("autoContinue") ?: Deck.DEFAULT_AUTO_CONTINUE
         val autoSpeak = prefObj.optBooleanOrNull("autoSpeak") ?: false
         val speechRate = prefObj.optFloatOrNull("speechRate") ?: 1.0f
-        val splitSize = prefObj.optIntOrNull("numOfPreference") ?: 10
+        val splitSize = prefObj.optIntOrNull("numOfPreference") ?: Deck.DEFAULT_SPLIT_SIZE
 
         val deckId = UUID.randomUUID().toString()
         val deck = Deck(
@@ -276,8 +276,8 @@ class WordsDataImporter(
             for (deckElem in decksArray) {
                 val deckObj = deckElem as? JsonObject ?: continue
                 val deckName = deckObj.optNonBlankString("name") ?: "新規デッキ"
-                val splitSize = deckObj.optIntOrNull("splitSize") ?: 50
-                val autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: false
+                val splitSize = deckObj.optIntOrNull("splitSize") ?: Deck.DEFAULT_SPLIT_SIZE
+                val autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: Deck.DEFAULT_AUTO_CONTINUE
                 val shuffleMode = deckObj.optBooleanOrNull("shuffleMode") ?: false
                 val studyDirection = parseStudyDirection(deckObj)
                 val autoSpeak = deckObj.optBooleanOrNull("autoSpeak") ?: false
@@ -378,8 +378,8 @@ class WordsDataImporter(
                     id = rawDeckId,
                     subjectId = subject.id,
                     name = deckObj.optNonBlankString("name") ?: "新規デッキ",
-                    splitSize = deckObj.optIntOrNull("splitSize") ?: 50,
-                    autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: false,
+                    splitSize = deckObj.optIntOrNull("splitSize") ?: Deck.DEFAULT_SPLIT_SIZE,
+                    autoContinue = deckObj.optBooleanOrNull("autoContinue") ?: Deck.DEFAULT_AUTO_CONTINUE,
                     shuffleMode = deckObj.optBooleanOrNull("shuffleMode") ?: false,
                     studyDirection = parseStudyDirection(deckObj),
                     autoSpeak = deckObj.optBooleanOrNull("autoSpeak") ?: false,
