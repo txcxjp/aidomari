@@ -17,6 +17,8 @@ data class StudyUiState(
     val queueSize: Int = 0,
     val totalInPart: Int = 0,
     val completedCount: Int = 0,
+    val roundTotalCount: Int = totalInPart,
+    val roundCompletedCount: Int = completedCount,
     val retryCount: Int = 0,
     val isPartCompleted: Boolean = false,
     val hasNextPart: Boolean = false,

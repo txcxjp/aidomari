@@ -47,6 +47,8 @@ class StudyViewModel(
     private var currentPartIndex: Int = 0
     private var totalInPart: Int = 0
     private var completedCount: Int = 0
+    private var roundTotalCount: Int = 0
+    private var roundCompletedCount: Int = 0
     private var savedCompletedParts: Set<Int> = emptySet()
     private var cardSequenceIndex: Int = 0
     private var isRetryRound: Boolean = false
@@ -367,6 +369,8 @@ class StudyViewModel(
             cardSequenceIndex = 0
             isRetryRound = false
             carriedOverCardIds = emptyList()
+            roundTotalCount = 0
+            roundCompletedCount = 0
 
             val normalizedSavedQueue = if (canResume) {
                 savedSession!!.queueCardIds.map { token ->
@@ -429,10 +433,19 @@ class StudyViewModel(
                 if (validQueue.isEmpty()) {
                     queueCardIds.addAll(validRetry)
                     isRetryRound = true
+                    roundTotalCount = queueCardIds.size
+                    roundCompletedCount = 0
                 } else {
                     queueCardIds.addAll(validQueue)
                     retryCardIds.addAll(validRetry)
                     isRetryRound = savedSession!!.isRetryRound
+                    if (isRetryRound) {
+                        roundTotalCount = queueCardIds.size
+                        roundCompletedCount = 0
+                    } else {
+                        roundTotalCount = totalInPart
+                        roundCompletedCount = (totalInPart - queueCardIds.size).coerceAtLeast(0)
+                    }
                 }
                 completedCount = (totalInPart - distinctRemainingCount).coerceAtLeast(0)
             } else {
@@ -445,6 +458,8 @@ class StudyViewModel(
                 }
                 queueCardIds.addAll(interleaveCarriedOverCards(baseTokens, preservedCarriedTokens))
                 completedCount = 0
+                roundTotalCount = queueCardIds.size
+                roundCompletedCount = 0
             }
 
             val firstToken = queueCardIds.firstOrNull()
@@ -466,6 +481,8 @@ class StudyViewModel(
                     queueSize = queueCardIds.size,
                     totalInPart = totalInPart,
                     completedCount = completedCount,
+                    roundTotalCount = roundTotalCount,
+                    roundCompletedCount = roundCompletedCount,
                     retryCount = retryCardIds.size,
                     isPartCompleted = firstCard == null,
                     hasNextPart = hasNextPart,
@@ -496,8 +513,11 @@ class StudyViewModel(
         val speedMultiplier = sugorokuDebugPreferences?.speedMultiplier?.value ?: 1.0f
         val activeDirection = state.currentStudyDirection
 
-        removeHeadToken(currentCard.id)
+        val removedHead = removeHeadToken(currentCard.id)
         completedCount++
+        if (removedHead != null) {
+            roundCompletedCount++
+        }
 
         viewModelScope.launch {
             repository.recordStudyLog(
@@ -523,8 +543,12 @@ class StudyViewModel(
         val speedMultiplier = sugorokuDebugPreferences?.speedMultiplier?.value ?: 1.0f
         val activeDirection = state.currentStudyDirection
 
-        val removedToken = removeHeadToken(currentCard.id) ?: currentCard.id
+        val removedHead = removeHeadToken(currentCard.id)
+        val removedToken = removedHead ?: currentCard.id
         retryCardIds.add(removedToken)
+        if (removedHead != null) {
+            roundCompletedCount++
+        }
 
         viewModelScope.launch {
             repository.recordStudyLog(
@@ -546,13 +570,19 @@ class StudyViewModel(
         val currentCard = state.currentCard ?: return
         if (state.isPartCompleted) return
 
-        removeHeadToken(currentCard.id)
-        val remainingDuplicatesRemoved = removeAllOccurrencesForCard(currentCard.id)
+        val removedHead = removeHeadToken(currentCard.id)
+        val (removedQueueDuplicates, remainingDuplicatesRemoved) = removeOccurrencesForCard(currentCard.id)
         if (remainingDuplicatesRemoved > 0) {
             totalInPart = (totalInPart - remainingDuplicatesRemoved).coerceAtLeast(0)
         }
         carriedOverCardIds = carriedOverCardIds.filterNot { StudySession.extractCardId(it) == currentCard.id }
         completedCount = (completedCount + 1).coerceAtMost(totalInPart)
+        if (removedQueueDuplicates > 0) {
+            roundTotalCount = (roundTotalCount - removedQueueDuplicates).coerceAtLeast(roundCompletedCount)
+        }
+        if (removedHead != null) {
+            roundCompletedCount++
+        }
 
         viewModelScope.launch {
             val updated = repository.snoozeCard(currentCard.id)
@@ -576,15 +606,20 @@ class StudyViewModel(
             val label = CardSnoozeCalculator.calculateNextSnooze(card.snoozeLevel).durationLabel
             onSnoozed(label)
 
-            val removedCount = removeAllOccurrencesForCard(card.id)
+            val (removedFromQueue, removedCount) = removeOccurrencesForCard(card.id)
             carriedOverCardIds = carriedOverCardIds.filterNot { StudySession.extractCardId(it) == card.id }
             if (removedCount > 0) {
                 totalInPart = (totalInPart - removedCount).coerceAtLeast(0)
                 completedCount = completedCount.coerceAtMost(totalInPart).coerceAtLeast(0)
+                if (removedFromQueue > 0) {
+                    roundTotalCount = (roundTotalCount - removedFromQueue).coerceAtLeast(roundCompletedCount)
+                }
                 if (queueCardIds.isEmpty() && retryCardIds.isNotEmpty()) {
                     queueCardIds.addAll(retryCardIds)
                     retryCardIds.clear()
                     isRetryRound = true
+                    roundCompletedCount = 0
+                    roundTotalCount = queueCardIds.size
                 }
                 val nextToken = queueCardIds.drop(1).firstOrNull() ?: retryCardIds.firstOrNull()
                 val (nextCard, nextDirection) = resolveTokenState(nextToken)
@@ -594,6 +629,8 @@ class StudyViewModel(
                         nextStudyDirection = nextDirection,
                         totalInPart = totalInPart,
                         completedCount = completedCount,
+                        roundTotalCount = roundTotalCount,
+                        roundCompletedCount = roundCompletedCount,
                         queueSize = queueCardIds.size,
                         retryCount = retryCardIds.size,
                         carriedOverCount = carriedOverCardIds.size,
@@ -755,16 +792,25 @@ class StudyViewModel(
 
     fun deleteCard(cardId: String) {
         val isCurrentCard = _uiState.value.currentCard?.id == cardId
-        if (isCurrentCard) {
-            removeHeadToken(cardId)
-        }
-        val extraRemoved = removeAllOccurrencesForCard(cardId)
+        val removedHead = if (isCurrentCard) removeHeadToken(cardId) else null
+        val (extraRemovedFromQueue, extraRemoved) = removeOccurrencesForCard(cardId)
+        val totalRemovedFromQueue = extraRemovedFromQueue + if (removedHead != null) 1 else 0
         val totalRemoved = extraRemoved + if (isCurrentCard) 1 else 0
         carriedOverCardIds = carriedOverCardIds.filterNot { StudySession.extractCardId(it) == cardId }
 
         if (totalRemoved > 0) {
             totalInPart = (totalInPart - totalRemoved).coerceAtLeast(0)
             completedCount = completedCount.coerceAtMost(totalInPart).coerceAtLeast(0)
+        }
+        if (totalRemovedFromQueue > 0) {
+            roundTotalCount = (roundTotalCount - totalRemovedFromQueue).coerceAtLeast(roundCompletedCount)
+        }
+        if (!isCurrentCard && queueCardIds.isEmpty() && retryCardIds.isNotEmpty()) {
+            queueCardIds.addAll(retryCardIds)
+            retryCardIds.clear()
+            isRetryRound = true
+            roundCompletedCount = 0
+            roundTotalCount = queueCardIds.size
         }
 
         val filteredPairs = allCards.zip(allTokens).filterNot { (card, _) -> card.id == cardId }
@@ -793,6 +839,8 @@ class StudyViewModel(
                 searchResults = updatedSearchResults,
                 totalInPart = totalInPart,
                 completedCount = completedCount,
+                roundTotalCount = roundTotalCount,
+                roundCompletedCount = roundCompletedCount,
                 queueSize = queueCardIds.size,
                 retryCount = retryCardIds.size,
                 hasNextPart = updatedHasNextPart,
@@ -860,6 +908,8 @@ class StudyViewModel(
         }
         queueCardIds.addAll(tokens)
         completedCount = 0
+        roundTotalCount = queueCardIds.size
+        roundCompletedCount = 0
 
         val firstToken = queueCardIds.firstOrNull()
         val (firstCard, firstDirection) = resolveTokenState(firstToken)
@@ -876,6 +926,8 @@ class StudyViewModel(
                 queueSize = queueCardIds.size,
                 totalInPart = totalInPart,
                 completedCount = 0,
+                roundTotalCount = roundTotalCount,
+                roundCompletedCount = 0,
                 retryCount = 0,
                 isPartCompleted = firstCard == null,
                 hasNextPart = hasNextPart,
@@ -954,23 +1006,24 @@ class StudyViewModel(
         return if (idx >= 0) queueCardIds.removeAt(idx) else null
     }
 
-    private fun removeAllOccurrencesForCard(cardId: String): Int {
-        var removed = 0
+    private fun removeOccurrencesForCard(cardId: String): Pair<Int, Int> {
+        var removedFromQueue = 0
         val qIter = queueCardIds.iterator()
         while (qIter.hasNext()) {
             if (StudySession.extractCardId(qIter.next()) == cardId) {
                 qIter.remove()
-                removed++
+                removedFromQueue++
             }
         }
+        var removedFromRetry = 0
         val rIter = retryCardIds.iterator()
         while (rIter.hasNext()) {
             if (StudySession.extractCardId(rIter.next()) == cardId) {
                 rIter.remove()
-                removed++
+                removedFromRetry++
             }
         }
-        return removed
+        return removedFromQueue to (removedFromQueue + removedFromRetry)
     }
 
     private fun normalizeSavedPastDayToken(token: String, partTokens: List<String>): String {
@@ -996,7 +1049,8 @@ class StudyViewModel(
     private fun advanceToNextCard() {
         cardSequenceIndex++
         // If current queue is empty but retry queue has cards, start retry round
-        if (queueCardIds.isEmpty() && retryCardIds.isNotEmpty()) {
+        val rolledOverToRetryRound = queueCardIds.isEmpty() && retryCardIds.isNotEmpty()
+        if (rolledOverToRetryRound) {
             queueCardIds.addAll(retryCardIds)
             retryCardIds.clear()
             isRetryRound = true
@@ -1053,6 +1107,11 @@ class StudyViewModel(
             return
         }
 
+        if (rolledOverToRetryRound && queueCardIds.isNotEmpty()) {
+            roundCompletedCount = 0
+            roundTotalCount = queueCardIds.size
+        }
+
         val isFinished = queueCardIds.isEmpty()
         val nextToken = queueCardIds.firstOrNull()
         val (nextCard, nextDirection) = resolveTokenState(nextToken)
@@ -1068,6 +1127,8 @@ class StudyViewModel(
                         isFlipped = false,
                         queueSize = 0,
                         completedCount = completedCount,
+                        roundTotalCount = roundTotalCount,
+                        roundCompletedCount = roundCompletedCount,
                         retryCount = 0,
                         isPartCompleted = true,
                         cardSequenceIndex = cardSequenceIndex,
@@ -1087,6 +1148,8 @@ class StudyViewModel(
                     isFlipped = false,
                     queueSize = queueCardIds.size,
                     completedCount = completedCount,
+                    roundTotalCount = roundTotalCount,
+                    roundCompletedCount = roundCompletedCount,
                     retryCount = retryCardIds.size,
                     carriedOverCount = carriedOverCardIds.size,
                     isPartCompleted = false,
@@ -1107,6 +1170,8 @@ class StudyViewModel(
                 isFlipped = false,
                 queueSize = 0,
                 completedCount = completedCount,
+                roundTotalCount = roundTotalCount,
+                roundCompletedCount = roundCompletedCount,
                 retryCount = 0,
                 isPartCompleted = false,
                 nextPartIndex = targetNextPartIndex,

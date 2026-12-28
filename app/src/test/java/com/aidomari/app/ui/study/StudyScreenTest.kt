@@ -463,6 +463,8 @@ class StudyScreenTest {
             )
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("0 / 3").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("復習待ち", substring = true).assertCountEquals(0)
 
         // Front face: Left flips to back (does NOT mark retry yet)
         composeTestRule.onRoot().performKeyInput {
@@ -473,7 +475,7 @@ class StudyScreenTest {
         assertEquals("c1", viewModel.uiState.value.currentCard?.id)
         assertEquals(0, viewModel.uiState.value.retryCount)
 
-        // Back face: Left marks retry and advances to c2
+        // Back face: Left marks retry and advances to c2 (numerator advances, denominator stays 3)
         composeTestRule.onRoot().performKeyInput {
             pressKey(Key.DirectionLeft)
         }
@@ -481,6 +483,8 @@ class StudyScreenTest {
         assertFalse(viewModel.uiState.value.isFlipped)
         assertEquals("c2", viewModel.uiState.value.currentCard?.id)
         assertEquals(1, viewModel.uiState.value.retryCount)
+        composeTestRule.onNodeWithText("1 / 3").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("復習待ち", substring = true).assertCountEquals(0)
 
         // Front face on c2: Right flips to back (does NOT mark done yet)
         composeTestRule.onRoot().performKeyInput {
@@ -499,6 +503,19 @@ class StudyScreenTest {
         assertFalse(viewModel.uiState.value.isFlipped)
         assertEquals("c3", viewModel.uiState.value.currentCard?.id)
         assertEquals(1, viewModel.uiState.value.completedCount)
+        composeTestRule.onNodeWithText("2 / 3").assertIsDisplayed()
+
+        // Complete c3 (end of round 1) -> resets progress to 0 / 1 for remaining retry card c1
+        composeTestRule.onRoot().performKeyInput {
+            pressKey(Key.DirectionRight)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().performKeyInput {
+            pressKey(Key.DirectionRight)
+        }
+        composeTestRule.waitForIdle()
+        assertEquals("c1", viewModel.uiState.value.currentCard?.id)
+        composeTestRule.onNodeWithText("0 / 1").assertIsDisplayed()
     }
 
     @Test
