@@ -964,66 +964,59 @@ fun SubjectListContent(
                                         }
                                     }
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box {
                                         var showMenu by remember { mutableStateOf(false) }
-                                        Box {
-                                            IconButton(
-                                                onClick = { showMenu = true },
-                                                modifier = Modifier
-                                                    .testTag("ArchivedSubjectMoreOptionsButton_${subject.id}")
-                                                    .semantics { contentDescription = "Archived Subject More Options" },
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.MoreVert,
-                                                    contentDescription = "Archived Subject More Options",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            DropdownMenu(
-                                                expanded = showMenu,
-                                                onDismissRequest = { showMenu = false },
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("元に戻す") },
-                                                    modifier = Modifier.testTag("UnarchiveMenuItem_${subject.id}"),
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Unarchive,
-                                                            contentDescription = null,
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenu = false
-                                                        onUnarchiveSubject(subject)
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = "教科を完全に削除",
-                                                            color = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("DeleteSubjectMenuItem_${subject.id}"),
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Delete,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenu = false
-                                                        onDeleteSubject(subject)
-                                                    },
-                                                )
-                                            }
+                                        IconButton(
+                                            onClick = { showMenu = true },
+                                            modifier = Modifier
+                                                .testTag("ArchivedSubjectMoreOptionsButton_${subject.id}")
+                                                .semantics { contentDescription = "Archived Subject More Options" },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = "Archived Subject More Options",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        DropdownMenu(
+                                            expanded = showMenu,
+                                            onDismissRequest = { showMenu = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("元に戻す") },
+                                                modifier = Modifier.testTag("UnarchiveMenuItem_${subject.id}"),
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Unarchive,
+                                                        contentDescription = null,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    onUnarchiveSubject(subject)
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "教科を完全に削除",
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("DeleteSubjectMenuItem_${subject.id}"),
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    onDeleteSubject(subject)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1265,59 +1258,52 @@ fun SubjectListContent(
                                             )
                                         }
 
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box {
                                             var showMenu by remember { mutableStateOf(false) }
-                                            Box {
-                                                IconButton(
-                                                    onClick = { showMenu = true },
-                                                    modifier = Modifier
-                                                        .testTag("SubjectMoreOptionsButton_${subject.id}")
-                                                        .semantics { contentDescription = "Subject More Options" },
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.MoreVert,
-                                                        contentDescription = "Subject More Options",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                DropdownMenu(
-                                                    expanded = showMenu,
-                                                    onDismissRequest = { showMenu = false },
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("教科を編集") },
-                                                        modifier = Modifier.testTag("EditSubjectMenuItem_${subject.id}"),
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Edit,
-                                                                contentDescription = null,
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            showMenu = false
-                                                            onEditSubject(subject)
-                                                        },
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("教科をアーカイブ") },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Archive,
-                                                                contentDescription = null,
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            showMenu = false
-                                                            onArchiveSubject(subject)
-                                                        },
-                                                    )
-                                                }
+                                            IconButton(
+                                                onClick = { showMenu = true },
+                                                modifier = Modifier
+                                                    .testTag("SubjectMoreOptionsButton_${subject.id}")
+                                                    .semantics { contentDescription = "Subject More Options" },
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.MoreVert,
+                                                    contentDescription = "Subject More Options",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            DropdownMenu(
+                                                expanded = showMenu,
+                                                onDismissRequest = { showMenu = false },
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("教科を編集") },
+                                                    modifier = Modifier.testTag("EditSubjectMenuItem_${subject.id}"),
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Edit,
+                                                            contentDescription = null,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showMenu = false
+                                                        onEditSubject(subject)
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("教科をアーカイブ") },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Archive,
+                                                            contentDescription = null,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showMenu = false
+                                                        onArchiveSubject(subject)
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
 

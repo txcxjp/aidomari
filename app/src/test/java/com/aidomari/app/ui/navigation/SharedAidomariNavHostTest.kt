@@ -31,13 +31,13 @@ import com.aidomari.app.core.tts.TtsManager
 import com.aidomari.app.core.tts.TtsSpeaker
 import com.aidomari.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -47,11 +47,20 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class SharedAidomariNavHostTest {
 
-    @get:Rule
-    val composeTestRule = createComposeRule()
+    @get:Rule(order = 0)
+    val dbCleanupRule = object : ExternalResource() {
+        override fun after() {
+            if (::db.isInitialized) {
+                db.close()
+            }
+        }
+    }
 
-    @get:Rule
+    @get:Rule(order = 0)
     val temporaryFolder = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val composeTestRule = createComposeRule()
 
     private lateinit var context: Context
     private lateinit var db: AidomariDatabase
@@ -72,11 +81,6 @@ class SharedAidomariNavHostTest {
         ttsManager = TtsManager(context = null, initTts = false)
         themePreferences = ThemePreferences(context)
         geminiPreferences = GeminiPreferences(context)
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
     }
 
     @Test
