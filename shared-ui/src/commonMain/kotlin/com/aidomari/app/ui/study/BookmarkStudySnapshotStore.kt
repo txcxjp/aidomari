@@ -7,6 +7,8 @@ import com.aidomari.app.domain.repository.WordsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Snapshot entry for a single card captured when starting a bookmark study flow.
@@ -35,8 +37,10 @@ data class BookmarkStudySnapshot(
 class BookmarkStudySnapshotStore {
 
     private val lock = Any()
+    private val reconcileMutex = Mutex()
     private val snapshots = mutableMapOf<String, BookmarkStudySnapshot>()
     private val pendingWritesByDeck = mutableMapOf<String, MutableSet<Job>>()
+    private val pendingReconcilesByDeck = mutableMapOf<String, MutableSet<Job>>()
 
     fun getSnapshot(deckId: String): BookmarkStudySnapshot? =
         synchronized(lock) { snapshots[deckId] }
@@ -82,30 +86,63 @@ class BookmarkStudySnapshotStore {
         deckId: String,
         job: Job,
     ) {
+        trackJob(pendingWritesByDeck, deckId, job)
+    }
+
+    fun trackReconcile(
+        deckId: String,
+        job: Job,
+    ) {
+        trackJob(pendingReconcilesByDeck, deckId, job)
+    }
+
+    private fun trackJob(
+        registry: MutableMap<String, MutableSet<Job>>,
+        deckId: String,
+        job: Job,
+    ) {
         synchronized(lock) {
             if (!job.isCompleted) {
-                pendingWritesByDeck.getOrPut(deckId) { mutableSetOf() }.add(job)
+                registry.getOrPut(deckId) { mutableSetOf() }.add(job)
             }
         }
         job.invokeOnCompletion {
             synchronized(lock) {
-                val jobs = pendingWritesByDeck[deckId] ?: return@synchronized
+                val jobs = registry[deckId] ?: return@synchronized
                 jobs.remove(job)
                 if (jobs.isEmpty()) {
-                    pendingWritesByDeck.remove(deckId)
+                    registry.remove(deckId)
                 }
             }
         }
     }
 
-    suspend fun awaitPendingWrites(deckId: String) {
+    private suspend fun awaitJobs(
+        registry: Map<String, Set<Job>>,
+        deckId: String,
+    ) {
         while (true) {
             val jobs = synchronized(lock) {
-                pendingWritesByDeck[deckId]?.toList().orEmpty()
+                registry[deckId]?.toList().orEmpty()
             }
             if (jobs.isEmpty()) return
             jobs.forEach { it.join() }
         }
+    }
+
+    suspend fun awaitPendingWritesAndReconcile(
+        deckId: String,
+        block: suspend () -> Unit,
+    ) {
+        reconcileMutex.withLock {
+            awaitJobs(pendingWritesByDeck, deckId)
+            block()
+        }
+    }
+
+    suspend fun awaitPendingOperations(deckId: String) {
+        awaitJobs(pendingWritesByDeck, deckId)
+        awaitJobs(pendingReconcilesByDeck, deckId)
     }
 
     fun releaseAllExcept(activeDeckId: String?): List<BookmarkStudySnapshot> =

@@ -11,10 +11,12 @@ import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -2434,5 +2436,50 @@ class StudyViewModelTest {
             BookmarkStudySnapshot(bookmarkDeck.id, "sub-1", snapshotEntries, hasBookmarkChange = false),
         )
         assertEquals(listOf("b4"), fakeRepository.getSession(bookmarkDeck.id, dir)?.queueCardIds)
+    }
+
+    @Test
+    fun bookmarkSnapshot_trackedReconcileDoesNotSelfDeadlockAndAwaitsBeforeReload() = runTest {
+        val dir = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION
+        val bookmarkDeck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "ブックマーク",
+            splitSize = 1,
+            autoContinue = true,
+        )
+        val b1 = Card(id = "b1", deckId = "deck-1", term = "B1", description = "D1", isBookmarked = true, orderIndex = 0)
+        val b2 = Card(id = "b2", deckId = "deck-1", term = "B2", description = "D2", isBookmarked = true, orderIndex = 1)
+        fakeRepository.decks.add(bookmarkDeck)
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(listOf(b1, b2))
+
+        val store = BookmarkStudySnapshotStore()
+        val vm1 = StudyViewModel(fakeRepository, bookmarkSnapshotStore = store)
+        vm1.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        vm1.toggleBookmark()
+        vm1.markDone()
+        advanceUntilIdle()
+
+        val released = store.releaseAllExcept(null).single()
+        val reconcileJob = launch(start = CoroutineStart.LAZY) {
+            store.awaitPendingWritesAndReconcile(released.deckId) {
+                reconcileBookmarkSessionOnExit(fakeRepository, released)
+            }
+        }
+        // Register reconcileJob BEFORE start() to verify it never self-joins.
+        store.trackReconcile(released.deckId, reconcileJob)
+        reconcileJob.start()
+
+        val vm2 = StudyViewModel(fakeRepository, bookmarkSnapshotStore = store)
+        vm2.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        assertTrue(reconcileJob.isCompleted)
+        assertNull(fakeRepository.getSession(bookmarkDeck.id, dir))
+        assertEquals("b2", vm2.uiState.value.currentCard?.id)
+        assertEquals(1, vm2.uiState.value.totalInPart)
     }
 }

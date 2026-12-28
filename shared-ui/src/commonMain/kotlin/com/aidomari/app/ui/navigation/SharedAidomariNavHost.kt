@@ -58,7 +58,9 @@ import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.AppColorTheme
 import com.aidomari.app.ui.theme.LocalThemeConfig
 import com.aidomari.app.ui.theme.ThemeConfigStore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -107,11 +109,14 @@ fun SharedAidomariNavHost(
         }
         val releasedSnapshots = bookmarkSnapshotStore.releaseAllExcept(settledStudyDeckId)
         releasedSnapshots.forEach { released ->
-            val reconcileJob = coroutineScope.launch(Dispatchers.IO) {
-                bookmarkSnapshotStore.awaitPendingWrites(released.deckId)
-                reconcileBookmarkSessionOnExit(repository, released)
+            lateinit var reconcileJob: Job
+            reconcileJob = coroutineScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                bookmarkSnapshotStore.awaitPendingWritesAndReconcile(released.deckId) {
+                    reconcileBookmarkSessionOnExit(repository, released)
+                }
             }
-            bookmarkSnapshotStore.trackWrite(released.deckId, reconcileJob)
+            bookmarkSnapshotStore.trackReconcile(released.deckId, reconcileJob)
+            reconcileJob.start()
         }
     }
     DisposableEffect(Unit) {

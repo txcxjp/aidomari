@@ -184,7 +184,7 @@ class StudyViewModel(
 
             val loadedEntries: List<Pair<Card, StudyDirection>> = when {
                 isBookmarkMode -> {
-                    bookmarkSnapshotStore?.awaitPendingWrites(deckId)
+                    bookmarkSnapshotStore?.awaitPendingOperations(deckId)
                     val existingSnapshot = bookmarkSnapshotStore?.getSnapshot(deckId)
                     if (existingSnapshot != null) {
                         val subjectCardsById = subjectCards.associateBy { it.id }
