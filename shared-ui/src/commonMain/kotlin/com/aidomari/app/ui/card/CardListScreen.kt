@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.ui.components.VerticalFastScrollbar
 import com.aidomari.app.ui.components.rememberAutoFocusRequester
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.study.components.KeywordDetailDialog
@@ -305,7 +308,9 @@ fun CardListContent(
                     )
                 }
             } else {
+                val listState = rememberLazyListState()
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -477,6 +482,19 @@ fun CardListContent(
                         }
                     }
                 }
+                VerticalFastScrollbar(
+                    listState = listState,
+                    trackTestTag = "CardListFastScrollBar",
+                    thumbTestTag = "CardListFastScrollThumb",
+                    bubbleTestTag = "CardListFastScrollBubble",
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(
+                            top = 8.dp,
+                            bottom = if (!uiState.isBookmarkDeck) 88.dp else 12.dp,
+                        ),
+                )
             }
         }
     }

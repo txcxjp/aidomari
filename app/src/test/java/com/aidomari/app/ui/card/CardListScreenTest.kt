@@ -1,10 +1,12 @@
 package com.aidomari.app.ui.card
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.model.StudySession
@@ -276,6 +279,121 @@ class CardListScreenTest {
 
         composeTestRule.onNodeWithTag("CardSearchTextField").assertIsFocused()
         assertTrue("Expected software keyboard show() to be called", keyboardShowCount > 0)
+    }
+
+    @Test
+    fun fastScrollbar_isHiddenWhenListFitsInViewport() {
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = viewModel,
+                onBack = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("CardListFastScrollThumb").assertDoesNotExist()
+    }
+
+    @Test
+    fun fastScrollbar_isShownForLongList_showsDragBubble_andJumpsToBottomAndTop() {
+        val manyCards = (1..60).map { index ->
+            Card(
+                id = "card-$index",
+                deckId = "deck-1",
+                term = "Word %02d".format(index),
+                description = "意味 %02d".format(index),
+            )
+        }.toMutableList()
+        val longRepository = FakeTestCardRepository(deck, manyCards)
+        val longViewModel = CardListViewModel("deck-1", longRepository)
+
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = longViewModel,
+                onBack = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Word 01").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Word 60").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("CardListFastScrollThumb").assertIsDisplayed()
+
+        // Drag thumb down from top to bottom
+        val initialThumbBounds = composeTestRule
+            .onNodeWithTag("CardListFastScrollThumb")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val barBounds = composeTestRule
+            .onNodeWithTag("CardListFastScrollBar")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val initialThumbCenterY = initialThumbBounds.center.y - barBounds.top
+
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").performTouchInput {
+            down(Offset(centerX, initialThumbCenterY))
+            moveTo(Offset(centerX, bottom - 1f))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("CardListFastScrollBubble").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").performTouchInput {
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("CardListFastScrollBubble").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Word 60").assertIsDisplayed()
+
+        // Drag back up to top of track
+        val bottomThumbBounds = composeTestRule
+            .onNodeWithTag("CardListFastScrollThumb")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val bottomThumbCenterY = bottomThumbBounds.center.y - barBounds.top
+
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").performTouchInput {
+            down(Offset(centerX, bottomThumbCenterY))
+            moveTo(Offset(centerX, top + 1f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Word 01").assertIsDisplayed()
+    }
+
+    @Test
+    fun fastScrollbar_tapLowerTrack_jumpsTowardEnd() {
+        val manyCards = (1..60).map { index ->
+            Card(
+                id = "card-$index",
+                deckId = "deck-1",
+                term = "Word %02d".format(index),
+                description = "意味 %02d".format(index),
+            )
+        }.toMutableList()
+        val longRepository = FakeTestCardRepository(deck, manyCards)
+        val longViewModel = CardListViewModel("deck-1", longRepository)
+
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = longViewModel,
+                onBack = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Word 60").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("CardListFastScrollBar").performTouchInput {
+            click(Offset(centerX, bottom - 2f))
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Word 60").assertIsDisplayed()
     }
 
     private class FakeTestCardRepository(
