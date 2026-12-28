@@ -408,13 +408,13 @@ class SubjectListScreenTest {
         }
         composeTestRule.waitForIdle()
 
-        // Active unstarted subject shows deck name, Part 1, "再開" chip, and 0% progress; empty subject hides both
+        // Active unstarted subject shows deck name, Part 1, "開始" chip, and 0% progress; empty subject hides both
         composeTestRule.onNodeWithTag("SubjectProgress_sub-active", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("進捗率: 0%").assertIsDisplayed()
         composeTestRule.onNodeWithText("0 / 1 単語").assertIsDisplayed()
         composeTestRule.onNodeWithTag("SubjectResumeButton_sub-active").assertIsDisplayed()
         composeTestRule.onNodeWithText("基礎").assertIsDisplayed()
-        composeTestRule.onNodeWithText("再開").assertIsDisplayed()
+        composeTestRule.onNodeWithText("開始").assertIsDisplayed()
 
         // In-progress subject shows 50% mastery, deck name, and "再開 (1/2)" chip matching part rows
         composeTestRule

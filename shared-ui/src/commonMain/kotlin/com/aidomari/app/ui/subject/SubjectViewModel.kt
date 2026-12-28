@@ -338,10 +338,11 @@ internal fun resolveSubjectProgress(
 }
 
 /**
- * Selects the single best `(deckId, partIndex)` to resume from the Subject list:
- * 1. Most recently studied in-progress part across regular, bookmark, and same-day past-day decks.
- * 2. Otherwise, next uncompleted active part of the most recently studied deck.
- * 3. Otherwise, first uncompleted active part across regular, bookmark, and past-day decks.
+ * Selects the single best `(deckId, partIndex)` to resume/start from the Subject list:
+ * 1. Across decks with a valid session (excluding stale past-day sessions across 4:00 AM), picks the most
+ *    recently studied deck that still has an in-progress active part ("再開") or an uncompleted next active
+ *    part ("開始"). Decks whose last part is completed with no uncompleted parts left are skipped cleanly.
+ * 2. Otherwise, picks the first uncompleted active part across regular, bookmark, and past-day decks ("開始").
  */
 internal fun resolveSubjectResumeTarget(
     subjectId: String,
@@ -436,28 +437,27 @@ internal fun resolveSubjectResumeTarget(
         }
     }
 
-    // Tier 1: Most recently studied in-progress active part
-    val bestInProgress = candidates.flatMap { candidate ->
-        candidate.partModels
-            .filter { it.isInProgress && it.activeCount > 0 }
-            .map { partModel ->
-                Triple(candidate, partModel, partModel.session?.lastStudiedAt ?: 0L)
-            }
-    }.maxWithOrNull(compareBy { it.third })
-    if (bestInProgress != null) {
-        val (candidate, partModel, _) = bestInProgress
-        return SubjectResumeTarget(
-            deckId = candidate.deckId,
-            partIndex = partModel.part.partIndex,
-            deckName = candidate.deckName,
-            completedCount = partModel.session?.currentCardIndex?.coerceAtMost(partModel.activeCount),
-            totalCount = partModel.activeCount,
-        )
-    }
-
-    // Tier 2: Most recently studied deck that still has an uncompleted active part
-    val bestCompletedDeckNext = candidates.mapNotNull { candidate ->
+    // 1. Most recently studied deck with a valid session and an active target (in-progress "再開" or next part "開始")
+    val bestStudiedTarget = candidates.mapNotNull { candidate ->
         val session = candidate.session ?: return@mapNotNull null
+        val inProgressPart = candidate.partModels
+            .filter { it.isInProgress && it.activeCount > 0 }
+            .maxWithOrNull(
+                compareBy<DeckPartWithSession> { it.session?.lastStudiedAt ?: 0L }
+                    .thenBy { it.part.partIndex },
+            )
+        if (inProgressPart != null) {
+            val timestamp = inProgressPart.session?.lastStudiedAt ?: session.lastStudiedAt
+            val target = SubjectResumeTarget(
+                deckId = candidate.deckId,
+                partIndex = inProgressPart.part.partIndex,
+                deckName = candidate.deckName,
+                completedCount = inProgressPart.session?.currentCardIndex?.coerceAtMost(inProgressPart.activeCount),
+                totalCount = inProgressPart.activeCount,
+            )
+            return@mapNotNull target to timestamp
+        }
+
         val nextPartIndex = candidate.partModels
             .firstOrNull { it.part.partIndex > session.partIndex && !it.isCompleted && it.activeCount > 0 }
             ?.part?.partIndex
@@ -465,18 +465,19 @@ internal fun resolveSubjectResumeTarget(
                 .firstOrNull { !it.isCompleted && it.activeCount > 0 }
                 ?.part?.partIndex
             ?: return@mapNotNull null
-        Triple(candidate, nextPartIndex, session.lastStudiedAt)
-    }.maxWithOrNull(compareBy { it.third })
-    if (bestCompletedDeckNext != null) {
-        val (candidate, nextPartIndex, _) = bestCompletedDeckNext
-        return SubjectResumeTarget(
+
+        val target = SubjectResumeTarget(
             deckId = candidate.deckId,
             partIndex = nextPartIndex,
             deckName = candidate.deckName,
         )
+        target to session.lastStudiedAt
+    }.maxWithOrNull(compareBy { it.second })
+    if (bestStudiedTarget != null) {
+        return bestStudiedTarget.first
     }
 
-    // Tier 3: First unstudied deck (regular -> bookmark -> past-day) with an uncompleted active part
+    // 2. First unstudied/uncompleted deck (regular -> bookmark -> past-day) with an uncompleted active part
     for (candidate in candidates) {
         val firstPartIndex = candidate.partModels
             .firstOrNull { !it.isCompleted && it.activeCount > 0 }

@@ -426,6 +426,148 @@ class SubjectViewModelTest {
     }
 
     @Test
+    fun resumeTargets_whenStalePastDayCrosses4Am_fallsBackToRecentInProgressOrCompletedNextPartOrNullWhenNoNextPart() = runTest {
+        val zone = ZoneId.systemDefault()
+        val fixedToday = LocalDate.of(2026, 12, 28)
+        val staleBefore4AmMillis = ZonedDateTime.of(2026, 12, 28, 3, 55, 0, 0, zone).toInstant().toEpochMilli()
+
+        val vmWithFixedDay = SubjectViewModel(
+            repository = fakeRepository,
+            todayProvider = { fixedToday },
+        )
+        fakeRepository.saveSubject(Subject(id = "sub-roll", name = "生物"))
+        fakeRepository.saveDeck(Deck(id = "d-older", subjectId = "sub-roll", name = "細胞", splitSize = 2))
+        fakeRepository.saveDeck(Deck(id = "d-recent", subjectId = "sub-roll", name = "遺伝", splitSize = 2))
+        val c1 = Card(id = "b1", deckId = "d-older", term = "細胞膜", description = "1")
+        val c2 = Card(id = "b2", deckId = "d-older", term = "核", description = "2")
+        val c3 = Card(id = "b3", deckId = "d-recent", term = "DNA", description = "3")
+        val c4 = Card(id = "b4", deckId = "d-recent", term = "RNA", description = "4")
+        val c5 = Card(id = "b5", deckId = "d-recent", term = "酵素", description = "5")
+        fakeRepository.saveCards(listOf(c1, c2, c3, c4, c5))
+        fakeRepository.pastDayGroupsMap["sub-roll"] = mapOf(
+            PastDayDeckType.WEEK to PastDayGroup(
+                type = PastDayDeckType.WEEK,
+                targetDate = fixedToday.minusDays(7),
+                daysAgo = 7L,
+                cards = listOf(c3),
+                entries = listOf(PastDayCardEntry(card = c3, studyDirection = StudyDirection.TERM_TO_DESCRIPTION)),
+            ),
+        )
+        // Interrupted stale 7-day deck across 4:00 AM
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "past_week_sub-roll",
+                partIndex = 0,
+                currentCardIndex = 0,
+                isCompleted = false,
+                lastStudiedAt = staleBefore4AmMillis,
+                queueCardIds = listOf("b3"),
+            ),
+        )
+        // Older paused deck vs more recent paused deck
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "d-older",
+                partIndex = 0,
+                currentCardIndex = 1,
+                isCompleted = false,
+                lastStudiedAt = 1_000L,
+                queueCardIds = listOf("b2"),
+            ),
+        )
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "d-recent",
+                partIndex = 0,
+                currentCardIndex = 1,
+                isCompleted = false,
+                lastStudiedAt = 2_000L,
+                queueCardIds = listOf("b4"),
+            ),
+        )
+        advanceUntilIdle()
+
+        // 1. Stale virtual deck is ignored -> resumes most recently studied deck's in-progress part
+        assertEquals(
+            SubjectResumeTarget(
+                deckId = "d-recent",
+                partIndex = 0,
+                deckName = "遺伝",
+                completedCount = 1,
+                totalCount = 2,
+            ),
+            vmWithFixedDay.resumeTargets.value["sub-roll"],
+        )
+
+        // 2. Completing that recent part -> shows next unstarted part ("開始", completedCount = null)
+        //    even though d-older still has an older paused part
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "d-recent",
+                partIndex = 0,
+                isCompleted = true,
+                lastStudiedAt = 2_500L,
+                completedPartIndices = setOf(0),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            SubjectResumeTarget(
+                deckId = "d-recent",
+                partIndex = 1,
+                deckName = "遺伝",
+                completedCount = null,
+                totalCount = null,
+            ),
+            vmWithFixedDay.resumeTargets.value["sub-roll"],
+        )
+
+        // 3. Completing the LAST part of d-recent (no next part left in d-recent) ->
+        //    falls back cleanly to d-older's remaining in-progress part
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "d-recent",
+                partIndex = 1,
+                isCompleted = true,
+                lastStudiedAt = 3_000L,
+                completedPartIndices = setOf(0, 1),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            SubjectResumeTarget(
+                deckId = "d-older",
+                partIndex = 0,
+                deckName = "細胞",
+                completedCount = 1,
+                totalCount = 2,
+            ),
+            vmWithFixedDay.resumeTargets.value["sub-roll"],
+        )
+
+        // 4. Completing d-older's last part as well (and clearing virtual past-day cards) ->
+        //    returns null safely when no next part exists anywhere
+        fakeRepository.pastDayGroupsMap["sub-roll"] = emptyMap()
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = "d-older",
+                partIndex = 0,
+                isCompleted = true,
+                lastStudiedAt = 3_500L,
+                completedPartIndices = setOf(0),
+            ),
+        )
+        fakeRepository.addStudyLog(
+            CardStudyLog(id = "log-done", cardId = "b1", isCorrect = true, studiedAt = 3_500L),
+        )
+        advanceUntilIdle()
+
+        assertNull(vmWithFixedDay.resumeTargets.value["sub-roll"])
+    }
+
+    @Test
     fun subjectProgresses_tracksActiveLearnedCountAcrossDecksDirectionsAndSnoozedCards() = runTest {
         fakeRepository.saveSubject(Subject(id = "sub-prog", name = "英語"))
         fakeRepository.saveDeck(
