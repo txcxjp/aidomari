@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -316,6 +317,7 @@ private fun DeckPartRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("DeckPartRow_${deckId}_${part.partIndex}")
             .clip(PartCardShape)
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onPartClick(deckId, part.partIndex) }

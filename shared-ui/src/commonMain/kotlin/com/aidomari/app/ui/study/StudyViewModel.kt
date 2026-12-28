@@ -13,6 +13,7 @@ import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.PastDayDecksCalculator
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,12 +23,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class StudyViewModel(
     private val repository: WordsRepository,
     private val sugorokuDebugPreferences: SugorokuSpeedProvider? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val bookmarkSnapshotStore: BookmarkStudySnapshotStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StudyUiState())
@@ -181,10 +184,36 @@ class StudyViewModel(
 
             val loadedEntries: List<Pair<Card, StudyDirection>> = when {
                 isBookmarkMode -> {
-                    repository.getBookmarkedCardsBySubject(deck.subjectId).first().map { card ->
-                        val fallbackDir = decksById[card.deckId]?.studyDirection
-                            ?: StudyDirection.TERM_TO_DESCRIPTION
-                        card to card.effectiveBookmarkedDirection(fallbackDir)
+                    bookmarkSnapshotStore?.awaitPendingWrites(deckId)
+                    val existingSnapshot = bookmarkSnapshotStore?.getSnapshot(deckId)
+                    if (existingSnapshot != null) {
+                        val subjectCardsById = subjectCards.associateBy { it.id }
+                        existingSnapshot.entries.mapNotNull { entry ->
+                            val resolvedCard = when {
+                                subjectCardsById.containsKey(entry.card.id) -> {
+                                    subjectCardsById.getValue(entry.card.id)
+                                }
+                                subjectCards.isEmpty() -> entry.card
+                                else -> null
+                            }
+                            resolvedCard?.let { it to entry.studyDirection }
+                        }
+                    } else {
+                        val captured = repository.getBookmarkedCardsBySubject(deck.subjectId).first().map { card ->
+                            val fallbackDir = decksById[card.deckId]?.studyDirection
+                                ?: StudyDirection.TERM_TO_DESCRIPTION
+                            card to card.effectiveBookmarkedDirection(fallbackDir)
+                        }
+                        if (captured.isNotEmpty()) {
+                            bookmarkSnapshotStore?.captureSnapshotIfAbsent(
+                                deckId = deckId,
+                                subjectId = deck.subjectId,
+                                entries = captured.map { (card, dir) ->
+                                    BookmarkSnapshotEntry(card = card, studyDirection = dir)
+                                },
+                            )
+                        }
+                        captured
                     }
                 }
                 isDeckRandomMode -> {
@@ -710,8 +739,19 @@ class StudyViewModel(
 
         updateCardInState(updatedCard)
 
-        viewModelScope.launch {
-            repository.setBookmark(card.id, newBookmarkState, resolvedDirection)
+        val activeDeckId = currentDeck?.id
+        val isBookmarkMode = activeDeckId != null && Deck.isBookmarkDeck(activeDeckId)
+        if (isBookmarkMode) {
+            bookmarkSnapshotStore?.markBookmarkChanged(activeDeckId!!)
+        }
+
+        val bookmarkJob = viewModelScope.launch {
+            withContext(NonCancellable) {
+                repository.setBookmark(card.id, newBookmarkState, resolvedDirection)
+            }
+        }
+        if (isBookmarkMode) {
+            bookmarkSnapshotStore?.trackWrite(activeDeckId!!, bookmarkJob)
         }
     }
 
@@ -829,6 +869,10 @@ class StudyViewModel(
         allTokens = filteredPairs.map { it.second }
         cardsMap = cardsMap - cardId
         val deck = currentDeck
+        if (deck != null && Deck.isBookmarkDeck(deck.id)) {
+            bookmarkSnapshotStore?.removeCard(deck.id, cardId)
+            bookmarkSnapshotStore?.markBookmarkChanged(deck.id)
+        }
         val isRandomDeck = deck?.id?.startsWith("random_") == true
         val parts = if (deck != null) calculatePartsForDeck(deck, allCards, isRandomDeck) else emptyList()
         val updatedHasNextPart = if (hasCrossedPastDayBoundary()) {
@@ -1248,11 +1292,17 @@ class StudyViewModel(
                 cardSequenceIndex = cardSequenceIndex,
             )
         }
-        viewModelScope.launch {
-            sessionMutex.withLock {
-                repository.saveSession(session)
+        val isBookmarkDeck = Deck.isBookmarkDeck(session.deckId)
+        val persistJob = viewModelScope.launch {
+            withContext(NonCancellable) {
+                sessionMutex.withLock {
+                    repository.saveSession(session)
+                }
+                _uiState.update { it.copy(isPartCompleted = true) }
             }
-            _uiState.update { it.copy(isPartCompleted = true) }
+        }
+        if (isBookmarkDeck) {
+            bookmarkSnapshotStore?.trackWrite(session.deckId, persistJob)
         }
     }
 
@@ -1287,10 +1337,16 @@ class StudyViewModel(
         }
 
         val session = buildSessionSnapshot(deck, isCompleted = isCompleted)
-        viewModelScope.launch {
-            sessionMutex.withLock {
-                repository.saveSession(session)
+        val isBookmarkDeck = Deck.isBookmarkDeck(deck.id)
+        val saveJob = viewModelScope.launch {
+            withContext(NonCancellable) {
+                sessionMutex.withLock {
+                    repository.saveSession(session)
+                }
             }
+        }
+        if (isBookmarkDeck) {
+            bookmarkSnapshotStore?.trackWrite(deck.id, saveJob)
         }
     }
 
