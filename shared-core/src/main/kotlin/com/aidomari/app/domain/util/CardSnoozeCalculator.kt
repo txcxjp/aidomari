@@ -1,8 +1,6 @@
 package com.aidomari.app.domain.util
 
-import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -20,7 +18,7 @@ object CardSnoozeCalculator {
 
     fun calculateNextSnooze(
         currentLevel: Int,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LogicalDayBoundary.logicalToday(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): SnoozeResult {
         val nextLevel = (currentLevel + 1).coerceAtLeast(1)
@@ -35,9 +33,9 @@ object CardSnoozeCalculator {
             }
         }
         val targetDate = today.plusDays(daysToAdd)
-        val endOfDay = targetDate.atTime(LocalTime.MAX).atZone(zoneId).toInstant().toEpochMilli()
+        val endOfLogicalDay = LogicalDayBoundary.endOfLogicalDayEpochMillis(targetDate, zoneId)
         return SnoozeResult(
-            snoozedUntil = endOfDay,
+            snoozedUntil = endOfLogicalDay,
             newLevel = nextLevel,
             durationLabel = label,
         )
@@ -46,7 +44,7 @@ object CardSnoozeCalculator {
     fun formatSnoozedUntilDate(
         snoozedUntil: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
-    ): String = "${dateFormatter.format(Instant.ofEpochMilli(snoozedUntil).atZone(zoneId).toLocalDate())}まで"
+    ): String = "${dateFormatter.format(LogicalDayBoundary.logicalDateOf(snoozedUntil, zoneId))}まで"
 
     fun formatSnoozeUntil(
         snoozedUntil: Long,
