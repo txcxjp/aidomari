@@ -1963,4 +1963,107 @@ class StudyViewModelTest {
             learnedState.currentStudyDirection,
         )
     }
+
+    @Test
+    fun roundProgress_tenCardsWithFiveRetries_resetsToZeroOverFiveOnSecondRound() = runTest {
+        val deck = Deck(id = "deck-rp-5", subjectId = "sub-1", name = "10枚5復習", splitSize = 10, autoContinue = true)
+        val cards = (1..20).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+
+        viewModel.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+        assertEquals(0, viewModel.uiState.value.roundCompletedCount)
+        assertEquals(10, viewModel.uiState.value.roundTotalCount)
+
+        // 1〜5枚目を復習に回しても分母は10のまま分子だけ増える
+        for (step in 1..5) {
+            viewModel.markRetry()
+            assertEquals(step, viewModel.uiState.value.roundCompletedCount)
+            assertEquals(10, viewModel.uiState.value.roundTotalCount)
+        }
+        // 6〜9枚目を覚えたにしても分母は10のまま分子が増える
+        for (step in 6..9) {
+            viewModel.markDone()
+            assertEquals(step, viewModel.uiState.value.roundCompletedCount)
+            assertEquals(10, viewModel.uiState.value.roundTotalCount)
+        }
+
+        // 10枚目を終えて1周完了 → 復習5枚があるため進捗ゼロ戻り＆分母5の2周目に入る
+        viewModel.markDone()
+        advanceUntilIdle()
+
+        val round2Start = viewModel.uiState.value
+        assertFalse(round2Start.isPartCompleted)
+        assertEquals(0, round2Start.roundCompletedCount)
+        assertEquals(5, round2Start.roundTotalCount)
+        assertEquals(5, round2Start.completedCount)
+        assertEquals(10, round2Start.totalInPart)
+
+        // 2周目で復習に回しても分母は5のまま変わらない
+        viewModel.markRetry()
+        assertEquals(1, viewModel.uiState.value.roundCompletedCount)
+        assertEquals(5, viewModel.uiState.value.roundTotalCount)
+    }
+
+    @Test
+    fun roundProgress_tenCardsWithFourRetries_carriesOverAndStartsNextPartAtZeroOverFourteen() = runTest {
+        val deck = Deck(id = "deck-rp-4", subjectId = "sub-1", name = "10枚4復習", splitSize = 10, autoContinue = true)
+        val cards = (1..20).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+
+        viewModel.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        repeat(4) { viewModel.markRetry() }
+        repeat(6) { viewModel.markDone() }
+        advanceUntilIdle()
+
+        val completedState = viewModel.uiState.value
+        assertTrue(completedState.isPartCompleted)
+        assertEquals(10, completedState.roundCompletedCount)
+        assertEquals(10, completedState.roundTotalCount)
+        assertEquals(1, completedState.nextPartIndex)
+
+        val nextVm = StudyViewModel(fakeRepository)
+        nextVm.loadDeckAndPart(deck.id, 1)
+        advanceUntilIdle()
+
+        val nextPartState = nextVm.uiState.value
+        assertEquals(0, nextPartState.roundCompletedCount)
+        assertEquals(14, nextPartState.roundTotalCount)
+        assertEquals(4, nextPartState.carriedOverCount)
+    }
+
+    @Test
+    fun roundProgress_resumeInRoundOne_restoresExactRoundProgress() = runTest {
+        val deck = Deck(id = "deck-rp-resume", subjectId = "sub-1", name = "途中再開", splitSize = 10, autoContinue = true)
+        val cards = (1..10).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+
+        viewModel.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        repeat(2) { viewModel.markRetry() }
+        repeat(4) { viewModel.markDone() }
+        advanceUntilIdle()
+        assertEquals(6, viewModel.uiState.value.roundCompletedCount)
+        assertEquals(10, viewModel.uiState.value.roundTotalCount)
+
+        val resumedVm = StudyViewModel(fakeRepository)
+        resumedVm.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        assertEquals(6, resumedVm.uiState.value.roundCompletedCount)
+        assertEquals(10, resumedVm.uiState.value.roundTotalCount)
+        assertEquals(4, resumedVm.uiState.value.completedCount)
+    }
 }

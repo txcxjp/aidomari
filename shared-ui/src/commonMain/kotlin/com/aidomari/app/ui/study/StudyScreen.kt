@@ -427,9 +427,8 @@ fun StudyContent(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         StudyProgressBar(
-                            completedCount = uiState.completedCount,
-                            totalInPart = uiState.totalInPart,
-                            retryCount = uiState.retryCount,
+                            completedCount = uiState.roundCompletedCount,
+                            totalInPart = uiState.roundTotalCount,
                         )
 
                         Box(
