@@ -362,4 +362,91 @@ class DeckItemCardTest {
         assertTrue("Expected settled height > mid-animation ($midHeight -> $settledHeight)", settledHeight > midHeight)
         composeTestRule.onNodeWithText("Part 40 (274〜280)").assertExists()
     }
+
+    @Test
+    fun deckItemCard_whenCollapsedAndPart1Completed_keepsUnstartedPart2Selectable() {
+        val deck = Deck(id = "deck-next", subjectId = "sub-1", name = "次パート表示テスト")
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 10, count = 10)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 10, endIndex = 20, count = 10)
+        val part2 = DeckPart(partIndex = 2, partNumber = 3, startIndex = 20, endIndex = 30, count = 10)
+        val completedPart0 = StudySession(
+            deckId = "deck-next",
+            partIndex = 0,
+            isCompleted = true,
+            completedPartIndices = setOf(0),
+            lastStudiedAt = 1000L,
+        )
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = completedPart0),
+                DeckPartWithSession(part = part1, session = null),
+                DeckPartWithSession(part = part2, session = null),
+            ),
+            totalCardCount = 30,
+        )
+        var clickedPartIndex: Int? = null
+
+        composeTestRule.setContent {
+            DeckItemCard(
+                item = item,
+                onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+                onManageCardsClick = {},
+                onEditDeck = {},
+                onDeleteDeck = {},
+                isExpanded = false,
+            )
+        }
+
+        composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part2.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed().performClick()
+        assertEquals(1, clickedPartIndex)
+
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-next").performClick()
+        composeTestRule.onNodeWithText(part0.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed()
+        composeTestRule.onNodeWithText(part2.displayName).assertIsDisplayed()
+    }
+
+    @Test
+    fun deckItemCard_whenCollapsedAndAllPartsCompleted_hidesAllParts() {
+        val deck = Deck(id = "deck-all-done", subjectId = "sub-1", name = "全完了テスト")
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 10, count = 10)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 10, endIndex = 20, count = 10)
+        val completed0 = StudySession(
+            deckId = "deck-all-done",
+            partIndex = 0,
+            isCompleted = true,
+            completedPartIndices = setOf(0, 1),
+        )
+        val completed1 = StudySession(
+            deckId = "deck-all-done",
+            partIndex = 1,
+            isCompleted = true,
+            completedPartIndices = setOf(0, 1),
+        )
+        val item = DeckWithPartsUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = completed0),
+                DeckPartWithSession(part = part1, session = completed1),
+            ),
+            totalCardCount = 20,
+        )
+
+        composeTestRule.setContent {
+            DeckItemCard(
+                item = item,
+                onPartClick = { _, _ -> },
+                onManageCardsClick = {},
+                onEditDeck = {},
+                onDeleteDeck = {},
+                isExpanded = false,
+            )
+        }
+
+        composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText(part1.displayName).assertDoesNotExist()
+    }
 }

@@ -260,4 +260,79 @@ class DeckListAccordionTest {
         composeTestRule.onNodeWithText("Part 2 (6〜10)").assertIsDisplayed()
         composeTestRule.onNodeWithText("Part 3 (11〜15)").assertDoesNotExist()
     }
+
+    @Test
+    fun deckListContent_part1CompletedPart2Unstarted_anchorsPart2InMiddleWhenExpandingAndCollapsing() {
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 5, count = 5)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 5, endIndex = 10, count = 5)
+        val part2 = DeckPart(partIndex = 2, partNumber = 3, startIndex = 10, endIndex = 15, count = 5)
+        val completedSession = StudySession(
+            deckId = "deck-next-mid",
+            partIndex = 0,
+            isCompleted = true,
+            completedPartIndices = setOf(0),
+            lastStudiedAt = 5_000L,
+        )
+        val deckNext = DeckWithPartsUiModel(
+            deck = Deck(id = "deck-next-mid", subjectId = "sub-1", name = "Part1完了デッキ"),
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = completedSession),
+                DeckPartWithSession(part = part1, session = null),
+                DeckPartWithSession(part = part2, session = null),
+            ),
+            totalCardCount = 15,
+        )
+
+        composeTestRule.setContent {
+            DeckListContent(
+                subjectName = "英単語",
+                decksWithParts = listOf(deckNext),
+                bookmarkModel = null,
+                pastDayDecks = emptyList(),
+                randomQuestionCount = 10,
+                totalCards = 15,
+                isSubjectArchived = false,
+                isSearchActive = false,
+                searchQuery = "",
+                searchResults = emptyList(),
+                isSearching = false,
+                onBack = {},
+                onSearchQueryChanged = {},
+                onSearchActiveChanged = {},
+                onClearSearch = {},
+                onSearchCardClick = {},
+                onToggleBookmark = {},
+                onPartClick = { _, _ -> },
+                onEditDeck = {},
+                onDeleteDeck = {},
+                onManageCardsClick = {},
+                onAddDeckClick = {},
+                onRandomQuestionsClick = {},
+                onUnarchiveSubject = {},
+                onSpeakText = {},
+            )
+        }
+
+        // Initially collapsed: completed Part 1 & Part 3 are hidden, unstarted Part 2 is visible
+        composeTestRule.onNodeWithText("Part 1 (1〜5)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Part 2 (6〜10)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 3 (11〜15)").assertDoesNotExist()
+
+        // Expand: Part 1, Part 2, Part 3 render in ascending order
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-next-mid").performClick()
+        composeTestRule.onNodeWithText("Part 1 (1〜5)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 2 (6〜10)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 3 (11〜15)").assertIsDisplayed()
+
+        val p1Top = composeTestRule.onNodeWithText("Part 1 (1〜5)").fetchSemanticsNode().positionInRoot.y
+        val p2Top = composeTestRule.onNodeWithText("Part 2 (6〜10)").fetchSemanticsNode().positionInRoot.y
+        val p3Top = composeTestRule.onNodeWithText("Part 3 (11〜15)").fetchSemanticsNode().positionInRoot.y
+        assertTrue(p1Top < p2Top && p2Top < p3Top)
+
+        // Collapse again: Part 2 remains visible
+        composeTestRule.onNodeWithTag("DeckExpandToggle_deck-next-mid").performClick()
+        composeTestRule.onNodeWithText("Part 1 (1〜5)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Part 2 (6〜10)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Part 3 (11〜15)").assertDoesNotExist()
+    }
 }

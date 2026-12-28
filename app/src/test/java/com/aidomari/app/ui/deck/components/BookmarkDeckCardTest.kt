@@ -252,4 +252,41 @@ class BookmarkDeckCardTest {
             .performClick()
         assertTrue(manageCardsClicked)
     }
+
+    @Test
+    fun bookmarkDeckCard_whenCollapsedAndPart1Completed_keepsUnstartedPart2Selectable() {
+        val deck = Deck(id = "bookmark_sub1", subjectId = "sub1", name = "ブックマーク", splitSize = 5)
+        val part0 = DeckPart(partIndex = 0, partNumber = 1, startIndex = 0, endIndex = 5, count = 5)
+        val part1 = DeckPart(partIndex = 1, partNumber = 2, startIndex = 5, endIndex = 10, count = 5)
+        val completed0 = StudySession(
+            deckId = "bookmark_sub1",
+            partIndex = 0,
+            isCompleted = true,
+            completedPartIndices = setOf(0),
+            lastStudiedAt = 1000L,
+        )
+        val model = BookmarkDeckUiModel(
+            deck = deck,
+            parts = listOf(
+                DeckPartWithSession(part = part0, session = completed0),
+                DeckPartWithSession(part = part1, session = null),
+            ),
+            totalCount = 10,
+            activeCount = 10,
+        )
+        var clickedPartIndex: Int? = null
+
+        composeTestRule.setContent {
+            BookmarkDeckCard(
+                model = model,
+                onPartClick = { _, pIdx -> clickedPartIndex = pIdx },
+                isExpanded = false,
+            )
+        }
+
+        composeTestRule.onNodeWithText(part0.displayName).assertDoesNotExist()
+        composeTestRule.onNodeWithText("完了").assertDoesNotExist()
+        composeTestRule.onNodeWithText(part1.displayName).assertIsDisplayed().performClick()
+        assertEquals(1, clickedPartIndex)
+    }
 }
