@@ -11,6 +11,7 @@ import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.domain.model.StudySession
 import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
 
 class StudyViewModel(
     private val repository: WordsRepository,
@@ -54,6 +56,8 @@ class StudyViewModel(
     private var isRetryRound: Boolean = false
     private var carriedOverCardIds: List<String> = emptyList()
     private var loadedKey: Pair<String, Int>? = null
+    private var sessionLogicalDate: LocalDate? = null
+    private var hasClearedCrossDaySession: Boolean = false
 
     fun ensureLoaded(deckId: String, partIndex: Int) {
         if (loadedKey == (deckId to partIndex) && (currentDeck != null || !_uiState.value.isLoading)) {
@@ -72,7 +76,10 @@ class StudyViewModel(
             val isDeckRandomMode = deckId.startsWith("random_deck_")
             val isRandomMode = deckId.startsWith("random_") && !isDeckRandomMode
             val isOnlyLearned = deckId.startsWith("random_deck_learned_") || deckId.startsWith("random_learned_")
-            val isPastDayMode = pastDayInfo != null && clock() >= 0L
+            val isPastDayMode = pastDayInfo != null
+            val initialLogicalDate = if (isPastDayMode) LogicalDayBoundary.logicalDateOf(clock()) else null
+            sessionLogicalDate = initialLogicalDate
+            hasClearedCrossDaySession = false
             val deck = when {
                 isBookmarkMode -> {
                     val subjectId = deckId.removePrefix("bookmark_")
@@ -314,7 +321,10 @@ class StudyViewModel(
             }
             val isStalePastDaySession = isPastDayMode &&
                 rawSavedSession != null &&
-                !PastDayDecksCalculator.isSameLocalDay(rawSavedSession.lastStudiedAt)
+                !PastDayDecksCalculator.isSameLocalDay(
+                    rawSavedSession.lastStudiedAt,
+                    today = initialLogicalDate ?: LogicalDayBoundary.logicalToday(),
+                )
             if (isStalePastDaySession) {
                 sessionMutex.withLock {
                     repository.deleteSession(deckId, sessionDirection)
@@ -633,6 +643,7 @@ class StudyViewModel(
                         roundCompletedCount = roundCompletedCount,
                         queueSize = queueCardIds.size,
                         retryCount = retryCardIds.size,
+                        hasNextPart = if (hasCrossedPastDayBoundary()) false else state.hasNextPart,
                         carriedOverCount = carriedOverCardIds.size,
                     )
                 }
@@ -820,7 +831,9 @@ class StudyViewModel(
         val deck = currentDeck
         val isRandomDeck = deck?.id?.startsWith("random_") == true
         val parts = if (deck != null) calculatePartsForDeck(deck, allCards, isRandomDeck) else emptyList()
-        val updatedHasNextPart = if (deck != null) {
+        val updatedHasNextPart = if (hasCrossedPastDayBoundary()) {
+            false
+        } else if (deck != null) {
             currentPartIndex + 1 < parts.size
         } else {
             _uiState.value.hasNextPart
@@ -875,6 +888,10 @@ class StudyViewModel(
 
     fun restartPart() {
         val deck = currentDeck ?: return
+        if (hasCrossedPastDayBoundary()) {
+            loadDeckAndPart(deck.id, 0)
+            return
+        }
         val isAnyRandomMode = deck.id.startsWith("random_")
         val parts = calculatePartsForDeck(deck, allCards, isAnyRandomMode)
         val currentPart = parts.getOrNull(currentPartIndex) ?: return
@@ -1065,8 +1082,10 @@ class StudyViewModel(
             null
         }
         val remainingRetryTokens = (queueCardIds + retryCardIds).distinct()
+        val crossedDay = hasCrossedPastDayBoundary()
         val shouldCarryOver = deck != null &&
             !isRandomDeck &&
+            !crossedDay &&
             deck.autoContinue &&
             isRetryRound &&
             nextActivePartIndex != null &&
@@ -1131,9 +1150,14 @@ class StudyViewModel(
                         roundCompletedCount = roundCompletedCount,
                         retryCount = 0,
                         isPartCompleted = true,
+                        hasNextPart = if (crossedDay) false else it.hasNextPart,
                         cardSequenceIndex = cardSequenceIndex,
                     )
                 }
+                return
+            }
+            if (crossedDay) {
+                completeCrossDayPastDayWithoutSaving(deck)
                 return
             }
             val session = buildSessionSnapshot(deck, isCompleted = true)
@@ -1152,12 +1176,58 @@ class StudyViewModel(
                     roundCompletedCount = roundCompletedCount,
                     retryCount = retryCardIds.size,
                     carriedOverCount = carriedOverCardIds.size,
+                    hasNextPart = if (crossedDay) false else it.hasNextPart,
                     isPartCompleted = false,
                     cardSequenceIndex = cardSequenceIndex,
                 )
             }
             cardShownAt = clock()
             saveCurrentSession(isCompleted = false)
+        }
+    }
+
+    private fun hasCrossedPastDayBoundary(nowMillis: Long = clock()): Boolean {
+        val startDate = sessionLogicalDate ?: return false
+        return LogicalDayBoundary.logicalDateOf(nowMillis) != startDate
+    }
+
+    private fun scheduleDeleteCrossDaySession(deck: Deck) {
+        if (hasClearedCrossDaySession || !Deck.isPastDayDeck(deck.id)) return
+        hasClearedCrossDaySession = true
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deck.id, deck.studyDirection)
+        viewModelScope.launch {
+            sessionMutex.withLock {
+                repository.deleteSession(deck.id, canonicalDir)
+            }
+        }
+    }
+
+    private fun completeCrossDayPastDayWithoutSaving(deck: Deck) {
+        _uiState.update {
+            it.copy(
+                currentCard = null,
+                nextCard = null,
+                isFlipped = false,
+                queueSize = 0,
+                completedCount = completedCount,
+                roundTotalCount = roundTotalCount,
+                roundCompletedCount = roundCompletedCount,
+                retryCount = 0,
+                isPartCompleted = false,
+                hasNextPart = false,
+                cardSequenceIndex = cardSequenceIndex,
+            )
+        }
+        val needsDelete = !hasClearedCrossDaySession && Deck.isPastDayDeck(deck.id)
+        hasClearedCrossDaySession = true
+        val canonicalDir = StudyDirection.canonicalSessionDirection(deck.id, deck.studyDirection)
+        viewModelScope.launch {
+            if (needsDelete) {
+                sessionMutex.withLock {
+                    repository.deleteSession(deck.id, canonicalDir)
+                }
+            }
+            _uiState.update { it.copy(isPartCompleted = true, hasNextPart = false) }
         }
     }
 
@@ -1211,6 +1281,10 @@ class StudyViewModel(
     private fun saveCurrentSession(isCompleted: Boolean) {
         val deck = currentDeck ?: return
         if (deck.id.startsWith("random_")) return
+        if (hasCrossedPastDayBoundary()) {
+            scheduleDeleteCrossDaySession(deck)
+            return
+        }
 
         val session = buildSessionSnapshot(deck, isCompleted = isCompleted)
         viewModelScope.launch {
