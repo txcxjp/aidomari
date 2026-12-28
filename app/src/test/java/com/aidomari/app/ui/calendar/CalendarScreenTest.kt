@@ -1,8 +1,10 @@
 package com.aidomari.app.ui.calendar
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -90,9 +92,13 @@ class CalendarScreenTest {
         composeTestRule.onNodeWithTag("CalendarDay_$targetDate").performClick()
         composeTestRule.waitForIdle()
 
-        // Details should show stats for Nov 8
+        // Details and monthly summary show study counts without accuracy labels/percentages
         composeTestRule.onNodeWithText("新しく覚えた").assertExists()
         composeTestRule.onNodeWithText("1 単語").assertExists()
+        composeTestRule.onAllNodesWithText("総演習数").assertCountEquals(2)
+        composeTestRule.onNodeWithText("1 問").assertExists()
+        composeTestRule.onAllNodesWithText("正答率", substring = true).assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("%", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -184,6 +190,7 @@ class CalendarScreenTest {
         composeTestRule.onNodeWithText("Tomari").assertIsDisplayed()
         composeTestRule.onNodeWithText("泊地・港").assertIsDisplayed()
         composeTestRule.onNodeWithText("Ainu").assertDoesNotExist()
+        composeTestRule.onAllNodesWithText("問正解", substring = true).assertCountEquals(0)
 
         composeTestRule.onNodeWithTag("CloseDailyWordListButton").performClick()
         composeTestRule.waitForIdle()
