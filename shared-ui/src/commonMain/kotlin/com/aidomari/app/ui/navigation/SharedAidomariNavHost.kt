@@ -1,6 +1,8 @@
 package com.aidomari.app.ui.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -9,7 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
@@ -25,12 +30,14 @@ import com.aidomari.app.core.ai.GeminiApiClient
 import com.aidomari.app.core.ai.GeminiApiClientImpl
 import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.debug.SugorokuSpeedProvider
+import com.aidomari.app.core.navigation.NavigationStateStore
 import com.aidomari.app.core.notice.AppNoticeStore
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.notice.NoticeAction
 import com.aidomari.app.core.tts.TtsSpeaker
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
+import com.aidomari.app.domain.util.LogicalDayBoundary
 import com.aidomari.app.ui.calendar.CalendarScreen
 import com.aidomari.app.ui.calendar.CalendarViewModel
 import com.aidomari.app.ui.card.CardListScreen
@@ -48,6 +55,10 @@ import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.AppColorTheme
 import com.aidomari.app.ui.theme.LocalThemeConfig
 import com.aidomari.app.ui.theme.ThemeConfigStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 private const val TRANSITION_DURATION_MS = 280
 
@@ -73,10 +84,56 @@ fun SharedAidomariNavHost(
     appVersion: String = AidomariVersion.DEFAULT_NAME,
     onSugorokuMapClick: (() -> Unit)? = null,
     lockScreenDialogContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
+    navigationStateStore: NavigationStateStore? = null,
+    todayProvider: () -> LocalDate = { LogicalDayBoundary.logicalToday() },
     extraRoutes: NavGraphBuilder.(NavHostController) -> Unit = {},
 ) {
     val resolvedNoticeStore = remember(noticeStore) { noticeStore ?: FileAppNoticeStore() }
     val unreadNoticesCount by resolvedNoticeStore.unreadCount.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+    val hadInitialDeepLinkAtLaunch = remember(navController) { !initialRoute.isNullOrBlank() }
+    var hasCompletedStartupRestore by remember(navController) {
+        mutableStateOf(navigationStateStore == null || hadInitialDeepLinkAtLaunch)
+    }
+
+    LaunchedEffect(navController, navigationStateStore) {
+        if (navigationStateStore != null && !hadInitialDeepLinkAtLaunch && !hasCompletedStartupRestore) {
+            val routesToRestore = withContext(Dispatchers.IO) {
+                val persisted = navigationStateStore.loadState()
+                sanitizeRestorableBackStack(
+                    persisted = persisted,
+                    repository = repository,
+                    hasSugoroku = onSugorokuMapClick != null,
+                    hasBrowsingDigest = sourceArticleRepository != null,
+                    today = todayProvider(),
+                )
+            }
+            withContext(Dispatchers.Main.immediate) {
+                routesToRestore.drop(1).forEach { route ->
+                    runCatching {
+                        navController.navigate(route) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                hasCompletedStartupRestore = true
+            }
+        }
+    }
+
+    if (navigationStateStore != null && hasCompletedStartupRestore) {
+        LaunchedEffect(navController, navigationStateStore) {
+            navController.currentBackStack.collect { entries ->
+                val concreteRoutes = entries.mapNotNull { resolveConcreteRoute(it) }
+                if (concreteRoutes.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        navigationStateStore.saveBackStack(concreteRoutes)
+                    }
+                    withContext(Dispatchers.Main.immediate) { Unit }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(initialRoute) {
         if (!initialRoute.isNullOrBlank()) {
@@ -100,28 +157,44 @@ fun SharedAidomariNavHost(
         startDestination = AidomariRoutes.SUBJECTS,
         modifier = modifier,
         enterTransition = {
-            slideIntoContainer(
-                towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-            ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+            if (!hasCompletedStartupRestore) {
+                EnterTransition.None
+            } else {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+            }
         },
         exitTransition = {
-            slideOutOfContainer(
-                towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-            ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+            if (!hasCompletedStartupRestore) {
+                ExitTransition.None
+            } else {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+            }
         },
         popEnterTransition = {
-            slideIntoContainer(
-                towards = AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-            ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+            if (!hasCompletedStartupRestore) {
+                EnterTransition.None
+            } else {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                ) + fadeIn(animationSpec = tween(TRANSITION_DURATION_MS))
+            }
         },
         popExitTransition = {
-            slideOutOfContainer(
-                towards = AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-            ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+            if (!hasCompletedStartupRestore) {
+                ExitTransition.None
+            } else {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                ) + fadeOut(animationSpec = tween(TRANSITION_DURATION_MS))
+            }
         },
     ) {
         composable(AidomariRoutes.SUBJECTS) { backStackEntry ->
@@ -260,6 +333,9 @@ fun SharedAidomariNavHost(
             }
 
             AidomariTheme(themeConfig = effectiveConfig) {
+                val initialExpandedDeckId = remember(subjectId, navigationStateStore) {
+                    navigationStateStore?.getExpandedDeckId(subjectId)
+                }
                 DeckListScreen(
                     subjectName = subject?.name?.ifBlank { decodedSubjectName } ?: decodedSubjectName,
                     viewModel = deckViewModel,
@@ -275,6 +351,14 @@ fun SharedAidomariNavHost(
                     onManageCardsClick = { deckId ->
                         navController.navigate(AidomariRoutes.deckCards(deckId)) {
                             launchSingleTop = true
+                        }
+                    },
+                    initialExpandedDeckId = initialExpandedDeckId,
+                    onExpandedDeckChanged = { nextExpandedDeckId ->
+                        if (navigationStateStore != null) {
+                            coroutineScope.launch(Dispatchers.IO) {
+                                navigationStateStore.setExpandedDeckId(subjectId, nextExpandedDeckId)
+                            }
                         }
                     },
                 )

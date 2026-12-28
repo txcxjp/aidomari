@@ -16,6 +16,7 @@ import com.aidomari.app.core.ai.CardGenerationDraftStore
 import com.aidomari.app.core.ai.GeminiPreferences
 import com.aidomari.app.core.debug.SugorokuDebugPreferences
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
+import com.aidomari.app.core.navigation.NavigationStateStore
 import com.aidomari.app.core.tts.TtsManager
 import com.aidomari.app.domain.repository.SourceArticleRepository
 import com.aidomari.app.domain.repository.WordsRepository
@@ -35,6 +36,7 @@ fun AidomariNavHost(
     sugorokuDebugPreferences: SugorokuDebugPreferences? = null,
     sourceArticleRepository: SourceArticleRepository? = null,
     draftStore: CardGenerationDraftStore? = null,
+    navigationStateStore: NavigationStateStore? = null,
     initialRoute: String? = null,
     onInitialRouteHandled: () -> Unit = {},
 ) {
@@ -55,6 +57,7 @@ fun AidomariNavHost(
         browsingDigestViewModel = app?.browsingDigestViewModel,
         noticeStore = app?.noticeStore,
         draftStore = draftStore ?: app?.cardGenerationDraftStore,
+        navigationStateStore = navigationStateStore ?: app?.navigationStateStore,
         initialRoute = initialRoute,
         onInitialRouteHandled = onInitialRouteHandled,
         appVersion = BuildConfig.VERSION_NAME,

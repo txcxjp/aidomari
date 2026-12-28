@@ -11,6 +11,8 @@ import com.aidomari.app.core.database.SourceArticleRepositoryImpl
 import com.aidomari.app.core.database.WordsRepositoryImpl
 import com.aidomari.app.core.debug.SugorokuDebugPreferences
 import com.aidomari.app.core.lockscreen.LockScreenPreferences
+import com.aidomari.app.core.navigation.FileNavigationStateStore
+import com.aidomari.app.core.navigation.NavigationStateStore
 import com.aidomari.app.core.notice.AppNoticeStore
 import com.aidomari.app.core.notice.FileAppNoticeStore
 import com.aidomari.app.core.server.LocalIngestServerManager
@@ -63,6 +65,10 @@ class AidomariApp : Application() {
 
     val cardGenerationDraftStore: CardGenerationDraftStore by lazy {
         FileCardGenerationDraftStore(storageFile = File(filesDir, "aidomari_generation_draft.json"))
+    }
+
+    val navigationStateStore: NavigationStateStore by lazy {
+        FileNavigationStateStore(storageFile = File(filesDir, "aidomari_navigation_state.json"))
     }
 
     val browsingDigestViewModel: BrowsingDigestViewModel by lazy {

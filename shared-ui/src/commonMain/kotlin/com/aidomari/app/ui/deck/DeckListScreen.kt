@@ -80,6 +80,8 @@ fun DeckListScreen(
     modifier: Modifier = Modifier,
     onSpeakText: (String) -> Unit = {},
     onManageCardsClick: (deckId: String) -> Unit = {},
+    initialExpandedDeckId: String? = null,
+    onExpandedDeckChanged: (String?) -> Unit = {},
 ) {
     val decksWithParts by viewModel.decksWithParts.collectAsState()
     val bookmarkModel by viewModel.bookmarkDeckUiModel.collectAsState()
@@ -187,6 +189,8 @@ fun DeckListScreen(
             }
         },
         onSpeakText = onSpeakText,
+        initialExpandedDeckId = initialExpandedDeckId,
+        onExpandedDeckChanged = onExpandedDeckChanged,
         modifier = modifier,
         snackbarHostState = snackbarHostState,
     )
@@ -339,6 +343,8 @@ fun DeckListContent(
     onDeckRandomStudyClick: ((DeckWithPartsUiModel) -> Unit)? = null,
     onBookmarkRandomStudyClick: ((BookmarkDeckUiModel) -> Unit)? = null,
     onUnsnoozeCard: ((Card) -> Unit)? = null,
+    initialExpandedDeckId: String? = null,
+    onExpandedDeckChanged: (String?) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -453,10 +459,14 @@ fun DeckListContent(
                     )
                 }
             } else {
-                var expandedDeckId by rememberSaveable { mutableStateOf<String?>(null) }
-                val toggleDeckExpanded = remember {
+                var expandedDeckId by rememberSaveable(initialExpandedDeckId) {
+                    mutableStateOf(initialExpandedDeckId)
+                }
+                val toggleDeckExpanded = remember(onExpandedDeckChanged) {
                     { targetDeckId: String ->
-                        expandedDeckId = if (expandedDeckId == targetDeckId) null else targetDeckId
+                        val next = if (expandedDeckId == targetDeckId) null else targetDeckId
+                        expandedDeckId = next
+                        onExpandedDeckChanged(next)
                     }
                 }
                 LazyColumn(
