@@ -22,14 +22,19 @@ import androidx.compose.ui.unit.dp
 private val ResumeBadgeShape = RoundedCornerShape(6.dp)
 
 /**
- * Shared resume pill badge ("▶ 再開 (done/total)") matching deck part rows.
+ * Shared start/resume pill badge ("▶ 開始" or "▶ 再開 (done/total)") matching deck part rows.
  */
 @Composable
 fun DeckResumeBadge(
-    completedCount: Int,
-    totalCount: Int,
+    completedCount: Int? = null,
+    totalCount: Int? = null,
     modifier: Modifier = Modifier,
 ) {
+    val label = if (completedCount != null && totalCount != null) {
+        "再開 ($completedCount/$totalCount)"
+    } else {
+        "開始"
+    }
     Row(
         modifier = modifier
             .clip(ResumeBadgeShape)
@@ -45,7 +50,7 @@ fun DeckResumeBadge(
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = "再開 ($completedCount/$totalCount)",
+            text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             fontWeight = FontWeight.Bold,

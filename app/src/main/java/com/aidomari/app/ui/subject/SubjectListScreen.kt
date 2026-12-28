@@ -1,11 +1,15 @@
 package com.aidomari.app.ui.subject
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aidomari.app.AidomariApp
 import com.aidomari.app.BuildConfig
 import com.aidomari.app.core.ai.GeminiConfigStore
@@ -20,6 +24,7 @@ fun SubjectListScreen(
     viewModel: SubjectViewModel,
     onSubjectClick: (subjectId: String, subjectName: String) -> Unit,
     modifier: Modifier = Modifier,
+    onSubjectResumeClick: (subjectId: String, subjectName: String, target: SubjectResumeTarget) -> Unit = { _, _, _ -> },
     onCalendarClick: () -> Unit = {},
     onSugorokuMapClick: () -> Unit = {},
     onBrowsingDigestClick: () -> Unit = {},
@@ -33,6 +38,19 @@ fun SubjectListScreen(
     val resolvedThemeStore = themePreferences ?: remember(app) { app?.themePreferences ?: ThemePreferences(context) }
     val resolvedGeminiStore = geminiPreferences ?: remember(app) { app?.geminiPreferences ?: GeminiPreferences(context) }
     val unreadNoticesCount = app?.noticeStore?.unreadCount?.collectAsState()?.value ?: 0
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshResumeTargets()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     SharedSubjectListScreen(
         viewModel = viewModel,
@@ -40,6 +58,7 @@ fun SubjectListScreen(
         themeConfigStore = resolvedThemeStore,
         geminiConfigStore = resolvedGeminiStore,
         modifier = modifier,
+        onSubjectResumeClick = onSubjectResumeClick,
         onCalendarClick = onCalendarClick,
         onSugorokuMapClick = onSugorokuMapClick,
         onBrowsingDigestClick = onBrowsingDigestClick,

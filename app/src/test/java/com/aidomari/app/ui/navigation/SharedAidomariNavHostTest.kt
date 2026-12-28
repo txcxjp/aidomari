@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,13 +37,13 @@ import com.aidomari.app.core.tts.TtsManager
 import com.aidomari.app.core.tts.TtsSpeaker
 import com.aidomari.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,11 +56,20 @@ import java.time.ZonedDateTime
 @Config(sdk = [34])
 class SharedAidomariNavHostTest {
 
-    @get:Rule
-    val composeTestRule = createComposeRule()
+    @get:Rule(order = 0)
+    val dbCleanupRule = object : ExternalResource() {
+        override fun after() {
+            if (::db.isInitialized) {
+                db.close()
+            }
+        }
+    }
 
-    @get:Rule
+    @get:Rule(order = 0)
     val temporaryFolder = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val composeTestRule = createComposeRule()
 
     private lateinit var context: Context
     private lateinit var db: AidomariDatabase
@@ -80,11 +90,6 @@ class SharedAidomariNavHostTest {
         ttsManager = TtsManager(context = null, initTts = false)
         themePreferences = ThemePreferences(context)
         geminiPreferences = GeminiPreferences(context)
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
     }
 
     @Test
@@ -503,5 +508,70 @@ class SharedAidomariNavHostTest {
             composeTestRule.onAllNodesWithText("古代").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(AidomariRoutes.DECKS_PATTERN, navController.currentDestination?.route)
+    }
+
+    @Test
+    fun navHost_subjectResumeButton_opensStudyDirectly_andBackReturnsToSubjectDeckList() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-res", name = "古文"))
+        dao.insertDeck(DeckEntity(id = "deck-res", subjectId = "sub-res", name = "重要古語", splitSize = 1))
+        dao.insertCards(
+            listOf(
+                CardEntity(id = "cr1", deckId = "deck-res", term = "あはれなり", description = "しみじみと趣深い"),
+                CardEntity(id = "cr2", deckId = "deck-res", term = "をかし", description = "趣がある"),
+            ),
+        )
+        repository.saveSession(
+            com.aidomari.app.domain.model.StudySession(
+                deckId = "deck-res",
+                partIndex = 1,
+                currentCardIndex = 0,
+                queueCardIds = listOf("cr2"),
+                retryCardIds = emptyList(),
+                isCompleted = false,
+                lastStudiedAt = 5_000L,
+                completedPartIndices = setOf(0),
+                studyDirection = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION,
+            ),
+        )
+
+        lateinit var navController: NavHostController
+        composeTestRule.setContent {
+            navController = rememberNavController()
+            SharedAidomariNavHost(
+                repository = repository,
+                ttsSpeaker = ttsManager,
+                themeConfigStore = themePreferences,
+                geminiConfigStore = geminiPreferences,
+                navController = navController,
+            )
+        }
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithTag("SubjectResumeButton_sub-res").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("重要古語").assertIsDisplayed()
+        composeTestRule.onNodeWithText("再開 (0/1)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("進捗率: 0%").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SubjectResumeButton_sub-res").performClick()
+
+        // Opens directly into StudyScreen at the resumable Part 2 ("をかし")
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("をかし").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Back from Study returns to the Subject's DeckList ("重要古語"), not Subjects directly
+        composeTestRule.runOnUiThread { navController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("重要古語").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.DECKS_PATTERN, navController.currentDestination?.route)
+
+        // Back once more returns to Subjects
+        composeTestRule.runOnUiThread { navController.popBackStack() }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("古文").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.SUBJECTS, navController.currentDestination?.route)
     }
 }

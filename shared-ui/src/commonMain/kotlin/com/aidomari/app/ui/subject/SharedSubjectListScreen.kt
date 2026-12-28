@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aidomari.app.AidomariVersion
@@ -81,6 +83,8 @@ import com.aidomari.app.core.ai.GeminiConfigStore
 import com.aidomari.app.core.importer.ImportSummary
 import com.aidomari.app.core.importer.WordsDataImporter
 import com.aidomari.app.domain.model.Subject
+import com.aidomari.app.ui.components.MasteryProgressSection
+import com.aidomari.app.ui.deck.components.DeckResumeBadge
 import com.aidomari.app.ui.platform.PlatformBackHandler
 import com.aidomari.app.ui.platform.rememberPlatformJsonFileHandler
 import com.aidomari.app.ui.preview.PreviewSampleData
@@ -101,6 +105,7 @@ fun SharedSubjectListScreen(
     themeConfigStore: ThemeConfigStore,
     geminiConfigStore: GeminiConfigStore,
     modifier: Modifier = Modifier,
+    onSubjectResumeClick: (subjectId: String, subjectName: String, target: SubjectResumeTarget) -> Unit = { _, _, _ -> },
     onCalendarClick: () -> Unit = {},
     onSugorokuMapClick: (() -> Unit)? = null,
     onBrowsingDigestClick: () -> Unit = {},
@@ -113,8 +118,14 @@ fun SharedSubjectListScreen(
     val subjects by viewModel.subjects.collectAsState()
     val archivedSubjects by viewModel.archivedSubjects.collectAsState()
     val pendingArticlesCount by viewModel.pendingArticlesCount.collectAsState()
+    val resumeTargets by viewModel.resumeTargets.collectAsState()
+    val subjectProgresses by viewModel.subjectProgresses.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshResumeTargets()
+    }
 
     var isArchivedView by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -176,6 +187,9 @@ fun SharedSubjectListScreen(
         archivedSubjects = archivedSubjects,
         isArchivedView = isArchivedView,
         onSubjectClick = onSubjectClick,
+        resumeTargets = resumeTargets,
+        subjectProgresses = subjectProgresses,
+        onSubjectResumeClick = onSubjectResumeClick,
         onBackFromArchived = { isArchivedView = false },
         onSwitchToArchived = { isArchivedView = true },
         onAddSubjectClick = { showAddDialog = true },
@@ -609,6 +623,9 @@ fun SubjectListContent(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onFilePickerClick: (() -> Unit)? = null,
+    resumeTargets: Map<String, SubjectResumeTarget> = emptyMap(),
+    subjectProgresses: Map<String, SubjectProgressUiModel> = emptyMap(),
+    onSubjectResumeClick: (subjectId: String, subjectName: String, target: SubjectResumeTarget) -> Unit = { _, _, _ -> },
     onEditSubject: (Subject) -> Unit = {},
     onLockScreenClick: (() -> Unit)? = null,
     onAiSettingsClick: () -> Unit = {},
@@ -947,66 +964,59 @@ fun SubjectListContent(
                                         }
                                     }
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box {
                                         var showMenu by remember { mutableStateOf(false) }
-                                        Box {
-                                            IconButton(
-                                                onClick = { showMenu = true },
-                                                modifier = Modifier
-                                                    .testTag("ArchivedSubjectMoreOptionsButton_${subject.id}")
-                                                    .semantics { contentDescription = "Archived Subject More Options" },
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.MoreVert,
-                                                    contentDescription = "Archived Subject More Options",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            DropdownMenu(
-                                                expanded = showMenu,
-                                                onDismissRequest = { showMenu = false },
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("元に戻す") },
-                                                    modifier = Modifier.testTag("UnarchiveMenuItem_${subject.id}"),
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Unarchive,
-                                                            contentDescription = null,
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenu = false
-                                                        onUnarchiveSubject(subject)
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = "教科を完全に削除",
-                                                            color = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("DeleteSubjectMenuItem_${subject.id}"),
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Delete,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenu = false
-                                                        onDeleteSubject(subject)
-                                                    },
-                                                )
-                                            }
+                                        IconButton(
+                                            onClick = { showMenu = true },
+                                            modifier = Modifier
+                                                .testTag("ArchivedSubjectMoreOptionsButton_${subject.id}")
+                                                .semantics { contentDescription = "Archived Subject More Options" },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = "Archived Subject More Options",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        DropdownMenu(
+                                            expanded = showMenu,
+                                            onDismissRequest = { showMenu = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("元に戻す") },
+                                                modifier = Modifier.testTag("UnarchiveMenuItem_${subject.id}"),
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Unarchive,
+                                                        contentDescription = null,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    onUnarchiveSubject(subject)
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "教科を完全に削除",
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("DeleteSubjectMenuItem_${subject.id}"),
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    onDeleteSubject(subject)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1196,6 +1206,8 @@ fun SubjectListContent(
                                 }
                             }
                             val accentColor = subjectTheme?.previewColor ?: MaterialTheme.colorScheme.primary
+                            val resumeTarget = resumeTargets[subject.id]
+                            val subjectProgress = subjectProgresses[subject.id]
 
                             Card(
                                 modifier = Modifier
@@ -1206,46 +1218,48 @@ fun SubjectListContent(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 ),
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(accentColor.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center,
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Book,
-                                                contentDescription = null,
-                                                tint = accentColor,
-                                                modifier = Modifier.size(24.dp),
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(accentColor.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Book,
+                                                    contentDescription = null,
+                                                    tint = accentColor,
+                                                    modifier = Modifier.size(24.dp),
+                                                )
+                                            }
+
+                                            Spacer(modifier = Modifier.width(14.dp))
+
+                                            Text(
+                                                text = subject.name,
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 20.sp,
+                                                ),
                                             )
                                         }
 
-                                        Spacer(modifier = Modifier.width(14.dp))
-
-                                        Text(
-                                            text = subject.name,
-                                            style = MaterialTheme.typography.titleLarge.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 20.sp,
-                                            ),
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        var showMenu by remember { mutableStateOf(false) }
                                         Box {
+                                            var showMenu by remember { mutableStateOf(false) }
                                             IconButton(
                                                 onClick = { showMenu = true },
                                                 modifier = Modifier
@@ -1291,11 +1305,58 @@ fun SubjectListContent(
                                                 )
                                             }
                                         }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    }
+
+                                    if (subjectProgress != null && subjectProgress.activeCardCount > 0) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        MasteryProgressSection(
+                                            masteryRate = subjectProgress.masteryRate,
+                                            learnedCount = subjectProgress.activeLearnedCardCount,
+                                            totalCount = subjectProgress.activeCardCount,
+                                            isAllCompleted = subjectProgress.isAllCompleted,
+                                            trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f),
+                                            modifier = Modifier.testTag("SubjectProgress_${subject.id}"),
                                         )
+                                    }
+
+                                    if (resumeTarget != null) {
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .clickable { onSubjectResumeClick(subject.id, subject.name, resumeTarget) }
+                                                .testTag("SubjectResumeButton_${subject.id}")
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 12.dp),
+                                            ) {
+                                                Text(
+                                                    text = resumeTarget.deckName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "Part ${resumeTarget.partIndex + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            DeckResumeBadge(
+                                                completedCount = resumeTarget.completedCount,
+                                                totalCount = resumeTarget.totalCount,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1311,11 +1372,32 @@ fun SubjectListContent(
 @Composable
 private fun SubjectListContentPreview() {
     AidomariTheme {
+        val sampleSubjects = PreviewSampleData.sampleSubjects
         SubjectListContent(
-            subjects = PreviewSampleData.sampleSubjects,
+            subjects = sampleSubjects,
             archivedSubjects = emptyList(),
             isArchivedView = false,
             onSubjectClick = { _, _ -> },
+            resumeTargets = sampleSubjects.firstOrNull()?.let { first ->
+                mapOf(
+                    first.id to SubjectResumeTarget(
+                        deckId = "deck-preview",
+                        partIndex = 1,
+                        deckName = "基礎単語",
+                        completedCount = 3,
+                        totalCount = 10,
+                    ),
+                )
+            }.orEmpty(),
+            subjectProgresses = sampleSubjects.firstOrNull()?.let { first ->
+                mapOf(
+                    first.id to SubjectProgressUiModel(
+                        activeCardCount = 100,
+                        activeLearnedCardCount = 42,
+                        totalCardCount = 100,
+                    ),
+                )
+            }.orEmpty(),
             onBackFromArchived = {},
             onSwitchToArchived = {},
             onAddSubjectClick = {},

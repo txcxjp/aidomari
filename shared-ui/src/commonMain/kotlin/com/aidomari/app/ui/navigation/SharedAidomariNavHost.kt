@@ -215,6 +215,14 @@ fun SharedAidomariNavHost(
                         launchSingleTop = true
                     }
                 },
+                onSubjectResumeClick = { subjectId, subjectName, target ->
+                    navController.navigate(AidomariRoutes.decks(subjectId, subjectName)) {
+                        launchSingleTop = true
+                    }
+                    navController.navigate(AidomariRoutes.study(target.deckId, target.partIndex)) {
+                        launchSingleTop = true
+                    }
+                },
                 themeConfigStore = themeConfigStore,
                 geminiConfigStore = geminiConfigStore,
                 onCalendarClick = {

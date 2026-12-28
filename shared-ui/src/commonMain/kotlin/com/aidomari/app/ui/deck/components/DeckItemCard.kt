@@ -21,12 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aidomari.app.ui.components.AidomariLinearProgressIndicator
+import com.aidomari.app.ui.components.MasteryProgressSection
 import com.aidomari.app.ui.deck.DeckWithPartsUiModel
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -122,39 +121,13 @@ fun DeckItemCard(
 
             if (item.activeCardCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "進捗率: ${(item.masteryRate * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (item.isAllCompleted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "${item.activeLearnedCardCount} / ${item.activeCardCount} 単語",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AidomariLinearProgressIndicator(
-                        progress = { item.masteryRate },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = if (item.isAllCompleted) Color(0xFF2E7D32) else MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                }
+                MasteryProgressSection(
+                    masteryRate = item.masteryRate,
+                    learnedCount = item.activeLearnedCardCount,
+                    totalCount = item.activeCardCount,
+                    isAllCompleted = item.isAllCompleted,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
             }
 
             DeckPartsSection(
