@@ -53,8 +53,8 @@ fun AddDeckDialog(
     ) -> Unit,
 ) {
     var deckName by remember { mutableStateOf("") }
-    var splitSizeText by remember { mutableStateOf("50") }
-    var autoContinue by remember { mutableStateOf(false) }
+    var splitSizeText by remember { mutableStateOf(Deck.DEFAULT_SPLIT_SIZE.toString()) }
+    var autoContinue by remember { mutableStateOf(Deck.DEFAULT_AUTO_CONTINUE) }
     var shuffleMode by remember { mutableStateOf(false) }
     var studyDirection by remember { mutableStateOf(StudyDirection.TERM_TO_DESCRIPTION) }
     var autoSpeak by remember { mutableStateOf(false) }
@@ -79,7 +79,7 @@ fun AddDeckDialog(
                 OutlinedTextField(
                     value = splitSizeText,
                     onValueChange = { splitSizeText = it },
-                    label = { Text(text = "分割枚数（デフォルト: 50枚）") },
+                    label = { Text(text = "分割枚数（デフォルト: ${Deck.DEFAULT_SPLIT_SIZE}枚）") },
                     isError = !isSplitSizeValid,
                     supportingText = if (!isSplitSizeValid) {
                         { Text(text = "${MIN_DECK_SPLIT_SIZE}枚以上を指定してください") }

@@ -364,6 +364,8 @@ class WordsDataImporterTest {
         val addedDeck = fakeRepository.decks.find { it.name == "追加デッキ" }!!
         assertEquals(existingSubject.id, addedDeck.subjectId)
         assertEquals(1, addedDeck.sortOrder)
+        assertEquals(10, addedDeck.splitSize)
+        assertTrue(addedDeck.autoContinue)
     }
 
     @Test
@@ -399,6 +401,8 @@ class WordsDataImporterTest {
         assertEquals("新規教科", fakeRepository.subjects.last().name)
         assertEquals("auto", fakeRepository.subjects.last().ttsLanguage)
         assertEquals("新規デッキ", fakeRepository.decks.last().name)
+        assertEquals(10, fakeRepository.decks.last().splitSize)
+        assertTrue(fakeRepository.decks.last().autoContinue)
         val v1Card = fakeRepository.cards.last()
         assertEquals("", v1Card.userQuestion)
         assertEquals("", v1Card.userSupplement)

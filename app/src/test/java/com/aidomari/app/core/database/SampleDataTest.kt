@@ -66,7 +66,8 @@ class SampleDataTest {
 
         val deck = decks.first()
         assertEquals(SampleData.SAMPLE_DECK_NAME, deck.name)
-        assertEquals(50, deck.splitSize)
+        assertEquals(10, deck.splitSize)
+        assertTrue(deck.autoContinue)
         assertEquals(1.0f, deck.speechRate)
 
         // Query cards for deck

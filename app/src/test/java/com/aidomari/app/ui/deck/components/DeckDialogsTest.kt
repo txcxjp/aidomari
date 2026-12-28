@@ -30,13 +30,15 @@ class DeckDialogsTest {
     fun addDeckDialog_createsDeck_onConfirm() {
         var createdName: String? = null
         var createdSplitSize: Int? = null
+        var createdAutoContinue: Boolean? = null
 
         composeTestRule.setContent {
             AddDeckDialog(
                 onDismissRequest = {},
-                onConfirm = { name, splitSize, _, _, _, _, _ ->
+                onConfirm = { name, splitSize, autoContinue, _, _, _, _ ->
                     createdName = name
                     createdSplitSize = splitSize
+                    createdAutoContinue = autoContinue
                 },
             )
         }
@@ -46,7 +48,8 @@ class DeckDialogsTest {
         composeTestRule.onNodeWithText("作成").performClick()
 
         assertEquals("TOEIC頻出", createdName)
-        assertEquals(50, createdSplitSize)
+        assertEquals(10, createdSplitSize)
+        assertEquals(true, createdAutoContinue)
     }
 
     @Test
@@ -173,7 +176,7 @@ class DeckDialogsTest {
         }
 
         composeTestRule.onNodeWithText("デッキ名").performTextInput("制約テスト")
-        composeTestRule.onNodeWithText("50").performTextReplacement("4")
+        composeTestRule.onNodeWithText("10").performTextReplacement("4")
         composeTestRule.onNodeWithText("5枚以上を指定してください").assertIsDisplayed()
         composeTestRule.onNodeWithText("作成").assertIsNotEnabled()
 

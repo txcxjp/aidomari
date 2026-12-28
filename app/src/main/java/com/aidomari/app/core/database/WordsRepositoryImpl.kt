@@ -80,8 +80,8 @@ class WordsRepositoryImpl(
             id = id,
             subjectId = subjectId,
             name = "ブックマーク",
-            splitSize = 50,
-            autoContinue = true,
+            splitSize = Deck.DEFAULT_SPLIT_SIZE,
+            autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
             shuffleMode = false,
         )
         dao.insertDeck(newDeck.toEntity())
@@ -119,8 +119,8 @@ class WordsRepositoryImpl(
             id = id,
             subjectId = subjectId,
             name = type.title,
-            splitSize = 50,
-            autoContinue = true,
+            splitSize = Deck.DEFAULT_SPLIT_SIZE,
+            autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
             shuffleMode = false,
         )
         dao.insertDeck(newDeck.toEntity())

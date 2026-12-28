@@ -1103,8 +1103,8 @@ class BrowsingDigestViewModel(
                         id = deckId,
                         subjectId = targetSubjectId,
                         name = deckName,
-                        splitSize = 50,
-                        autoContinue = true,
+                        splitSize = Deck.DEFAULT_SPLIT_SIZE,
+                        autoContinue = Deck.DEFAULT_AUTO_CONTINUE,
                         studyDirection = state.selectedStudyDirection,
                     )
                     wordsRepository.saveDeck(deck)

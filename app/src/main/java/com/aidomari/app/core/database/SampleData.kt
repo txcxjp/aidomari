@@ -29,7 +29,7 @@ object SampleData {
             INSERT INTO decks (id, subject_id, name, split_size, auto_continue, shuffle_mode, reverse_mode, auto_speak, speech_rate, sort_order, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
-            arrayOf(deckId, subjectId, SAMPLE_DECK_NAME, 50, 0, 0, 0, 0, 1.0f, 0, now),
+            arrayOf(deckId, subjectId, SAMPLE_DECK_NAME, 10, 1, 0, 0, 0, 1.0f, 0, now),
         )
 
         sampleCards.forEachIndexed { index, card ->

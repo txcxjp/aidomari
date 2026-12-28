@@ -88,6 +88,16 @@ class DeckViewModelTest {
     }
 
     @Test
+    fun createDeck_usesDefaultSplit10AndAutoContinueTrue() = runTest {
+        viewModel.createDeck(name = "デフォルト設定")
+        advanceUntilIdle()
+
+        val deck = fakeRepository.decksList.find { it.name == "デフォルト設定" }!!
+        assertEquals(10, deck.splitSize)
+        assertTrue(deck.autoContinue)
+    }
+
+    @Test
     fun toggleAutoSpeak_invertsAutoSpeakAndSaves() = runTest {
         val deck = Deck(id = "d-tts", subjectId = "sub-1", name = "TTS Test", autoSpeak = false)
         fakeRepository.decksList.add(deck)
@@ -1185,7 +1195,8 @@ class DeckViewModelTest {
 
         val initialBm = viewModel.bookmarkDeckUiModel.value!!
         assertEquals(1, initialBm.parts.size)
-        assertEquals(50, initialBm.deck.splitSize)
+        assertEquals(10, initialBm.deck.splitSize)
+        assertTrue(initialBm.deck.autoContinue)
 
         viewModel.updateDeck(
             initialBm.deck.copy(
@@ -1245,7 +1256,7 @@ class DeckViewModelTest {
                 id = id,
                 subjectId = subjectId,
                 name = "苦手単語（ブックマーク）",
-                splitSize = 50,
+                splitSize = Deck.DEFAULT_SPLIT_SIZE,
             )
             decksList.add(newDeck)
             return newDeck
@@ -1258,7 +1269,7 @@ class DeckViewModelTest {
                 id = id,
                 subjectId = subjectId,
                 name = type.title,
-                splitSize = 50,
+                splitSize = Deck.DEFAULT_SPLIT_SIZE,
             )
             decksList.add(newDeck)
             return newDeck
