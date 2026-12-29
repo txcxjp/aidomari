@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,15 +48,19 @@ import com.aidomari.app.ui.deck.DeckViewModel
 import com.aidomari.app.ui.digest.BrowsingDigestScreen
 import com.aidomari.app.ui.digest.BrowsingDigestViewModel
 import com.aidomari.app.ui.notice.NoticeListScreen
+import com.aidomari.app.ui.study.BookmarkStudySnapshotStore
 import com.aidomari.app.ui.study.StudyScreen
 import com.aidomari.app.ui.study.StudyViewModel
+import com.aidomari.app.ui.study.reconcileBookmarkSessionOnExit
 import com.aidomari.app.ui.subject.SharedSubjectListScreen
 import com.aidomari.app.ui.subject.SubjectViewModel
 import com.aidomari.app.ui.theme.AidomariTheme
 import com.aidomari.app.ui.theme.AppColorTheme
 import com.aidomari.app.ui.theme.LocalThemeConfig
 import com.aidomari.app.ui.theme.ThemeConfigStore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -91,6 +96,34 @@ fun SharedAidomariNavHost(
     val resolvedNoticeStore = remember(noticeStore) { noticeStore ?: FileAppNoticeStore() }
     val unreadNoticesCount by resolvedNoticeStore.unreadCount.collectAsState()
     val coroutineScope = rememberCoroutineScope()
+    val bookmarkSnapshotStore = remember { BookmarkStudySnapshotStore() }
+    val currentNavBackStackEntry by navController.currentBackStackEntryFlow.collectAsState(initial = null)
+    LaunchedEffect(currentNavBackStackEntry) {
+        // Re-read currentBackStackEntry inside LaunchedEffect so transient states during
+        // `popUpTo(STUDY_PATTERN) { inclusive = true }` part transitions stay ignored.
+        val settledEntry = navController.currentBackStackEntry
+        val settledStudyDeckId = if (settledEntry?.destination?.route == AidomariRoutes.STUDY_PATTERN) {
+            settledEntry.arguments?.getString("deckId")?.let(AidomariRoutes::decodeSegment)
+        } else {
+            null
+        }
+        val releasedSnapshots = bookmarkSnapshotStore.releaseAllExcept(settledStudyDeckId)
+        releasedSnapshots.forEach { released ->
+            lateinit var reconcileJob: Job
+            reconcileJob = coroutineScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                bookmarkSnapshotStore.awaitPendingWritesAndReconcile(released.deckId) {
+                    reconcileBookmarkSessionOnExit(repository, released)
+                }
+            }
+            bookmarkSnapshotStore.trackReconcile(released.deckId, reconcileJob)
+            reconcileJob.start()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            bookmarkSnapshotStore.clear()
+        }
+    }
     val hadInitialDeepLinkAtLaunch = remember(navController) { !initialRoute.isNullOrBlank() }
     var hasCompletedStartupRestore by remember(navController) {
         mutableStateOf(navigationStateStore == null || hadInitialDeepLinkAtLaunch)
@@ -415,7 +448,11 @@ fun SharedAidomariNavHost(
                 viewModelStoreOwner = backStackEntry,
                 key = "study_${deckId}_$partIndex",
             ) {
-                StudyViewModel(repository, sugorokuSpeedProvider)
+                StudyViewModel(
+                    repository = repository,
+                    sugorokuDebugPreferences = sugorokuSpeedProvider,
+                    bookmarkSnapshotStore = bookmarkSnapshotStore,
+                )
             }
             val state by studyViewModel.uiState.collectAsState()
             val currentConfig = LocalThemeConfig.current

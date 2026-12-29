@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -573,5 +576,122 @@ class SharedAidomariNavHostTest {
             composeTestRule.onAllNodesWithText("古文").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(AidomariRoutes.SUBJECTS, navController.currentDestination?.route)
+    }
+
+    @Test
+    fun navHost_bookmarkStudy_unbookmarkInPart1_autoContinuesToPart2_andDeletesSnapshotOnBackToMenu() = runBlocking {
+        val dao = db.aidomariDao()
+        dao.insertSubject(SubjectEntity(id = "sub-bm", name = "日本史"))
+        dao.insertDeck(DeckEntity(id = "deck-bm", subjectId = "sub-bm", name = "古代史", splitSize = 10))
+        dao.insertDeck(
+            DeckEntity(
+                id = "bookmark_sub-bm",
+                subjectId = "sub-bm",
+                name = "ブックマーク",
+                splitSize = 1,
+                autoContinue = true,
+            ),
+        )
+        dao.insertCards(
+            listOf(
+                CardEntity(
+                    id = "bm1",
+                    deckId = "deck-bm",
+                    term = "卑弥呼",
+                    description = "邪馬台国の女王",
+                    isBookmarked = true,
+                    createdAt = 2_000L,
+                ),
+                CardEntity(
+                    id = "bm2",
+                    deckId = "deck-bm",
+                    term = "聖徳太子",
+                    description = "十七条憲法を制定",
+                    isBookmarked = true,
+                    createdAt = 1_000L,
+                ),
+            ),
+        )
+
+        lateinit var navController: NavHostController
+        composeTestRule.setContent {
+            navController = rememberNavController()
+            SharedAidomariNavHost(
+                repository = repository,
+                ttsSpeaker = ttsManager,
+                themeConfigStore = themePreferences,
+                geminiConfigStore = geminiPreferences,
+                navController = navController,
+            )
+        }
+
+        // Navigate: Subjects -> Decks -> Bookmark Part 1
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("日本史").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("日本史").performClick()
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithTag("DeckExpandToggle_bookmark_sub-bm").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("DeckExpandToggle_bookmark_sub-bm")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithTag("DeckPartRow_bookmark_sub-bm_0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("DeckPartRow_bookmark_sub-bm_0")
+            .performScrollTo()
+            .performClick()
+
+        // Part 1 shows "卑弥呼" (createdAt = 2000L first in DESC order)
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("卑弥呼").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Plan A: Unbookmark "卑弥呼" -> DB updates immediately while card stays in current part
+        composeTestRule.onNodeWithContentDescription("Bookmark").performClick()
+        composeTestRule.waitUntil(5000) {
+            runBlocking { dao.getCardById("bm1")?.isBookmarked == false }
+        }
+
+        // Flip and mark Done -> auto-continues into Part 2 ("聖徳太子"), NOT an empty completion dialog
+        composeTestRule.onNodeWithText("卑弥呼").performTouchInput {
+            swipeRight(startX = 0f, endX = 220f)
+        }
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("覚えた").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("覚えた").performClick()
+
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("聖徳太子").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.STUDY_PATTERN, navController.currentDestination?.route)
+
+        // Plan 1: Navigate back to menu -> snapshot is discarded and stale session cleaned up
+        composeTestRule.onNodeWithContentDescription("Back").performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("ブックマーク").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(AidomariRoutes.DECKS_PATTERN, navController.currentDestination?.route)
+
+        composeTestRule.waitUntil(5000) {
+            runBlocking {
+                repository.getSession("bookmark_sub-bm") == null
+            } &&
+                composeTestRule.onAllNodesWithTag("DeckPartRow_bookmark_sub-bm_0").fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodesWithTag("DeckPartRow_bookmark_sub-bm_1").fetchSemanticsNodes().isEmpty()
+        }
+
+        // Re-entering Part 1 starts fresh from DB bookmarks (only "聖徳太子")
+        composeTestRule.onNodeWithTag("DeckPartRow_bookmark_sub-bm_0")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitUntil(5000) {
+            composeTestRule.onAllNodesWithText("聖徳太子").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

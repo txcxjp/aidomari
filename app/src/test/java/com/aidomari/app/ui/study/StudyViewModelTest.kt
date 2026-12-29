@@ -11,10 +11,12 @@ import com.aidomari.app.domain.repository.WordsRepository
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.domain.util.PastDayDecksCalculator
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -2274,5 +2276,263 @@ class StudyViewModelTest {
         assertEquals(0, clockVm.uiState.value.completedCount)
         assertEquals(5, clockVm.uiState.value.queueSize)
         assertNull(fakeRepository.sessionsByKey[weekDeck.id to dir])
+    }
+
+    @Test
+    fun bookmarkSnapshot_unbookmarkingInPart1_preservesPart2AndCarriedOverCards() = runTest {
+        val bookmarkDeck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "ブックマーク",
+            splitSize = 2,
+            autoContinue = true,
+            shuffleMode = false,
+        )
+        val b1 = Card(id = "b1", deckId = "deck-1", term = "B1", description = "意味1", isBookmarked = true, orderIndex = 0)
+        val b2 = Card(id = "b2", deckId = "deck-1", term = "B2", description = "意味2", isBookmarked = true, orderIndex = 1)
+        val b3 = Card(id = "b3", deckId = "deck-1", term = "B3", description = "意味3", isBookmarked = true, orderIndex = 2)
+        fakeRepository.decks.add(bookmarkDeck)
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(listOf(b1, b2, b3))
+
+        val snapshotStore = BookmarkStudySnapshotStore()
+        val part1Vm = StudyViewModel(fakeRepository, bookmarkSnapshotStore = snapshotStore)
+        part1Vm.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        assertEquals("b1", part1Vm.uiState.value.currentCard?.id)
+        assertTrue(part1Vm.uiState.value.currentCard!!.isBookmarked)
+
+        // Unbookmark b1 mid-Part 1: UI and DB reflect unbookmarked immediately (Plan A),
+        // yet b1 remains in the active snapshot flow so Part 1 & Part 2 stay aligned.
+        part1Vm.toggleBookmark()
+        part1Vm.markRetry()
+        advanceUntilIdle()
+        assertFalse(fakeRepository.cards.first { it.id == "b1" }.isBookmarked)
+
+        // Complete b2 in Part 1 -> carries unbookmarked b1 over into Part 2
+        assertEquals("b2", part1Vm.uiState.value.currentCard?.id)
+        part1Vm.markDone()
+        advanceUntilIdle()
+
+        val completedPart1 = part1Vm.uiState.value
+        assertTrue(completedPart1.isPartCompleted)
+        assertTrue(completedPart1.hasNextPart)
+        assertEquals(1, completedPart1.nextPartIndex)
+
+        // Load Part 2 using the same BookmarkStudySnapshotStore:
+        // Without the snapshot, DB only has 2 cards [b2, b3], so Part 2 wouldn't exist at all.
+        val part2Vm = StudyViewModel(fakeRepository, bookmarkSnapshotStore = snapshotStore)
+        part2Vm.loadDeckAndPart(bookmarkDeck.id, 1)
+        advanceUntilIdle()
+
+        val part2State = part2Vm.uiState.value
+        assertFalse(part2State.isPartCompleted)
+        assertEquals(2, part2State.totalInPart)
+        assertEquals(1, part2State.carriedOverCount)
+        assertEquals(2, part2State.queueSize)
+
+        val seenInPart2 = mutableListOf<Pair<String, Boolean>>()
+        while (!part2Vm.uiState.value.isPartCompleted) {
+            val card = part2Vm.uiState.value.currentCard ?: break
+            seenInPart2.add(card.id to card.isBookmarked)
+            part2Vm.markDone()
+            advanceUntilIdle()
+        }
+        assertEquals(listOf("b3" to true, "b1" to false), seenInPart2)
+        assertTrue(part2Vm.uiState.value.isPartCompleted)
+    }
+
+    @Test
+    fun bookmarkSnapshot_unbookmarkingLastCardBeforePart2_doesNotProduceEmptyPart2() = runTest {
+        val bookmarkDeck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "ブックマーク",
+            splitSize = 1,
+            autoContinue = true,
+            shuffleMode = false,
+        )
+        val b1 = Card(id = "b1", deckId = "deck-1", term = "B1", description = "意味1", isBookmarked = true, orderIndex = 0)
+        val b2 = Card(id = "b2", deckId = "deck-1", term = "B2", description = "意味2", isBookmarked = true, orderIndex = 1)
+        fakeRepository.decks.add(bookmarkDeck)
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(listOf(b1, b2))
+
+        val snapshotStore = BookmarkStudySnapshotStore()
+        val part1Vm = StudyViewModel(fakeRepository, bookmarkSnapshotStore = snapshotStore)
+        part1Vm.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        part1Vm.toggleBookmark()
+        part1Vm.markDone()
+        advanceUntilIdle()
+
+        assertTrue(part1Vm.uiState.value.isPartCompleted)
+        assertTrue(part1Vm.uiState.value.hasNextPart)
+        assertEquals(1, part1Vm.uiState.value.nextPartIndex)
+
+        val part2Vm = StudyViewModel(fakeRepository, bookmarkSnapshotStore = snapshotStore)
+        part2Vm.loadDeckAndPart(bookmarkDeck.id, 1)
+        advanceUntilIdle()
+
+        assertFalse(part2Vm.uiState.value.isPartCompleted)
+        assertEquals("b2", part2Vm.uiState.value.currentCard?.id)
+        assertEquals(1, part2Vm.uiState.value.totalInPart)
+    }
+
+    @Test
+    fun bookmarkSnapshot_reconcileOnExit_handlesCompletedInterruptedAndUnchangedSessions() = runTest {
+        val dir = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION
+        val bookmarkDeck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "ブックマーク",
+            splitSize = 2,
+            autoContinue = true,
+        )
+        val cards = (1..4).map { i ->
+            Card(
+                id = "b$i",
+                deckId = "deck-1",
+                term = "B$i",
+                description = "D$i",
+                isBookmarked = true,
+                orderIndex = i - 1,
+            )
+        }
+        fakeRepository.decks.add(bookmarkDeck)
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(cards)
+        val snapshotEntries = cards.map { BookmarkSnapshotEntry(it, dir) }
+
+        // 1. Interrupted Part 1 after unbookmarking b1 -> delete shifted uncompleted session
+        fakeRepository.cards[0] = cards[0].copy(isBookmarked = false, bookmarkedDirection = null)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = bookmarkDeck.id,
+                partIndex = 0,
+                currentCardIndex = 1,
+                queueCardIds = listOf("b2"),
+                isCompleted = false,
+                completedPartIndices = emptySet(),
+                studyDirection = dir,
+            ),
+        )
+        reconcileBookmarkSessionOnExit(
+            fakeRepository,
+            BookmarkStudySnapshot(bookmarkDeck.id, "sub-1", snapshotEntries, hasBookmarkChange = true),
+        )
+        assertNull(fakeRepository.getSession(bookmarkDeck.id, dir))
+
+        // 2. Completed Part 1 intact, unbookmarked b3 in Part 2 and backed out -> preserve Part 1, reset Part 2
+        fakeRepository.cards[0] = cards[0]
+        fakeRepository.cards[2] = cards[2].copy(isBookmarked = false, bookmarkedDirection = null)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = bookmarkDeck.id,
+                partIndex = 1,
+                currentCardIndex = 1,
+                queueCardIds = listOf("b4"),
+                isCompleted = false,
+                completedPartIndices = setOf(0),
+                studyDirection = dir,
+            ),
+        )
+        reconcileBookmarkSessionOnExit(
+            fakeRepository,
+            BookmarkStudySnapshot(bookmarkDeck.id, "sub-1", snapshotEntries, hasBookmarkChange = true),
+        )
+        val preservedPart1 = fakeRepository.getSession(bookmarkDeck.id, dir)!!
+        assertEquals(0, preservedPart1.partIndex)
+        assertTrue(preservedPart1.isCompleted)
+        assertEquals(setOf(0), preservedPart1.completedPartIndices)
+        assertTrue(preservedPart1.queueCardIds.isEmpty())
+
+        // 3. Unbookmarked b1 & b2 so 2-part run shrinks to 1 DB part after completing both -> Part 1 stays completed
+        fakeRepository.cards[0] = cards[0].copy(isBookmarked = false, bookmarkedDirection = null)
+        fakeRepository.cards[1] = cards[1].copy(isBookmarked = false, bookmarkedDirection = null)
+        fakeRepository.cards[2] = cards[2]
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = bookmarkDeck.id,
+                partIndex = 1,
+                currentCardIndex = 2,
+                queueCardIds = emptyList(),
+                isCompleted = true,
+                completedPartIndices = setOf(0, 1),
+                studyDirection = dir,
+            ),
+        )
+        reconcileBookmarkSessionOnExit(
+            fakeRepository,
+            BookmarkStudySnapshot(bookmarkDeck.id, "sub-1", snapshotEntries, hasBookmarkChange = true),
+        )
+        val shrunkCompleted = fakeRepository.getSession(bookmarkDeck.id, dir)!!
+        assertEquals(0, shrunkCompleted.partIndex)
+        assertTrue(shrunkCompleted.isCompleted)
+        assertEquals(setOf(0), shrunkCompleted.completedPartIndices)
+
+        // 4. Unchanged bookmark flag -> paused session is preserved verbatim
+        val pausedSession = StudySession(
+            deckId = bookmarkDeck.id,
+            partIndex = 0,
+            currentCardIndex = 1,
+            queueCardIds = listOf("b4"),
+            isCompleted = false,
+            completedPartIndices = emptySet(),
+            studyDirection = dir,
+        )
+        fakeRepository.saveSession(pausedSession)
+        reconcileBookmarkSessionOnExit(
+            fakeRepository,
+            BookmarkStudySnapshot(bookmarkDeck.id, "sub-1", snapshotEntries, hasBookmarkChange = false),
+        )
+        assertEquals(listOf("b4"), fakeRepository.getSession(bookmarkDeck.id, dir)?.queueCardIds)
+    }
+
+    @Test
+    fun bookmarkSnapshot_trackedReconcileDoesNotSelfDeadlockAndAwaitsBeforeReload() = runTest {
+        val dir = com.aidomari.app.domain.model.StudyDirection.TERM_TO_DESCRIPTION
+        val bookmarkDeck = Deck(
+            id = "bookmark_sub-1",
+            subjectId = "sub-1",
+            name = "ブックマーク",
+            splitSize = 1,
+            autoContinue = true,
+        )
+        val b1 = Card(id = "b1", deckId = "deck-1", term = "B1", description = "D1", isBookmarked = true, orderIndex = 0)
+        val b2 = Card(id = "b2", deckId = "deck-1", term = "B2", description = "D2", isBookmarked = true, orderIndex = 1)
+        fakeRepository.decks.add(bookmarkDeck)
+        fakeRepository.cards.clear()
+        fakeRepository.cards.addAll(listOf(b1, b2))
+
+        val store = BookmarkStudySnapshotStore()
+        val vm1 = StudyViewModel(fakeRepository, bookmarkSnapshotStore = store)
+        vm1.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        vm1.toggleBookmark()
+        vm1.markDone()
+        advanceUntilIdle()
+
+        val released = store.releaseAllExcept(null).single()
+        val reconcileJob = launch(start = CoroutineStart.LAZY) {
+            store.awaitPendingWritesAndReconcile(released.deckId) {
+                reconcileBookmarkSessionOnExit(fakeRepository, released)
+            }
+        }
+        // Register reconcileJob BEFORE start() to verify it never self-joins.
+        store.trackReconcile(released.deckId, reconcileJob)
+        reconcileJob.start()
+
+        val vm2 = StudyViewModel(fakeRepository, bookmarkSnapshotStore = store)
+        vm2.loadDeckAndPart(bookmarkDeck.id, 0)
+        advanceUntilIdle()
+
+        assertTrue(reconcileJob.isCompleted)
+        assertNull(fakeRepository.getSession(bookmarkDeck.id, dir))
+        assertEquals("b2", vm2.uiState.value.currentCard?.id)
+        assertEquals(1, vm2.uiState.value.totalInPart)
     }
 }
