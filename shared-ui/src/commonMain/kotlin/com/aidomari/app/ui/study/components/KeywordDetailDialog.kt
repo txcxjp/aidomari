@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.aidomari.app.core.keyword.FormalNameFormatter
 import com.aidomari.app.core.keyword.KeywordEngine
 import com.aidomari.app.domain.model.Card
 import com.aidomari.app.domain.util.CardSnoozeCalculator
@@ -314,7 +315,7 @@ fun KeywordDetailContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = currentCard.term,
+                    text = FormalNameFormatter.formatForDisplay(currentCard.term),
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 26.sp,
@@ -472,7 +473,7 @@ fun KeywordDetailContent(
                     .padding(vertical = 4.dp),
             ) {
                 KeywordText(
-                    text = currentCard.description,
+                    text = FormalNameFormatter.formatForDisplay(currentCard.description),
                     candidateCards = allSubjectCards,
                     currentCardId = currentCard.id,
                     onKeywordClick = onKeywordClick,

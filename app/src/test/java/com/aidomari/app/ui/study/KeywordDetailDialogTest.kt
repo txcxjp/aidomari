@@ -369,4 +369,38 @@ class KeywordDetailDialogTest {
         composeTestRule.onNodeWithText("カードを削除").assertDoesNotExist()
         composeTestRule.onNodeWithText("メモ・疑問点を編集").assertIsDisplayed()
     }
+
+    @Test
+    fun keywordDetailContent_breaksLineBeforeFormalName_whileSpeakingRawTerm() {
+        val formalCard = Card(
+            id = "c-formal",
+            deckId = "deck-1",
+            term = "URL<Uniform Resource Locator>",
+            description = "HTTP<HyperText Transfer Protocol>で通信する住所表記",
+        )
+        val httpCard = Card(
+            id = "c-http",
+            deckId = "deck-1",
+            term = "HTTP<HyperText Transfer Protocol>",
+            description = "Webプロトコル",
+        )
+        var spokenText: String? = null
+
+        composeTestRule.setContent {
+            KeywordDetailContent(
+                currentCard = formalCard,
+                cardStackSize = 1,
+                allSubjectCards = listOf(formalCard, httpCard),
+                onBackClick = {},
+                onCloseClick = {},
+                onKeywordClick = {},
+                onSpeak = { spokenText = it },
+            )
+        }
+
+        composeTestRule.onNodeWithText("URL\n<Uniform Resource Locator>").assertIsDisplayed()
+        composeTestRule.onNodeWithText("HTTP\n<HyperText Transfer Protocol>で通信する住所表記").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Speak").performClick()
+        assertEquals("URL<Uniform Resource Locator>", spokenText)
+    }
 }

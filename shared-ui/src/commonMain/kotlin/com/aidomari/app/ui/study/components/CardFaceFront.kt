@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aidomari.app.core.keyword.FormalNameFormatter
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -41,7 +42,9 @@ fun CardFaceFront(
     onDeleteCard: (() -> Unit)? = null,
 ) {
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
-    val promptText = if (isDescriptionFirst) card.description else card.term
+    val promptText = FormalNameFormatter.formatForDisplay(
+        if (isDescriptionFirst) card.description else card.term,
+    )
     val (promptFontSize, promptLineHeight) = when {
         promptText.length <= 14 -> 32.sp to 40.sp
         promptText.length <= 28 -> 26.sp to 34.sp

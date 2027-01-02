@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aidomari.app.core.keyword.FormalNameFormatter
 import com.aidomari.app.core.keyword.KeywordEngine
 import com.aidomari.app.domain.model.StudyDirection
 import com.aidomari.app.ui.preview.PreviewSampleData
@@ -59,6 +60,8 @@ fun CardFaceBack(
     val isDescriptionFirst = studyDirection == StudyDirection.DESCRIPTION_TO_TERM
     val scrollState = rememberScrollState()
     val keywordEngine = remember { KeywordEngine() }
+    val formattedTerm = remember(card.term) { FormalNameFormatter.formatForDisplay(card.term) }
+    val formattedDescription = remember(card.description) { FormalNameFormatter.formatForDisplay(card.description) }
     val relatedCards = remember(card, candidateCards) {
         keywordEngine.findRelatedCards(card, candidateCards)
     }
@@ -88,20 +91,20 @@ fun CardFaceBack(
             verticalArrangement = Arrangement.Center,
         ) {
             if (isDescriptionFirst) {
-                val (termFontSize, termLineHeight) = if (card.term.length <= 16) {
+                val (termFontSize, termLineHeight) = if (formattedTerm.length <= 16) {
                     30.sp to 38.sp
                 } else {
                     24.sp to 32.sp
                 }
-                val (secondaryFontSize, secondaryLineHeight) = if (card.description.length <= 60) {
+                val (secondaryFontSize, secondaryLineHeight) = if (formattedDescription.length <= 60) {
                     16.sp to 24.sp
                 } else {
                     14.5.sp to 22.sp
                 }
-                val secondaryTextAlign = if (card.description.length > 60) TextAlign.Start else TextAlign.Center
+                val secondaryTextAlign = if (formattedDescription.length > 60) TextAlign.Start else TextAlign.Center
                 // When description is shown first, answer is card.term
                 Text(
-                    text = card.term,
+                    text = formattedTerm,
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = termFontSize,
@@ -112,7 +115,7 @@ fun CardFaceBack(
                 Spacer(modifier = Modifier.height(10.dp))
                 // Also display description and keyword links
                 KeywordText(
-                    text = card.description,
+                    text = formattedDescription,
                     candidateCards = candidateCards,
                     currentCardId = card.id,
                     onKeywordClick = onKeywordClick,
@@ -125,19 +128,19 @@ fun CardFaceBack(
                 )
             } else {
                 // When term is shown first, display prompt term subtly above the description answer
-                val (promptTermFontSize, promptTermLineHeight) = if (card.term.length <= 24) {
+                val (promptTermFontSize, promptTermLineHeight) = if (formattedTerm.length <= 24) {
                     15.sp to 22.sp
                 } else {
                     13.5.sp to 20.sp
                 }
                 val (descFontSize, descLineHeight) = when {
-                    card.description.length <= 24 -> 24.sp to 32.sp
-                    card.description.length <= 60 -> 20.sp to 28.sp
+                    formattedDescription.length <= 24 -> 24.sp to 32.sp
+                    formattedDescription.length <= 60 -> 20.sp to 28.sp
                     else -> 17.sp to 25.sp
                 }
-                val descTextAlign = if (card.description.length > 60) TextAlign.Start else TextAlign.Center
+                val descTextAlign = if (formattedDescription.length > 60) TextAlign.Start else TextAlign.Center
                 Text(
-                    text = card.term,
+                    text = formattedTerm,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontWeight = FontWeight.Medium,
                         fontSize = promptTermFontSize,
@@ -148,7 +151,7 @@ fun CardFaceBack(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 KeywordText(
-                    text = card.description,
+                    text = formattedDescription,
                     candidateCards = candidateCards,
                     currentCardId = card.id,
                     onKeywordClick = onKeywordClick,

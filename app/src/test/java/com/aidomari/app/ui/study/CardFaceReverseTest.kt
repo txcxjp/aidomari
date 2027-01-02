@@ -339,4 +339,58 @@ class CardFaceReverseTest {
         composeTestRule.onNodeWithText("カードを削除").performClick()
         assertTrue(deleteClicked)
     }
+
+    @Test
+    fun cardFaceFront_breaksLineBeforeFormalName_whileSpeakingRawTerm() {
+        val formalCard = Card(
+            id = "c-formal",
+            deckId = "d1",
+            term = "URL<Uniform Resource Locator>",
+            description = "Webの住所<Resource Identifier>",
+        )
+        var spokenText: String? = null
+        composeTestRule.setContent {
+            CardFaceFront(
+                card = formalCard,
+                onSpeak = { spokenText = formalCard.term },
+                studyDirection = StudyDirection.TERM_TO_DESCRIPTION,
+            )
+        }
+
+        composeTestRule.onNodeWithText("URL\n<Uniform Resource Locator>").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Speak").performClick()
+        assertEquals("URL<Uniform Resource Locator>", spokenText)
+    }
+
+    @Test
+    fun cardFaceBack_normalAndReverseMode_breakLineBeforeFormalName() {
+        val formalCard = Card(
+            id = "c-formal",
+            deckId = "d1",
+            term = "URL<Uniform Resource Locator>",
+            description = "Webの住所<Resource Identifier>",
+        )
+        val isReverse = mutableStateOf(false)
+        composeTestRule.setContent {
+            CardFaceBack(
+                card = formalCard,
+                onDone = {},
+                onRetry = {},
+                studyDirection = if (isReverse.value) {
+                    StudyDirection.DESCRIPTION_TO_TERM
+                } else {
+                    StudyDirection.TERM_TO_DESCRIPTION
+                },
+            )
+        }
+
+        composeTestRule.onNodeWithText("URL\n<Uniform Resource Locator>").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Webの住所\n<Resource Identifier>").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { isReverse.value = true }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("URL\n<Uniform Resource Locator>").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Webの住所\n<Resource Identifier>").assertIsDisplayed()
+    }
 }

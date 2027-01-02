@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.aidomari.app.core.keyword.FormalNameFormatter
 import com.aidomari.app.ui.components.rememberAutoFocusRequester
 import com.aidomari.app.ui.preview.PreviewSampleData
 import com.aidomari.app.ui.theme.AidomariTheme
@@ -220,7 +221,7 @@ fun StudySearchContent(
                                     .padding(12.dp),
                             ) {
                                 Text(
-                                    text = card.term,
+                                    text = FormalNameFormatter.formatForDisplay(card.term),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,

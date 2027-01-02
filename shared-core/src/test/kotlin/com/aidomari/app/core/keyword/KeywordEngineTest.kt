@@ -132,4 +132,93 @@ class KeywordEngineTest {
         val related = keywordEngine.findRelatedCards(shortCard, listOf(shortCard, otherCard))
         assertTrue(related.isEmpty())
     }
+
+    @Test
+    fun parseKeywords_ignoresFormalNameSuffixAfterAngleBracket() {
+        val urlCard = Card(
+            id = "c-url",
+            deckId = "d1",
+            term = "URL<Uniform Resource Locator>",
+            description = "Web address",
+        )
+        val httpCard = Card(
+            id = "c-http",
+            deckId = "d1",
+            term = "HTTP <Hypertext Transfer Protocol>",
+            description = "Web protocol",
+        )
+        val segments = keywordEngine.parseKeywords(
+            text = "Web browsers use url over HTTP.",
+            candidateCards = listOf(urlCard, httpCard),
+        )
+
+        val keywordSegments = segments.filterIsInstance<TextSegment.Keyword>()
+        assertEquals(2, keywordSegments.size)
+        assertEquals("url", keywordSegments[0].text)
+        assertEquals("c-url", keywordSegments[0].matchedCard.id)
+        assertEquals("HTTP", keywordSegments[1].text)
+        assertEquals("c-http", keywordSegments[1].matchedCard.id)
+    }
+
+    @Test
+    fun parseKeywords_sortsByBaseTermLengthRatherThanFullTermWithFormalName() {
+        val shortTermLongFormal = Card(
+            id = "c-ai",
+            deckId = "d1",
+            term = "AI<Artificial General Intelligence and Very Long Formal Name>",
+            description = "Artificial Intelligence",
+        )
+        val longTermShortFormal = Card(
+            id = "c-ai-ethics",
+            deckId = "d1",
+            term = "AI Ethics<倫理>",
+            description = "Moral principles",
+        )
+
+        val segments = keywordEngine.parseKeywords(
+            text = "Study AI Ethics carefully.",
+            candidateCards = listOf(shortTermLongFormal, longTermShortFormal),
+        )
+
+        val keywordSegments = segments.filterIsInstance<TextSegment.Keyword>()
+        assertEquals(1, keywordSegments.size)
+        assertEquals("AI Ethics", keywordSegments[0].text)
+        assertEquals("c-ai-ethics", keywordSegments[0].matchedCard.id)
+    }
+
+    @Test
+    fun extractRelatedCards_and_findRelatedCards_respectFormalNameBaseTerms() {
+        val formalCard = Card(
+            id = "c-oecd",
+            deckId = "d1",
+            term = "OECD<経済協力開発機構>",
+            description = "国際機関",
+        )
+        val referencingCard = Card(
+            id = "c-gdp",
+            deckId = "d1",
+            term = "GDP<国内総生産>",
+            description = "OECDの統計でも使われる指標",
+        )
+        val noteReferencingCard = Card(
+            id = "c-tax",
+            deckId = "d1",
+            term = "BEPS<税源浸食と利益移転>",
+            description = "多国籍企業の課税問題",
+            userSupplement = "OECDの議論が中心",
+        )
+
+        val direct = keywordEngine.extractRelatedCards(
+            text = referencingCard.description,
+            candidateCards = listOf(formalCard, referencingCard, noteReferencingCard),
+            currentCardId = referencingCard.id,
+        )
+        assertEquals(listOf("c-oecd"), direct.map { it.id })
+
+        val related = keywordEngine.findRelatedCards(
+            card = formalCard,
+            allSubjectCards = listOf(formalCard, referencingCard, noteReferencingCard),
+        )
+        assertEquals(setOf("c-gdp", "c-tax"), related.map { it.id }.toSet())
+    }
 }

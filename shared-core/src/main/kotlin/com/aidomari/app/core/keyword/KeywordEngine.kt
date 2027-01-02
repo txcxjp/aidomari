@@ -24,10 +24,24 @@ class KeywordEngine {
             return if (text.isEmpty()) emptyList() else listOf(TextSegment.Plain(text))
         }
 
-        // Filter and sort candidates by length descending
+        data class KeywordCandidate(
+            val card: Card,
+            val matchTerm: String,
+        )
+
+        // Strip `<正式名称>` suffixes before sorting by length so greedy matching uses the base term.
         val validCandidates = candidateCards
-            .filter { it.term.isNotBlank() && it.id != currentCardId }
-            .sortedByDescending { it.term.length }
+            .asSequence()
+            .filter { it.id != currentCardId }
+            .map { card ->
+                KeywordCandidate(
+                    card = card,
+                    matchTerm = FormalNameFormatter.extractBaseTerm(card.term),
+                )
+            }
+            .filter { it.matchTerm.isNotBlank() }
+            .sortedByDescending { it.matchTerm.length }
+            .toList()
 
         if (validCandidates.isEmpty()) {
             return listOf(TextSegment.Plain(text))
@@ -47,7 +61,7 @@ class KeywordEngine {
             var matched: MatchRange? = null
 
             for (candidate in validCandidates) {
-                val candidateTerm = candidate.term
+                val candidateTerm = candidate.matchTerm
                 if (text.regionMatches(
                         thisOffset = index,
                         other = candidateTerm,
@@ -59,7 +73,7 @@ class KeywordEngine {
                     matched = MatchRange(
                         start = index,
                         end = index + candidateTerm.length,
-                        card = candidate,
+                        card = candidate.card,
                     )
                     break // Since validCandidates is sorted by length descending, this is longest match
                 }
@@ -127,7 +141,7 @@ class KeywordEngine {
         card: Card,
         allSubjectCards: List<Card>,
     ): List<Card> {
-        val rawTarget = card.term.substringBefore("<").trim()
+        val rawTarget = FormalNameFormatter.extractBaseTerm(card.term)
         val targetLower = rawTarget.lowercase()
         if (targetLower.length < 3) return emptyList()
 
@@ -139,7 +153,7 @@ class KeywordEngine {
                 if (candidate.id == card.id || directKeywords.contains(candidate.id)) {
                     false
                 } else {
-                    val candTerm = candidate.term.substringBefore("<").trim().lowercase()
+                    val candTerm = FormalNameFormatter.extractBaseTerm(candidate.term).lowercase()
                     // 1. Stem / Substring sharing in term
                     val termMatches = (candTerm.length >= 3) &&
                         (candTerm.contains(targetLower) || targetLower.contains(candTerm))

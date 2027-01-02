@@ -396,6 +396,29 @@ class CardListScreenTest {
         composeTestRule.onNodeWithText("Word 60").assertIsDisplayed()
     }
 
+    @Test
+    fun cardListScreen_breaksLineBeforeFormalName_inCardRow() {
+        val formalCard = Card(
+            id = "card-formal",
+            deckId = "deck-1",
+            term = "URL<Uniform Resource Locator>",
+            description = "識別子<Uniform Resource Identifier>",
+        )
+        val formalRepo = FakeTestCardRepository(deck, mutableListOf(formalCard))
+        val formalVm = CardListViewModel("deck-1", formalRepo)
+
+        composeTestRule.setContent {
+            CardListScreen(
+                viewModel = formalVm,
+                onBack = {},
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("URL\n<Uniform Resource Locator>").assertIsDisplayed()
+        composeTestRule.onNodeWithText("識別子\n<Uniform Resource Identifier>").assertIsDisplayed()
+    }
+
     private class FakeTestCardRepository(
         private val deck: Deck,
         val cards: MutableList<Card> = mutableListOf(),

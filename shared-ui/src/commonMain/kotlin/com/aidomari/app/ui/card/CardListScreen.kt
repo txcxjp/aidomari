@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aidomari.app.core.keyword.FormalNameFormatter
 import com.aidomari.app.domain.model.Deck
 import com.aidomari.app.domain.util.CardSnoozeCalculator
 import com.aidomari.app.ui.components.VerticalFastScrollbar
@@ -338,7 +339,7 @@ fun CardListContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = card.term,
+                                        text = FormalNameFormatter.formatForDisplay(card.term),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontSize = 18.sp,
                                             fontWeight = FontWeight.Bold,
@@ -399,7 +400,7 @@ fun CardListContent(
 
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = card.description,
+                                    text = FormalNameFormatter.formatForDisplay(card.description),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
