@@ -133,6 +133,8 @@ class WordsRepositoryImplTest {
                 completedPartIndices = setOf(0),
                 isRetryRound = true,
                 carriedOverCardIds = listOf(card.id),
+                roundTotalCount = 8,
+                roundCompletedCount = 4,
             ),
         )
         repository.recordSugorokuDistance(600f)
@@ -168,6 +170,8 @@ class WordsRepositoryImplTest {
         assertEquals(setOf(0), restoredSession?.completedPartIndices)
         assertEquals(true, restoredSession?.isRetryRound)
         assertEquals(listOf(card.id), restoredSession?.carriedOverCardIds)
+        assertEquals(8, restoredSession?.roundTotalCount)
+        assertEquals(4, restoredSession?.roundCompletedCount)
         assertTrue(repository.getSugorokuProgressSync().totalDistanceMeters >= 600f)
         val restoredArticle = articleRepo.getArticleById(ingested.id)
         assertEquals(setOf(0, 1), restoredArticle?.completedSectionIndices)

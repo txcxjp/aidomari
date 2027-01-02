@@ -63,6 +63,8 @@ data class ExportStudySession(
     val studyDirection: String = StudyDirection.TERM_TO_DESCRIPTION.name,
     val isRetryRound: Boolean = false,
     val carriedOverCardIds: List<String> = emptyList(),
+    val roundTotalCount: Int? = null,
+    val roundCompletedCount: Int? = null,
 )
 
 @Serializable
@@ -190,6 +192,8 @@ class WordsDataExporter(
                 studyDirection = session.studyDirection.name,
                 isRetryRound = session.isRetryRound,
                 carriedOverCardIds = session.carriedOverCardIds,
+                roundTotalCount = session.roundTotalCount,
+                roundCompletedCount = session.roundCompletedCount,
             )
         }
 

@@ -554,6 +554,8 @@ class WordsRepositoryImpl(
         ),
         isRetryRound = isRetryRound,
         carriedOverCardIds = StudySession.parseCardIds(carriedOverCardIdsJson),
+        roundTotalCount = roundTotalCount,
+        roundCompletedCount = roundCompletedCount,
     )
 
     private fun StudySession.toEntity() = StudySessionEntity(
@@ -568,6 +570,8 @@ class WordsRepositoryImpl(
         studyDirection = StudyDirection.canonicalSessionDirection(deckId, studyDirection).name,
         isRetryRound = isRetryRound,
         carriedOverCardIdsJson = carriedOverCardIdsJson(),
+        roundTotalCount = roundTotalCount,
+        roundCompletedCount = roundCompletedCount,
     )
 
     private fun CardStudyLogEntity.toDomain() = CardStudyLog(

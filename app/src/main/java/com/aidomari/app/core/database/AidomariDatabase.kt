@@ -25,7 +25,7 @@ import com.aidomari.app.core.database.entity.SugorokuProgressEntity
         SugorokuProgressEntity::class,
         SourceArticleEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = false,
 )
 abstract class AidomariDatabase : RoomDatabase() {
@@ -197,6 +197,16 @@ abstract class AidomariDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureSourceArticleUpgradeColumns(db)
+                ensureSugorokuLastCelebratedColumn(db)
+                ensureDirectionColumnsAndDualSessions(db)
+                ensureStudySessionCarryOverColumns(db)
+                ensureStudySessionRoundProgressColumns(db)
+            }
+        }
+
         private fun ensureDirectionColumnsAndDualSessions(db: SupportSQLiteDatabase) {
             val addedBookmarkedDir = ensureColumnExists(
                 db = db,
@@ -253,6 +263,8 @@ abstract class AidomariDatabase : RoomDatabase() {
             if (!hasColumn(db, "study_sessions", "study_direction")) {
                 val hasRetryRound = hasColumn(db, "study_sessions", "is_retry_round")
                 val hasCarriedOver = hasColumn(db, "study_sessions", "carried_over_card_ids_json")
+                val hasRoundTotal = hasColumn(db, "study_sessions", "round_total_count")
+                val hasRoundCompleted = hasColumn(db, "study_sessions", "round_completed_count")
                 val extraCreateCols = buildString {
                     if (hasRetryRound) {
                         append(",\n                        `is_retry_round` INTEGER NOT NULL DEFAULT 0")
@@ -260,14 +272,24 @@ abstract class AidomariDatabase : RoomDatabase() {
                     if (hasCarriedOver) {
                         append(",\n                        `carried_over_card_ids_json` TEXT NOT NULL DEFAULT '[]'")
                     }
+                    if (hasRoundTotal) {
+                        append(",\n                        `round_total_count` INTEGER")
+                    }
+                    if (hasRoundCompleted) {
+                        append(",\n                        `round_completed_count` INTEGER")
+                    }
                 }
                 val extraInsertCols = buildString {
                     if (hasRetryRound) append(",\n                        `is_retry_round`")
                     if (hasCarriedOver) append(",\n                        `carried_over_card_ids_json`")
+                    if (hasRoundTotal) append(",\n                        `round_total_count`")
+                    if (hasRoundCompleted) append(",\n                        `round_completed_count`")
                 }
                 val extraSelectCols = buildString {
                     if (hasRetryRound) append(",\n                        s.is_retry_round")
                     if (hasCarriedOver) append(",\n                        s.carried_over_card_ids_json")
+                    if (hasRoundTotal) append(",\n                        s.round_total_count")
+                    if (hasRoundCompleted) append(",\n                        s.round_completed_count")
                 }
 
                 db.execSQL(
@@ -337,6 +359,21 @@ abstract class AidomariDatabase : RoomDatabase() {
                 tableName = "study_sessions",
                 columnName = "carried_over_card_ids_json",
                 alterSql = "ALTER TABLE study_sessions ADD COLUMN carried_over_card_ids_json TEXT NOT NULL DEFAULT '[]'",
+            )
+        }
+
+        private fun ensureStudySessionRoundProgressColumns(db: SupportSQLiteDatabase) {
+            ensureColumnExists(
+                db = db,
+                tableName = "study_sessions",
+                columnName = "round_total_count",
+                alterSql = "ALTER TABLE study_sessions ADD COLUMN round_total_count INTEGER",
+            )
+            ensureColumnExists(
+                db = db,
+                tableName = "study_sessions",
+                columnName = "round_completed_count",
+                alterSql = "ALTER TABLE study_sessions ADD COLUMN round_completed_count INTEGER",
             )
         }
         private fun ensureSourceArticleUpgradeColumns(db: SupportSQLiteDatabase) {
@@ -434,6 +471,7 @@ abstract class AidomariDatabase : RoomDatabase() {
                     MIGRATION_14_15,
                     MIGRATION_15_16,
                     MIGRATION_16_17,
+                    MIGRATION_17_18,
                 )
                 .addCallback(
                     object : RoomDatabase.Callback() {

@@ -479,8 +479,19 @@ class StudyViewModel(
                     retryCardIds.addAll(validRetry)
                     isRetryRound = savedSession!!.isRetryRound
                     if (isRetryRound) {
-                        roundTotalCount = queueCardIds.size
-                        roundCompletedCount = 0
+                        val savedRoundTotal = savedSession.roundTotalCount
+                        val savedRoundCompleted = savedSession.roundCompletedCount
+                        if (savedRoundTotal != null && savedRoundCompleted != null && savedRoundTotal > 0) {
+                            val droppedFromQueue = (normalizedSavedQueue.size - validQueue.size).coerceAtLeast(0)
+                            roundTotalCount = (savedRoundTotal - droppedFromQueue).coerceAtLeast(queueCardIds.size)
+                            roundCompletedCount = savedRoundCompleted.coerceIn(
+                                0,
+                                (roundTotalCount - queueCardIds.size).coerceAtLeast(0),
+                            )
+                        } else {
+                            roundTotalCount = queueCardIds.size
+                            roundCompletedCount = 0
+                        }
                     } else {
                         roundTotalCount = totalInPart
                         roundCompletedCount = (totalInPart - queueCardIds.size).coerceAtLeast(0)
@@ -1167,6 +1178,8 @@ class StudyViewModel(
                 ),
                 isRetryRound = false,
                 carriedOverCardIds = remainingRetryTokens,
+                roundTotalCount = nextQueueTokens.size,
+                roundCompletedCount = 0,
             )
             completePartAndPersistSession(handoffSession, targetNextPartIndex)
             return
@@ -1327,6 +1340,8 @@ class StudyViewModel(
             studyDirection = StudyDirection.canonicalSessionDirection(deck.id, deck.studyDirection),
             isRetryRound = isRetryRound,
             carriedOverCardIds = carriedOverCardIds,
+            roundTotalCount = if (isCompleted) null else roundTotalCount,
+            roundCompletedCount = if (isCompleted) null else roundCompletedCount,
         )
     }
 

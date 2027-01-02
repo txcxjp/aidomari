@@ -804,6 +804,7 @@ class AidomariDaoTest {
                 AidomariDatabase.MIGRATION_14_15,
                 AidomariDatabase.MIGRATION_15_16,
                 AidomariDatabase.MIGRATION_16_17,
+                AidomariDatabase.MIGRATION_17_18,
             )
             .build()
     }
@@ -1052,6 +1053,42 @@ class AidomariDaoTest {
             val pastSession = dao.getSession("past_yesterday_sub-1", "TERM_TO_DESCRIPTION")!!
             assertFalse(pastSession.isRetryRound)
             assertEquals("[]", pastSession.carriedOverCardIdsJson)
+        } finally {
+            upgraded.close()
+            context.getDatabasePath(dbName).delete()
+        }
+    }
+
+    @Test
+    fun upgradeFromV17_toV18_addsRoundProgressColumnsPreservingExistingSessions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "upgrade_v17_to_v18.db"
+        val upgraded = openRealMigrationDb(context, dbName, initialVersion = 17) { db ->
+            createBaseV12Tables(db, includeExtractionMode = true, includeLastCelebrated = true)
+            AidomariDatabase.MIGRATION_14_15.migrate(db)
+            AidomariDatabase.MIGRATION_15_16.migrate(db)
+            db.execSQL("INSERT INTO subjects VALUES ('sub-1', '人文学', 'ja-JP', 0, 1000, 0, 'INDIGO')")
+            db.execSQL("INSERT INTO decks VALUES ('deck-1', 'sub-1', '概論', 7, 1, 0, 0, 0, 1.0, 0, 1000)")
+            db.execSQL(
+                "INSERT INTO study_sessions VALUES ('deck-1', 18, 1, '[\"c5\",\"c6\",\"c7\",\"c8\"]', '[\"c1\",\"c2\",\"c3\",\"c4\"]', 0, 5000, '[0]', 'TERM_TO_DESCRIPTION', 1, '[\"c0\"]')",
+            )
+        }
+        try {
+            val migrated = upgraded.aidomariDao().getSession("deck-1", "TERM_TO_DESCRIPTION")!!
+            assertEquals(18, migrated.partIndex)
+            assertTrue(migrated.isRetryRound)
+            assertEquals(null, migrated.roundTotalCount)
+            assertEquals(null, migrated.roundCompletedCount)
+
+            upgraded.aidomariDao().insertOrUpdateSession(
+                migrated.copy(
+                    roundTotalCount = 8,
+                    roundCompletedCount = 4,
+                ),
+            )
+            val updated = upgraded.aidomariDao().getSession("deck-1", "TERM_TO_DESCRIPTION")!!
+            assertEquals(8, updated.roundTotalCount)
+            assertEquals(4, updated.roundCompletedCount)
         } finally {
             upgraded.close()
             context.getDatabasePath(dbName).delete()

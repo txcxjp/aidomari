@@ -137,12 +137,16 @@ class DesktopPersistenceTest {
             completedPartIndices = setOf(0),
             isRetryRound = true,
             carriedOverCardIds = listOf("c-1"),
+            roundTotalCount = 8,
+            roundCompletedCount = 4,
         )
         wordsRepo.saveSession(session)
         val loadedSession = wordsRepo.getSession("deck-1")
         assertEquals(setOf(0), loadedSession?.completedPartIndices)
         assertTrue(loadedSession?.isRetryRound == true)
         assertEquals(listOf("c-1"), loadedSession?.carriedOverCardIds)
+        assertEquals(8, loadedSession?.roundTotalCount)
+        assertEquals(4, loadedSession?.roundCompletedCount)
 
         wordsRepo.recordStudyLog("c-1", isCorrect = true, studyDirection = StudyDirection.DESCRIPTION_TO_TERM)
         assertEquals(1, wordsRepo.getLatestLogsForDeckSync("deck-1").size)
@@ -367,6 +371,8 @@ class DesktopPersistenceTest {
                     completedPartIndices = setOf(0),
                     isRetryRound = true,
                     carriedOverCardIds = listOf(card.id),
+                    roundTotalCount = 6,
+                    roundCompletedCount = 2,
                 ),
             )
             wordsRepo.saveSugorokuProgress(
@@ -409,6 +415,8 @@ class DesktopPersistenceTest {
             val restoredSession = wordsRepo.getSession("deck-desk")
             assertTrue(restoredSession?.isRetryRound == true)
             assertEquals(listOf("card-desk-1"), restoredSession?.carriedOverCardIds)
+            assertEquals(6, restoredSession?.roundTotalCount)
+            assertEquals(2, restoredSession?.roundCompletedCount)
             assertEquals(1, wordsRepo.getAllStudyLogsSync().size)
             assertEquals(5, wordsRepo.getSugorokuProgressSync().currentStepIndex)
             assertEquals(5, wordsRepo.getSugorokuProgressSync().lastCelebratedStepIndex)

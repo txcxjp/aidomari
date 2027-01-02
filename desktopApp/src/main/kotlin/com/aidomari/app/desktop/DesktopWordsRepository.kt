@@ -559,9 +559,10 @@ class DesktopWordsRepository(
                 INSERT INTO study_sessions (
                     deck_id, part_index, current_card_index, queue_card_ids_json,
                     retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json,
-                    study_direction, is_retry_round, carried_over_card_ids_json
+                    study_direction, is_retry_round, carried_over_card_ids_json,
+                    round_total_count, round_completed_count
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(deck_id, study_direction) DO UPDATE SET
                     part_index = excluded.part_index,
                     current_card_index = excluded.current_card_index,
@@ -571,20 +572,12 @@ class DesktopWordsRepository(
                     last_studied_at = excluded.last_studied_at,
                     completed_part_indices_json = excluded.completed_part_indices_json,
                     is_retry_round = excluded.is_retry_round,
-                    carried_over_card_ids_json = excluded.carried_over_card_ids_json
+                    carried_over_card_ids_json = excluded.carried_over_card_ids_json,
+                    round_total_count = excluded.round_total_count,
+                    round_completed_count = excluded.round_completed_count
                 """.trimIndent(),
             ).use { ps ->
-                ps.setString(1, session.deckId)
-                ps.setInt(2, session.partIndex)
-                ps.setInt(3, session.currentCardIndex)
-                ps.setString(4, session.queueCardIdsJson())
-                ps.setString(5, session.retryCardIdsJson())
-                ps.setInt(6, if (session.isCompleted) 1 else 0)
-                ps.setLong(7, session.lastStudiedAt)
-                ps.setString(8, session.completedPartIndicesJson())
-                ps.setString(9, canonicalDir.name)
-                ps.setInt(10, if (session.isRetryRound) 1 else 0)
-                ps.setString(11, session.carriedOverCardIdsJson())
+                bindStudySessionStatement(ps, session, canonicalDir)
                 ps.executeUpdate()
             }
         }
@@ -1011,6 +1004,39 @@ class DesktopWordsRepository(
         )
     }
 
+    private fun ResultSet.getNullableInt(columnName: String): Int? {
+        val raw = getInt(columnName)
+        return if (wasNull()) null else raw
+    }
+
+    private fun bindStudySessionStatement(
+        ps: java.sql.PreparedStatement,
+        session: StudySession,
+        canonicalDir: StudyDirection,
+    ) {
+        ps.setString(1, session.deckId)
+        ps.setInt(2, session.partIndex)
+        ps.setInt(3, session.currentCardIndex)
+        ps.setString(4, session.queueCardIdsJson())
+        ps.setString(5, session.retryCardIdsJson())
+        ps.setInt(6, if (session.isCompleted) 1 else 0)
+        ps.setLong(7, session.lastStudiedAt)
+        ps.setString(8, session.completedPartIndicesJson())
+        ps.setString(9, canonicalDir.name)
+        ps.setInt(10, if (session.isRetryRound) 1 else 0)
+        ps.setString(11, session.carriedOverCardIdsJson())
+        if (session.roundTotalCount != null) {
+            ps.setInt(12, session.roundTotalCount!!)
+        } else {
+            ps.setNull(12, Types.INTEGER)
+        }
+        if (session.roundCompletedCount != null) {
+            ps.setInt(13, session.roundCompletedCount!!)
+        } else {
+            ps.setNull(13, Types.INTEGER)
+        }
+    }
+
     private fun ResultSet.toStudySession(): StudySession {
         val deckId = getString("deck_id")
         return StudySession(
@@ -1028,6 +1054,8 @@ class DesktopWordsRepository(
             ),
             isRetryRound = getInt("is_retry_round") != 0,
             carriedOverCardIds = StudySession.parseCardIds(getString("carried_over_card_ids_json")),
+            roundTotalCount = getNullableInt("round_total_count"),
+            roundCompletedCount = getNullableInt("round_completed_count"),
         )
     }
 
@@ -1180,9 +1208,10 @@ class DesktopWordsRepository(
                     INSERT INTO study_sessions (
                         deck_id, part_index, current_card_index, queue_card_ids_json,
                         retry_card_ids_json, is_completed, last_studied_at, completed_part_indices_json,
-                        study_direction, is_retry_round, carried_over_card_ids_json
+                        study_direction, is_retry_round, carried_over_card_ids_json,
+                        round_total_count, round_completed_count
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
                 ).use { ps ->
                     for (session in snapshot.studySessions) {
@@ -1190,17 +1219,7 @@ class DesktopWordsRepository(
                             session.deckId,
                             session.studyDirection,
                         )
-                        ps.setString(1, session.deckId)
-                        ps.setInt(2, session.partIndex)
-                        ps.setInt(3, session.currentCardIndex)
-                        ps.setString(4, session.queueCardIdsJson())
-                        ps.setString(5, session.retryCardIdsJson())
-                        ps.setInt(6, if (session.isCompleted) 1 else 0)
-                        ps.setLong(7, session.lastStudiedAt)
-                        ps.setString(8, session.completedPartIndicesJson())
-                        ps.setString(9, canonicalDir.name)
-                        ps.setInt(10, if (session.isRetryRound) 1 else 0)
-                        ps.setString(11, session.carriedOverCardIdsJson())
+                        bindStudySessionStatement(ps, session, canonicalDir)
                         ps.executeUpdate()
                     }
                 }
