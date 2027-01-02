@@ -98,6 +98,8 @@ class WordsDataExporterTest {
             studyDirection = StudyDirection.DESCRIPTION_TO_TERM,
             isRetryRound = true,
             carriedOverCardIds = listOf("card-1"),
+            roundTotalCount = 6,
+            roundCompletedCount = 3,
         )
         val log1 = CardStudyLog(
             id = "log-1",

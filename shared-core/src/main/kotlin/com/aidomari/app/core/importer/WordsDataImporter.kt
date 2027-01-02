@@ -472,6 +472,8 @@ class WordsDataImporter(
                 studyDirection = resolvedDirection,
                 isRetryRound = obj.optBooleanOrNull("isRetryRound") ?: false,
                 carriedOverCardIds = carriedIds,
+                roundTotalCount = obj.optIntOrNull("roundTotalCount")?.takeIf { it > 0 },
+                roundCompletedCount = obj.optIntOrNull("roundCompletedCount")?.takeIf { it >= 0 },
             )
         }.distinctBy { it.deckId to it.studyDirection }
 

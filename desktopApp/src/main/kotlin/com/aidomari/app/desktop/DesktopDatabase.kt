@@ -179,6 +179,8 @@ class DesktopDatabase(
                     study_direction TEXT NOT NULL DEFAULT 'TERM_TO_DESCRIPTION',
                     is_retry_round INTEGER NOT NULL DEFAULT 0,
                     carried_over_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                    round_total_count INTEGER,
+                    round_completed_count INTEGER,
                     PRIMARY KEY(deck_id, study_direction),
                     FOREIGN KEY(deck_id) REFERENCES decks(id) ON DELETE CASCADE
                 )
@@ -242,6 +244,18 @@ class DesktopDatabase(
                 tableName = "study_sessions",
                 columnName = "carried_over_card_ids_json",
                 columnDefinition = "TEXT NOT NULL DEFAULT '[]'",
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "study_sessions",
+                columnName = "round_total_count",
+                columnDefinition = "INTEGER",
+            )
+            ensureColumnExists(
+                stmt = stmt,
+                tableName = "study_sessions",
+                columnName = "round_completed_count",
+                columnDefinition = "INTEGER",
             )
             stmt.execute(
                 """

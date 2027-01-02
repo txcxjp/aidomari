@@ -238,6 +238,8 @@ suspend fun reconcileBookmarkSessionOnExit(
         completedPartIndices = validCompletedParts,
         isRetryRound = false,
         carriedOverCardIds = emptyList(),
+        roundTotalCount = null,
+        roundCompletedCount = null,
     )
     repository.saveSession(reconciledSession)
 }

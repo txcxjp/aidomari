@@ -2535,4 +2535,143 @@ class StudyViewModelTest {
         assertEquals("b2", vm2.uiState.value.currentCard?.id)
         assertEquals(1, vm2.uiState.value.totalInPart)
     }
+
+    @Test
+    fun roundProgress_resumeMidRetryRound_preservesRoundTotalAndCompletedCount() = runTest {
+        val deck = Deck(id = "deck-rp-r2-resume", subjectId = "sub-1", name = "2周目途中再開", splitSize = 9, autoContinue = true)
+        val cards = (1..9).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+
+        viewModel.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        // 1周目: c1 を完了、c2..c9 の8枚を復習へ
+        viewModel.markDone()
+        repeat(8) { viewModel.markRetry() }
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.roundCompletedCount)
+        assertEquals(8, viewModel.uiState.value.roundTotalCount)
+
+        // 2周目: 4枚回答（c2, c3 を完了、c4, c5 を再復習）→ 4 / 8
+        viewModel.markDone()
+        viewModel.markDone()
+        viewModel.markRetry()
+        viewModel.markRetry()
+        advanceUntilIdle()
+
+        assertEquals(4, viewModel.uiState.value.roundCompletedCount)
+        assertEquals(8, viewModel.uiState.value.roundTotalCount)
+        assertEquals(4, viewModel.uiState.value.queueSize)
+        assertEquals(2, viewModel.uiState.value.retryCount)
+        assertEquals(3, viewModel.uiState.value.completedCount)
+        assertEquals(8, fakeRepository.lastSavedSession?.roundTotalCount)
+        assertEquals(4, fakeRepository.lastSavedSession?.roundCompletedCount)
+
+        // 一度デッキ一覧に戻ってから再開しても 4 / 8 が維持される
+        val resumedVm = StudyViewModel(fakeRepository)
+        resumedVm.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        val resumedState = resumedVm.uiState.value
+        assertFalse(resumedState.isPartCompleted)
+        assertEquals(4, resumedState.roundCompletedCount)
+        assertEquals(8, resumedState.roundTotalCount)
+        assertEquals(4, resumedState.queueSize)
+        assertEquals(2, resumedState.retryCount)
+        assertEquals(3, resumedState.completedCount)
+        assertEquals(9, resumedState.totalInPart)
+        assertEquals("c6", resumedState.currentCard?.id)
+
+        // 残り4枚を完了すると再復習2枚の3周目 (0 / 2) に移行する
+        repeat(4) { resumedVm.markDone() }
+        advanceUntilIdle()
+
+        val round3State = resumedVm.uiState.value
+        assertFalse(round3State.isPartCompleted)
+        assertEquals(0, round3State.roundCompletedCount)
+        assertEquals(2, round3State.roundTotalCount)
+        assertEquals(7, round3State.completedCount)
+    }
+
+    @Test
+    fun roundProgress_resumeMidRetryRoundWithLegacyNullCounts_fallsBackCleanly() = runTest {
+        val deck = Deck(id = "deck-rp-r2-legacy", subjectId = "sub-1", name = "旧セッション再開", splitSize = 9, autoContinue = true)
+        val cards = (1..9).map { i ->
+            Card(id = "c$i", deckId = deck.id, term = "T$i", description = "D$i", orderIndex = i - 1)
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                currentCardIndex = 4,
+                queueCardIds = listOf("c6", "c7", "c8", "c9"),
+                retryCardIds = listOf("c5"),
+                isCompleted = false,
+                completedPartIndices = emptySet(),
+                isRetryRound = true,
+                roundTotalCount = null,
+                roundCompletedCount = null,
+            ),
+        )
+
+        val resumedVm = StudyViewModel(fakeRepository)
+        resumedVm.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        val state = resumedVm.uiState.value
+        assertEquals(4, state.roundTotalCount)
+        assertEquals(0, state.roundCompletedCount)
+        assertEquals(4, state.queueSize)
+        assertEquals(1, state.retryCount)
+        assertEquals("c6", state.currentCard?.id)
+    }
+
+    @Test
+    fun roundProgress_resumeMidRetryRoundWhenQueuedCardSnoozedExternally_adjustsRoundTotalCount() = runTest {
+        val deck = Deck(id = "deck-rp-r2-snooze", subjectId = "sub-1", name = "スヌーズ調整再開", splitSize = 9, autoContinue = true)
+        val future = System.currentTimeMillis() + 86_400_000L
+        val cards = (1..9).map { i ->
+            Card(
+                id = "c$i",
+                deckId = deck.id,
+                term = "T$i",
+                description = "D$i",
+                orderIndex = i - 1,
+                snoozedUntil = if (i == 6) future else null,
+                snoozeLevel = if (i == 6) 1 else 0,
+            )
+        }
+        fakeRepository.decks.add(deck)
+        fakeRepository.cards.addAll(cards)
+        fakeRepository.saveSession(
+            StudySession(
+                deckId = deck.id,
+                partIndex = 0,
+                currentCardIndex = 5,
+                queueCardIds = listOf("c6", "c7", "c8", "c9"),
+                retryCardIds = emptyList(),
+                isCompleted = false,
+                completedPartIndices = emptySet(),
+                isRetryRound = true,
+                roundTotalCount = 8,
+                roundCompletedCount = 4,
+            ),
+        )
+
+        val resumedVm = StudyViewModel(fakeRepository)
+        resumedVm.loadDeckAndPart(deck.id, 0)
+        advanceUntilIdle()
+
+        val state = resumedVm.uiState.value
+        assertEquals(7, state.roundTotalCount)
+        assertEquals(4, state.roundCompletedCount)
+        assertEquals(3, state.queueSize)
+        assertEquals("c7", state.currentCard?.id)
+    }
 }

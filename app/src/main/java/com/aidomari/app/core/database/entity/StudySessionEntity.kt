@@ -40,4 +40,8 @@ data class StudySessionEntity(
     val isRetryRound: Boolean = false,
     @ColumnInfo(name = "carried_over_card_ids_json")
     val carriedOverCardIdsJson: String = "[]",
+    @ColumnInfo(name = "round_total_count")
+    val roundTotalCount: Int? = null,
+    @ColumnInfo(name = "round_completed_count")
+    val roundCompletedCount: Int? = null,
 )

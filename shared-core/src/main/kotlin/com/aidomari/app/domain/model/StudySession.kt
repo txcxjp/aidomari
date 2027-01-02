@@ -15,6 +15,8 @@ data class StudySession(
     val studyDirection: StudyDirection = StudyDirection.TERM_TO_DESCRIPTION,
     val isRetryRound: Boolean = false,
     val carriedOverCardIds: List<String> = emptyList(),
+    val roundTotalCount: Int? = null,
+    val roundCompletedCount: Int? = null,
 ) {
     fun queueCardIdsJson(): String = Json.encodeToString(queueCardIds)
     fun retryCardIdsJson(): String = Json.encodeToString(retryCardIds)
